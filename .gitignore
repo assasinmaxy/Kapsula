@@ -1,0 +1,13 @@
+.gradle/
+android/.gradle/
+android/local.properties
+android/app/build/
+android/build/
+*.apk
+server/.env
+server/kapsula.db*
+server/__pycache__/
+**/__pycache__/
+*.pyc
+server/data/
+.DS_Store

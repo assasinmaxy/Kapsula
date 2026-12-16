@@ -1,0 +1,53 @@
+package app.kapsula.data.db
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+@Entity(
+    tableName = "folders",
+    indices = [Index("parentId"), Index("dirty")]
+)
+data class FolderEntity(
+    @PrimaryKey val id: String,
+    val parentId: String?,
+    val encryptedName: String,
+    val depth: Int,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val deleted: Boolean = false,
+    val version: Int = 1,
+    val baseVersion: Int? = null,
+    val dirty: Boolean = true
+)
+
+@Entity(
+    tableName = "notes",
+    indices = [Index("folderId"), Index("dirty")]
+)
+data class NoteEntity(
+    @PrimaryKey val id: String,
+    val folderId: String?,
+    val encryptedTitle: String,
+    val encryptedContent: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val deleted: Boolean = false,
+    val version: Int = 1,
+    val baseVersion: Int? = null,
+    val dirty: Boolean = true
+)
+
+@Entity(
+    tableName = "note_backups",
+    indices = [Index("noteId"), Index("dirty")]
+)
+data class BackupEntity(
+    @PrimaryKey val id: String,
+    val noteId: String,
+    val encryptedTitle: String,
+    val encryptedContent: String,
+    val createdAt: Long,
+    val deleted: Boolean = false,
+    val dirty: Boolean = true
+)

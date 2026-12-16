@@ -1,0 +1,235 @@
+package app.kapsula.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.fragment.app.FragmentActivity
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import app.kapsula.crypto.CryptoManager
+import app.kapsula.data.db.KapsulaDatabase
+import app.kapsula.data.repo.VaultRepository
+import app.kapsula.export.ImportExportManager
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
+import java.io.File
+import java.io.FileOutputStream
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+class KapsulaUiScreenshotTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private lateinit var context: Context
+    private lateinit var db: KapsulaDatabase
+    private lateinit var crypto: CryptoManager
+    private lateinit var repo: VaultRepository
+    private lateinit var importExport: ImportExportManager
+    private lateinit var outDir: File
+    private var rootViewRef: View? = null
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        db = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        crypto = CryptoManager(context, useKeyStore = false)
+        repo = VaultRepository(context, crypto, db)
+        importExport = ImportExportManager(context, repo)
+        outDir = File("/home/mikhail/projects/kapsula/android/app/build/screenshots").apply { mkdirs() }
+        rootViewRef = null
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    private fun saveScreenshot(name: String) {
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            ShadowLooper.idleMainLooper()
+            val decorView: View = requireNotNull(rootViewRef) { "rootViewRef was not captured" }
+            val width = if (decorView.width > 0) decorView.width else 1233
+            val height = if (decorView.height > 0) decorView.height else 2745
+            val widthSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY)
+            val heightSpec = View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+            decorView.measure(widthSpec, heightSpec)
+            decorView.layout(0, 0, width, height)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            decorView.draw(canvas)
+            val file = File(outDir, name)
+            FileOutputStream(file).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+    }
+
+    private fun seedVault(): String {
+        crypto.generateAndSaveNewMasterKey()
+        crypto.setPin("1234")
+        return runBlocking {
+            repo.createFolder(null, "Работа")
+            repo.createFolder(null, "Личное")
+            repo.createNote(
+                null,
+                "План проекта Капсула",
+                "# План на неделю\n• Настроить сервер\n☐ Протестировать UI\n**Важно:** https://openclaw.ai\n\n| Модуль | Статус |\n| --- | --- |\n| Сервер | Готово |\n| Android | Тесты |"
+            ).id
+        }
+    }
+
+    @Test
+    fun renderLockOnboardingLight() {
+        val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
+        composeRule.setContent {
+            rootViewRef = LocalView.current.rootView
+            MaterialTheme(colorScheme = lightColorScheme()) {
+                LockScreen(activity = activity, crypto = crypto, onUnlocked = {})
+            }
+        }
+        composeRule.onNodeWithText("Создать новое хранилище").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithText("Восстановить по ключу").assertIsDisplayed().assertHasClickAction()
+        saveScreenshot("01_lock_onboarding_light.png")
+    }
+
+    @Test
+    fun renderLockPinLight() {
+        crypto.generateAndSaveNewMasterKey()
+        crypto.setPin("1234")
+        val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
+        composeRule.setContent {
+            rootViewRef = LocalView.current.rootView
+            MaterialTheme(colorScheme = lightColorScheme()) {
+                LockScreen(activity = activity, crypto = crypto, onUnlocked = {})
+            }
+        }
+        composeRule.onNodeWithText("Войти").assertIsDisplayed().assertHasClickAction()
+        saveScreenshot("01b_lock_pin_light.png")
+    }
+
+    @Test
+    fun renderMainLight() {
+        seedVault()
+        composeRule.setContent {
+            rootViewRef = LocalView.current.rootView
+            MaterialTheme(colorScheme = lightColorScheme()) {
+                MainScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    currentFolderId = null,
+                    onOpenFolder = {},
+                    onOpenNote = {},
+                    onOpenSettings = {}
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("Поиск").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Новая папка").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Настройки").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Новая заметка").assertIsDisplayed().assertHasClickAction()
+        saveScreenshot("02_main_light.png")
+    }
+
+    @Test
+    fun renderEditorEditLight() {
+        val noteId = seedVault()
+        composeRule.setContent {
+            rootViewRef = LocalView.current.rootView
+            MaterialTheme(colorScheme = lightColorScheme()) {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("Переключить режим").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Свойства и бэкапы").assertIsDisplayed().assertHasClickAction()
+        saveScreenshot("03_editor_edit_light.png")
+    }
+
+    @Test
+    fun renderEditorPreviewLight() {
+        val noteId = seedVault()
+        composeRule.setContent {
+            rootViewRef = LocalView.current.rootView
+            MaterialTheme(colorScheme = lightColorScheme()) {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("Переключить режим").assertIsDisplayed().performClick()
+        saveScreenshot("04_editor_preview_light.png")
+    }
+
+    @Test
+    fun renderSettingsLight() {
+        seedVault()
+        composeRule.setContent {
+            rootViewRef = LocalView.current.rootView
+            MaterialTheme(colorScheme = lightColorScheme()) {
+                SettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    importExport = importExport,
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Проверить").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithText("Сохранить").assertIsDisplayed().assertHasClickAction()
+        saveScreenshot("05_settings_light.png")
+    }
+
+    @Test
+    fun renderSettingsDark() {
+        seedVault()
+        composeRule.setContent {
+            rootViewRef = LocalView.current.rootView
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                SettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    importExport = importExport,
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Проверить").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithText("Сохранить").assertIsDisplayed().assertHasClickAction()
+        saveScreenshot("06_settings_dark.png")
+    }
+}

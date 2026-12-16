@@ -1,0 +1,15 @@
+services:
+  kapsula-server:
+    build: .
+    container_name: kapsula-server
+    restart: unless-stopped
+    ports:
+      - "${KAPSULA_PORT:-8080}:8080"
+    environment:
+      - KAPSULA_SERVER_TOKEN=${KAPSULA_SERVER_TOKEN}
+      - KAPSULA_DB_PATH=/data/kapsula.db
+    volumes:
+      - kapsula_data:/data
+
+volumes:
+  kapsula_data:
