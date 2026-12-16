@@ -7,10 +7,13 @@ import android.util.Base64
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Arrays
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 class CryptoManager(
@@ -32,20 +35,157 @@ class CryptoManager(
     fun generateAndSaveNewMasterKey(): String {
         val rawKey = ByteArray(32)
         random.nextBytes(rawKey)
-        saveMasterKeyBytes(rawKey)
-        return encodeExportKey(rawKey)
+        try {
+            saveMasterKeyBytes(rawKey)
+            return encodeExportKey(rawKey)
+        } finally {
+            Arrays.fill(rawKey, 0)
+        }
     }
 
-    fun importMasterKey(exportedKey: String): Boolean {
-        val raw = decodeExportKey(exportedKey) ?: return false
-        if (raw.size != 32) return false
-        saveMasterKeyBytes(raw)
-        return true
+    /**
+     * Imports either:
+     * - Plaintext legacy key: `KAPSULA-1-<base64url>`
+     * - Password-protected OpenSSL key: `KAPSULA-ENC-1-<base64>` or raw OpenSSL `U2FsdGVkX1...`
+     *   (requires [password] to decrypt)
+     */
+    fun importMasterKey(exportedKey: String, password: String? = null): Boolean {
+        val candidate = OpenSslCrypto.extractKeyLine(exportedKey)
+        val rawKeyString = if (OpenSslCrypto.isEncryptedKeyFormat(candidate)) {
+            if (password.isNullOrEmpty()) return false
+            val decrypted = runCatching {
+                OpenSslCrypto.decryptFromBase64(candidate, password)
+            }.getOrNull() ?: return false
+            OpenSslCrypto.extractKeyLine(decrypted)
+        } else {
+            candidate
+        }
+        val raw = decodeExportKey(rawKeyString) ?: return false
+        if (raw.size != 32) {
+            Arrays.fill(raw, 0)
+            return false
+        }
+        try {
+            saveMasterKeyBytes(raw)
+            if (!password.isNullOrEmpty()) {
+                setVaultPassword(password)
+            }
+            return true
+        } finally {
+            Arrays.fill(raw, 0)
+        }
     }
 
     fun exportMasterKey(): String? {
         val raw = getMasterKeyBytes() ?: return null
         return encodeExportKey(raw)
+    }
+
+    /**
+     * Exports the master key protected with [password] using OpenSSL-compatible
+     * AES-256-CBC + PBKDF2-HMAC-SHA256 (600,000 iterations).
+     */
+    fun exportPasswordProtectedKey(password: String): String? {
+        require(password.isNotEmpty()) { "Password must not be empty" }
+        val plainKey = exportMasterKey() ?: return null
+        val encB64 = OpenSslCrypto.encryptToBase64(plainKey, password)
+        return "${OpenSslCrypto.ENCRYPTED_KEY_PREFIX}$encB64"
+    }
+
+    /**
+     * Formats an OpenSSL-decryptable text file containing the password-protected key
+     * (or plaintext key if password is null/blank).
+     */
+    fun buildKeyBackupFileContent(password: String?): String? {
+        val plainKey = exportMasterKey() ?: return null
+        return if (!password.isNullOrBlank()) {
+            val encB64 = OpenSslCrypto.encryptToBase64(plainKey, password)
+            buildString {
+                appendLine("# Kapsula Encrypted Master Key (OpenSSL AES-256-CBC + PBKDF2-SHA256, 600000 iter)")
+                appendLine("# Decrypt without app:")
+                appendLine("#   grep '^U2FsdGVkX1' kapsula-key.enc.txt | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256")
+                appendLine(encB64)
+            }
+        } else {
+            buildString {
+                appendLine("# Kapsula Master Key (keep in a safe place)")
+                appendLine(plainKey)
+            }
+        }
+    }
+
+    /**
+     * Returns the passphrase used to encrypt OpenSSL-compatible database snapshots.
+     * Prefers the user's explicit vault password if set; otherwise falls back to the
+     * exported master key string so snapshots are always strongly encrypted and
+     * decryptable via standard `openssl`.
+     */
+    fun getSnapshotPassphrase(): String? {
+        val custom = getVaultPassword()
+        if (!custom.isNullOrEmpty()) return custom
+        return exportMasterKey()
+    }
+
+    fun hasVaultPassword(): Boolean = !getVaultPassword().isNullOrEmpty()
+
+    fun setVaultPassword(password: String?) {
+        if (password.isNullOrEmpty()) {
+            prefs.edit().remove(KEY_WRAPPED_VAULT_PASS).remove(KEY_WRAPPED_VAULT_PASS_IV).apply()
+            return
+        }
+        val plainBytes = password.toByteArray(Charsets.UTF_8)
+        try {
+            if (!useKeyStore) {
+                val key = getMasterKeyBytes()
+                if (key != null) {
+                    val enc = encryptBytesWithKey(plainBytes, key)
+                    prefs.edit()
+                        .putString(KEY_WRAPPED_VAULT_PASS, Base64.encodeToString(enc, Base64.NO_WRAP))
+                        .putString(KEY_WRAPPED_VAULT_PASS_IV, "master")
+                        .apply()
+                } else {
+                    prefs.edit()
+                        .putString(KEY_WRAPPED_VAULT_PASS, Base64.encodeToString(plainBytes, Base64.NO_WRAP))
+                        .putString(KEY_WRAPPED_VAULT_PASS_IV, "")
+                        .apply()
+                }
+                return
+            }
+            val wrapKey = getOrCreateKeyStoreKey()
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, wrapKey)
+            val iv = cipher.iv
+            val wrapped = cipher.doFinal(plainBytes)
+            prefs.edit()
+                .putString(KEY_WRAPPED_VAULT_PASS, Base64.encodeToString(wrapped, Base64.NO_WRAP))
+                .putString(KEY_WRAPPED_VAULT_PASS_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+                .apply()
+        } finally {
+            Arrays.fill(plainBytes, 0)
+        }
+    }
+
+    fun getVaultPassword(): String? {
+        val wrappedB64 = prefs.getString(KEY_WRAPPED_VAULT_PASS, null) ?: return null
+        val ivB64 = prefs.getString(KEY_WRAPPED_VAULT_PASS_IV, null) ?: return null
+        return runCatching {
+            if (!useKeyStore) {
+                val raw = Base64.decode(wrappedB64, Base64.NO_WRAP)
+                if (ivB64 == "master") {
+                    val key = getMasterKeyBytes() ?: return null
+                    String(decryptBytesWithKey(raw, key), Charsets.UTF_8)
+                } else {
+                    String(raw, Charsets.UTF_8)
+                }
+            } else {
+                val wrapped = Base64.decode(wrappedB64, Base64.NO_WRAP)
+                val iv = Base64.decode(ivB64, Base64.NO_WRAP)
+                val wrapKey = getOrCreateKeyStoreKey()
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, wrapKey, GCMParameterSpec(128, iv))
+                String(cipher.doFinal(wrapped), Charsets.UTF_8)
+            }
+        }.getOrNull()
     }
 
     fun getVaultId(): String {
@@ -59,44 +199,107 @@ class CryptoManager(
 
     fun encrypt(plainText: String): String {
         val key = getMasterKeyBytes() ?: error("Master key is not initialized")
-        val iv = ByteArray(12)
-        random.nextBytes(iv)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
-        val encrypted = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
-        val combined = ByteArray(iv.size + encrypted.size)
-        System.arraycopy(iv, 0, combined, 0, iv.size)
-        System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
+        val combined = encryptBytesWithKey(plainText.toByteArray(Charsets.UTF_8), key)
         return Base64.encodeToString(combined, Base64.NO_WRAP)
     }
 
     fun decrypt(cipherTextB64: String): String {
         val key = getMasterKeyBytes() ?: error("Master key is not initialized")
         val combined = Base64.decode(cipherTextB64, Base64.NO_WRAP)
+        val plain = decryptBytesWithKey(combined, key)
+        return String(plain, Charsets.UTF_8)
+    }
+
+    fun encryptBytes(plainBytes: ByteArray): ByteArray {
+        val key = getMasterKeyBytes() ?: error("Master key is not initialized")
+        return encryptBytesWithKey(plainBytes, key)
+    }
+
+    fun decryptBytes(cipherBytes: ByteArray): ByteArray {
+        val key = getMasterKeyBytes() ?: error("Master key is not initialized")
+        return decryptBytesWithKey(cipherBytes, key)
+    }
+
+    private fun encryptBytesWithKey(plainBytes: ByteArray, key: ByteArray): ByteArray {
+        val iv = ByteArray(12)
+        random.nextBytes(iv)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+        val encrypted = cipher.doFinal(plainBytes)
+        val combined = ByteArray(iv.size + encrypted.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
+        return combined
+    }
+
+    private fun decryptBytesWithKey(combined: ByteArray, key: ByteArray): ByteArray {
         require(combined.size > 12) { "Invalid ciphertext" }
         val iv = combined.copyOfRange(0, 12)
         val encrypted = combined.copyOfRange(12, combined.size)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
-        val plain = cipher.doFinal(encrypted)
-        return String(plain, Charsets.UTF_8)
+        return cipher.doFinal(encrypted)
     }
 
     fun setPin(pin: String) {
         val salt = ByteArray(16)
         random.nextBytes(salt)
-        val hash = hashPin(pin, salt)
+        val hash = hashPinPbkdf2(pin, salt)
         prefs.edit()
             .putString(KEY_PIN_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
             .putString(KEY_PIN_HASH, hash)
+            .putInt(KEY_PIN_ALGO_VERSION, PIN_ALGO_PBKDF2_V2)
+            .putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
+            .putLong(KEY_PIN_LOCKOUT_UNTIL, 0L)
             .apply()
     }
 
-    fun verifyPin(pin: String): Boolean {
+    fun getPinLockoutRemainingSeconds(nowMs: Long = System.currentTimeMillis()): Long {
+        val until = prefs.getLong(KEY_PIN_LOCKOUT_UNTIL, 0L)
+        if (until <= nowMs) return 0L
+        return ((until - nowMs) + 999L) / 1000L
+    }
+
+    fun verifyPin(pin: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (getPinLockoutRemainingSeconds(nowMs) > 0L) return false
         val saltB64 = prefs.getString(KEY_PIN_SALT, null) ?: return false
-        val expected = prefs.getString(KEY_PIN_HASH, null) ?: return false
+        val expectedB64 = prefs.getString(KEY_PIN_HASH, null) ?: return false
         val salt = Base64.decode(saltB64, Base64.NO_WRAP)
-        return hashPin(pin, salt) == expected
+        val expectedBytes = Base64.decode(expectedB64, Base64.NO_WRAP)
+        val version = prefs.getInt(KEY_PIN_ALGO_VERSION, PIN_ALGO_LEGACY_V1)
+
+        val actualB64 = if (version >= PIN_ALGO_PBKDF2_V2) {
+            hashPinPbkdf2(pin, salt)
+        } else {
+            hashPinLegacySha256(pin, salt)
+        }
+        val actualBytes = Base64.decode(actualB64, Base64.NO_WRAP)
+        val matched = MessageDigest.isEqual(actualBytes, expectedBytes)
+        if (matched) {
+            // Transparently upgrade legacy SHA-256 PIN hash to PBKDF2-HMAC-SHA256
+            if (version < PIN_ALGO_PBKDF2_V2) {
+                setPin(pin)
+            } else {
+                prefs.edit()
+                    .putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
+                    .putLong(KEY_PIN_LOCKOUT_UNTIL, 0L)
+                    .apply()
+            }
+        } else {
+            val attempts = prefs.getInt(KEY_FAILED_PIN_ATTEMPTS, 0) + 1
+            val editor = prefs.edit().putInt(KEY_FAILED_PIN_ATTEMPTS, attempts)
+            if (attempts >= MAX_PIN_ATTEMPTS_BEFORE_LOCKOUT) {
+                editor.putLong(KEY_PIN_LOCKOUT_UNTIL, nowMs + PIN_LOCKOUT_DURATION_MS)
+                editor.putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
+            }
+            editor.apply()
+        }
+        return matched
+    }
+
+    fun clearCachedKey() {
+        cachedMasterKey?.let { Arrays.fill(it, 0) }
+        cachedMasterKey = null
     }
 
     var biometricEnabled: Boolean
@@ -126,15 +329,24 @@ class CryptoManager(
             prefs.edit().putString(KEY_SERVER_URL, normalized).apply()
         }
 
-    var serverToken: String
-        get() = prefs.getString(KEY_SERVER_TOKEN, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_SERVER_TOKEN, value.trim()).apply()
-
     var lastSyncTime: Long
         get() = prefs.getLong(KEY_LAST_SYNC, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_SYNC, value).apply()
 
-    private fun hashPin(pin: String, salt: ByteArray): String {
+    private fun hashPinPbkdf2(pin: String, salt: ByteArray): String {
+        val chars = pin.toCharArray()
+        val spec = PBEKeySpec(chars, salt, PIN_PBKDF2_ITERATIONS, 256)
+        try {
+            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            val bytes = factory.generateSecret(spec).encoded
+            return Base64.encodeToString(bytes, Base64.NO_WRAP)
+        } finally {
+            Arrays.fill(chars, '\u0000')
+            spec.clearPassword()
+        }
+    }
+
+    private fun hashPinLegacySha256(pin: String, salt: ByteArray): String {
         val md = MessageDigest.getInstance("SHA-256")
         md.update(salt)
         var bytes = md.digest(pin.toByteArray(Charsets.UTF_8))
@@ -147,6 +359,7 @@ class CryptoManager(
     }
 
     private fun saveMasterKeyBytes(rawKey: ByteArray) {
+        cachedMasterKey?.let { Arrays.fill(it, 0) }
         cachedMasterKey = rawKey.copyOf()
         if (!useKeyStore) {
             prefs.edit()
@@ -227,13 +440,23 @@ class CryptoManager(
     companion object {
         private const val KEY_WRAPPED_MASTER = "wrapped_master"
         private const val KEY_WRAPPED_IV = "wrapped_iv"
+        private const val KEY_WRAPPED_VAULT_PASS = "wrapped_vault_pass"
+        private const val KEY_WRAPPED_VAULT_PASS_IV = "wrapped_vault_pass_iv"
         private const val KEY_PIN_SALT = "pin_salt"
         private const val KEY_PIN_HASH = "pin_hash"
+        private const val KEY_PIN_ALGO_VERSION = "pin_algo_version"
+        private const val KEY_FAILED_PIN_ATTEMPTS = "failed_pin_attempts"
+        private const val KEY_PIN_LOCKOUT_UNTIL = "pin_lockout_until"
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         private const val KEY_BACKUP_LIMIT = "backup_limit"
         private const val KEY_SYNC_ENABLED = "sync_enabled"
         private const val KEY_SERVER_URL = "server_url"
-        private const val KEY_SERVER_TOKEN = "server_token"
         private const val KEY_LAST_SYNC = "last_sync"
+
+        private const val PIN_ALGO_LEGACY_V1 = 1
+        private const val PIN_ALGO_PBKDF2_V2 = 2
+        private const val PIN_PBKDF2_ITERATIONS = 120_000
+        private const val MAX_PIN_ATTEMPTS_BEFORE_LOCKOUT = 5
+        private const val PIN_LOCKOUT_DURATION_MS = 30_000L
     }
 }

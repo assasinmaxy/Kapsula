@@ -1,9 +1,14 @@
 .gradle/
+.kotlin/
 android/.gradle/
+android/.kotlin/
 android/local.properties
 android/app/build/
 android/build/
 *.apk
+*.jks
+*.keystore
+signing.properties
 server/.env
 server/kapsula.db*
 server/__pycache__/

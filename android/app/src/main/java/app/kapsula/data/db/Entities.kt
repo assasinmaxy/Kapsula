@@ -51,3 +51,17 @@ data class BackupEntity(
     val deleted: Boolean = false,
     val dirty: Boolean = true
 )
+
+@Entity(
+    tableName = "attachments",
+    indices = [Index("noteId"), Index("dirty")]
+)
+data class AttachmentEntity(
+    @PrimaryKey val id: String,
+    val noteId: String,
+    val mimeType: String,
+    val encryptedFileName: String,
+    val createdAt: Long,
+    val deleted: Boolean = false,
+    val dirty: Boolean = true
+)

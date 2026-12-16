@@ -4,20 +4,28 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.kapsula.crypto.CryptoManager
+import app.kapsula.crypto.OpenSslCrypto
+import app.kapsula.data.db.FolderEntity
 import app.kapsula.data.db.KapsulaDatabase
+import app.kapsula.data.db.NoteEntity
 import app.kapsula.data.repo.LimitExceededException
 import app.kapsula.data.repo.VaultRepository
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -33,6 +41,7 @@ class VaultAndCryptoTest {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
+        File(context.filesDir, "attachments").deleteRecursively()
         db = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -46,20 +55,252 @@ class VaultAndCryptoTest {
     }
 
     @Test
-    fun cryptoEncryptDecryptKeyExportImportAndPin() {
+    fun cryptoEncryptDecryptKeyExportImportAndPinWithLockout() {
         val exported = crypto.generateAndSaveNewMasterKey()
-        assertTrue(exported.isNotBlank())
+        assertTrue(exported.startsWith("KAPSULA-1-"))
         assertTrue(crypto.getVaultId().length >= 32)
 
-        val cipher = crypto.encrypt("Секретный текст")
-        assertEquals("Секретный текст", crypto.decrypt(cipher))
+        val cipher = crypto.encrypt("Secret note text / Секретный текст")
+        assertNotEquals("Secret note text / Секретный текст", cipher)
+        assertEquals("Secret note text / Секретный текст", crypto.decrypt(cipher))
 
         crypto.setPin("1234")
         assertTrue(crypto.verifyPin("1234"))
         assertFalse(crypto.verifyPin("0000"))
 
+        // 5 consecutive failed attempts trigger temporary lockout
+        val baseTime = 1_700_000_000_000L
+        repeat(4) {
+            assertFalse(crypto.verifyPin("9999", nowMs = baseTime))
+        }
+        assertTrue(crypto.getPinLockoutRemainingSeconds(nowMs = baseTime) > 0L)
+        assertFalse(crypto.verifyPin("1234", nowMs = baseTime + 5_000L))
+        // After lockout window expires, correct PIN works again
+        assertTrue(crypto.verifyPin("1234", nowMs = baseTime + 35_000L))
+
         crypto.serverUrl = "192.168.1.10:8080/"
         assertEquals("http://192.168.1.10:8080", crypto.serverUrl)
+    }
+
+    @Test
+    fun openSslCryptoIsInteroperableWithSystemOpenSslCli() {
+        val password = "Strong!Vault#Password2026"
+        val secretText = "Kapsula OpenSSL interoperability check — проверка UTF-8!"
+
+        // 1. Encrypt in Kotlin, decrypt with real `openssl` CLI
+        val encryptedBytes = OpenSslCrypto.encryptBytes(secretText.toByteArray(Charsets.UTF_8), password)
+        assertEquals("Salted__", String(encryptedBytes.copyOfRange(0, 8), Charsets.US_ASCII))
+
+        val encFile = File.createTempFile("kapsula_enc_", ".bin")
+        val decFile = File.createTempFile("kapsula_dec_", ".txt")
+        try {
+            encFile.writeBytes(encryptedBytes)
+            val proc = ProcessBuilder(
+                "openssl", "enc", "-d",
+                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
+                "-md", "sha256",
+                "-pass", "pass:$password",
+                "-in", encFile.absolutePath,
+                "-out", decFile.absolutePath
+            ).redirectErrorStream(true).start()
+            val cliOutput = proc.inputStream.bufferedReader().readText()
+            assertEquals("openssl decrypt failed: $cliOutput", 0, proc.waitFor())
+            assertEquals(secretText, decFile.readText(Charsets.UTF_8))
+
+            // 2. Encrypt with real `openssl` CLI, decrypt in Kotlin
+            val plainFile = File.createTempFile("kapsula_plain_", ".txt")
+            val cliEncFile = File.createTempFile("kapsula_cli_enc_", ".bin")
+            try {
+                plainFile.writeText(secretText, Charsets.UTF_8)
+                val encProc = ProcessBuilder(
+                    "openssl", "enc",
+                    "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
+                    "-md", "sha256", "-salt",
+                    "-pass", "pass:$password",
+                    "-in", plainFile.absolutePath,
+                    "-out", cliEncFile.absolutePath
+                ).redirectErrorStream(true).start()
+                val encOut = encProc.inputStream.bufferedReader().readText()
+                assertEquals("openssl encrypt failed: $encOut", 0, encProc.waitFor())
+
+                val decryptedInKotlin = OpenSslCrypto.decryptBytes(cliEncFile.readBytes(), password)
+                assertEquals(secretText, String(decryptedInKotlin, Charsets.UTF_8))
+            } finally {
+                plainFile.delete()
+                cliEncFile.delete()
+            }
+        } finally {
+            encFile.delete()
+            decFile.delete()
+        }
+    }
+
+    @Test
+    fun vaultRecoveryByPlaintextKeyDecryptsAllDataOnNewDevice() = runTest {
+        val exportedKey = crypto.generateAndSaveNewMasterKey()
+        val originalVaultId = crypto.getVaultId()
+
+        val folder = repo.createFolder(null, "Work")
+        val note = repo.createNote(folder.id, "Roadmap", "| Task | Status |\n| --- | --- |\n| Sync | Done |")
+
+        // Snapshot raw encrypted rows as they would arrive from sync server
+        val rawFolders: List<FolderEntity> = db.dao().getAllActiveFolders()
+        val rawNotes: List<NoteEntity> = db.dao().getAllActiveNotes()
+        assertFalse(rawNotes.first().encryptedContent.contains("Roadmap"))
+
+        // Simulate a completely wiped new device
+        context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        val db2 = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val crypto2 = CryptoManager(context, useKeyStore = false)
+            assertTrue(crypto2.importMasterKey(exportedKey))
+            assertEquals(originalVaultId, crypto2.getVaultId())
+
+            db2.dao().upsertFolders(rawFolders)
+            db2.dao().upsertNotes(rawNotes)
+
+            val repo2 = VaultRepository(context, crypto2, db2)
+            val restoredFolder = repo2.getFolder(folder.id)
+            val restoredNote = repo2.getNote(note.id)
+
+            assertNotNull(restoredFolder)
+            assertEquals("Work", restoredFolder!!.name)
+            assertNotNull(restoredNote)
+            assertEquals("Roadmap", restoredNote!!.title)
+            assertTrue(restoredNote.content.contains("| Sync | Done |"))
+        } finally {
+            db2.close()
+        }
+    }
+
+    @Test
+    fun vaultRecoveryByPasswordProtectedKeyRejectsWrongPasswordAndSucceedsWithCorrect() = runTest {
+        val password = "MyVaultPassword#99"
+        crypto.generateAndSaveNewMasterKey()
+        crypto.setVaultPassword(password)
+        val originalVaultId = crypto.getVaultId()
+
+        val note = repo.createNote(null, "Private Diary", "Protected with AES-256 + OpenSSL password")
+        val rawNotes = db.dao().getAllActiveNotes()
+
+        val protectedKeyToken = crypto.exportPasswordProtectedKey(password)
+        assertNotNull(protectedKeyToken)
+        assertTrue(protectedKeyToken!!.startsWith(OpenSslCrypto.ENCRYPTED_KEY_PREFIX))
+
+        val backupFileContent = crypto.buildKeyBackupFileContent(password)
+        assertNotNull(backupFileContent)
+        assertTrue(backupFileContent!!.contains("U2FsdGVkX1"))
+
+        // Wipe device and test recovery failures + success
+        context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        val db2 = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val crypto2 = CryptoManager(context, useKeyStore = false)
+            // Missing password must fail
+            assertFalse(crypto2.importMasterKey(protectedKeyToken, password = null))
+            // Wrong password must fail
+            assertFalse(crypto2.importMasterKey(protectedKeyToken, password = "wrong-password"))
+            // Full backup file content with comments + correct password must succeed
+            assertTrue(crypto2.importMasterKey(backupFileContent, password = password))
+            assertEquals(originalVaultId, crypto2.getVaultId())
+            assertEquals(password, crypto2.getVaultPassword())
+
+            db2.dao().upsertNotes(rawNotes)
+            val repo2 = VaultRepository(context, crypto2, db2)
+            val restored = repo2.getNote(note.id)
+            assertNotNull(restored)
+            assertEquals("Private Diary", restored!!.title)
+            assertEquals("Protected with AES-256 + OpenSSL password", restored.content)
+        } finally {
+            db2.close()
+        }
+    }
+
+    @Test
+    fun encryptedDatabaseSnapshotCanBeDecryptedWithoutAppUsingOpenSsl() = runTest {
+        val password = "OfflineDecryptPassword!2026"
+        crypto.generateAndSaveNewMasterKey()
+        crypto.setVaultPassword(password)
+
+        val folder = repo.createFolder(null, "Finance")
+        val note = repo.createNote(folder.id, "Budget", "| Item | Cost |\n| --- | --- |\n| Server | 10 |")
+        repo.createBackupSnapshotIfNeeded(note.id)
+        repo.updateNote(note.id, "Budget", "| Item | Cost |\n| --- | --- |\n| Server | 12 |")
+        val fakeImage = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4)
+        val att = repo.addImageAttachment(note.id, fakeImage, "receipt.png", "image/png")
+
+        val snapshotBytes = repo.buildOpenSslEncryptedSnapshot()
+        // Ciphertext must not contain plaintext note content
+        assertFalse(String(snapshotBytes, Charsets.ISO_8859_1).contains("Finance"))
+        assertFalse(String(snapshotBytes, Charsets.ISO_8859_1).contains("Budget"))
+
+        val encFile = File.createTempFile("kapsula_db_", ".enc")
+        val jsonFile = File.createTempFile("kapsula_db_", ".json")
+        try {
+            encFile.writeBytes(snapshotBytes)
+            val proc = ProcessBuilder(
+                "openssl", "enc", "-d",
+                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
+                "-md", "sha256",
+                "-pass", "pass:$password",
+                "-in", encFile.absolutePath,
+                "-out", jsonFile.absolutePath
+            ).redirectErrorStream(true).start()
+            val cliOutput = proc.inputStream.bufferedReader().readText()
+            assertEquals("openssl decrypt DB snapshot failed: $cliOutput", 0, proc.waitFor())
+
+            val parsed = JSONObject(jsonFile.readText(Charsets.UTF_8))
+            assertEquals("kapsula-vault-snapshot", parsed.getString("format"))
+            assertEquals(1, parsed.getJSONArray("folders").length())
+            assertEquals("Finance", parsed.getJSONArray("folders").getJSONObject(0).getString("name"))
+            assertEquals(1, parsed.getJSONArray("notes").length())
+            assertEquals("Budget", parsed.getJSONArray("notes").getJSONObject(0).getString("title"))
+            assertEquals(1, parsed.getJSONArray("backups").length())
+            assertEquals(1, parsed.getJSONArray("attachments").length())
+            assertEquals(att.id, parsed.getJSONArray("attachments").getJSONObject(0).getString("id"))
+        } finally {
+            encFile.delete()
+            jsonFile.delete()
+        }
+    }
+
+    @Test
+    fun imageAttachmentsAreEncryptedOnDiskAndCanBeLoadedAndDeleted() = runTest {
+        crypto.generateAndSaveNewMasterKey()
+        val note = repo.createNote(null, "Photo Note", "Attached photo below")
+        val bmp = android.graphics.Bitmap.createBitmap(16, 16, android.graphics.Bitmap.Config.ARGB_8888)
+        val baos = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, baos)
+        bmp.recycle()
+        val rawPayload = baos.toByteArray()
+
+        val att = repo.addImageAttachment(note.id, rawPayload, "photo.jpg", "image/jpeg")
+        val diskFile = File(File(context.filesDir, "attachments"), "${att.id}.enc")
+        assertTrue(diskFile.exists())
+
+        val loaded = repo.loadAttachmentBytes(att.id)
+        assertNotNull(loaded)
+        assertTrue(loaded!!.size > 4)
+        // Stored bytes must be encrypted, not matching decrypted image bytes
+        assertFalse(diskFile.readBytes().contentEquals(loaded))
+        // Decrypted bytes must be a valid JPEG header (0xFF 0xD8)
+        assertEquals(0xFF.toByte(), loaded[0])
+        assertEquals(0xD8.toByte(), loaded[1])
+
+        val list = repo.getAttachmentsForNote(note.id)
+        assertEquals(1, list.size)
+        assertEquals("photo.jpg", list.first().fileName)
+
+        repo.deleteAttachment(att.id)
+        assertFalse(diskFile.exists())
+        assertNull(repo.loadAttachmentBytes(att.id))
+        assertTrue(repo.getAttachmentsForNote(note.id).isEmpty())
     }
 
     @Test
@@ -67,15 +308,15 @@ class VaultAndCryptoTest {
         crypto.generateAndSaveNewMasterKey()
         crypto.backupLimit = 3
 
-        val note = repo.createNote(null, "Заметка 1", "Версия 0")
+        val note = repo.createNote(null, "Note 1", "Version 0")
         repo.createBackupSnapshotIfNeeded(note.id)
-        repo.updateNote(note.id, "Заметка 1", "Версия 1")
+        repo.updateNote(note.id, "Note 1", "Version 1")
         repo.createBackupSnapshotIfNeeded(note.id)
-        repo.updateNote(note.id, "Заметка 1", "Версия 2")
+        repo.updateNote(note.id, "Note 1", "Version 2")
         repo.createBackupSnapshotIfNeeded(note.id)
-        repo.updateNote(note.id, "Заметка 1", "Версия 3")
+        repo.updateNote(note.id, "Note 1", "Version 3")
         repo.createBackupSnapshotIfNeeded(note.id)
-        repo.updateNote(note.id, "Заметка 1", "Версия 4")
+        repo.updateNote(note.id, "Note 1", "Version 4")
 
         val backups = repo.getBackups(note.id)
         assertEquals(3, backups.size)
@@ -89,16 +330,16 @@ class VaultAndCryptoTest {
     @Test
     fun searchNotesFindsByDecryptedTitleAndBody() = runTest {
         crypto.generateAndSaveNewMasterKey()
-        repo.createNote(null, "Список покупок", "Молоко и хлеб")
-        repo.createNote(null, "Работа", "Созвон по проекту Капсула")
+        repo.createNote(null, "Shopping list", "Milk and bread")
+        repo.createNote(null, "Work", "Sync meeting about Kapsula")
 
-        val byTitle = repo.searchNotes("покупок")
+        val byTitle = repo.searchNotes("shopping")
         assertEquals(1, byTitle.size)
-        assertEquals("Список покупок", byTitle[0].title)
+        assertEquals("Shopping list", byTitle[0].title)
 
-        val byBody = repo.searchNotes("капсула")
+        val byBody = repo.searchNotes("kapsula")
         assertEquals(1, byBody.size)
-        assertEquals("Работа", byBody[0].title)
+        assertEquals("Work", byBody[0].title)
     }
 
     @Test
@@ -106,12 +347,12 @@ class VaultAndCryptoTest {
         crypto.generateAndSaveNewMasterKey()
         var parentId: String? = null
         for (depth in 0 until 100) {
-            val f = repo.createFolder(parentId, "Папка $depth")
+            val f = repo.createFolder(parentId, "Folder $depth")
             parentId = f.id
         }
         var threw = false
         try {
-            repo.createFolder(parentId, "Лишний уровень 101")
+            repo.createFolder(parentId, "Excess depth 101")
         } catch (_: LimitExceededException) {
             threw = true
         }

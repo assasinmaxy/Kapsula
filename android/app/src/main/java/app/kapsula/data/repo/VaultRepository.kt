@@ -1,7 +1,13 @@
 package app.kapsula.data.repo
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import app.kapsula.R
 import app.kapsula.crypto.CryptoManager
+import app.kapsula.crypto.OpenSslCrypto
+import app.kapsula.data.db.AttachmentEntity
 import app.kapsula.data.db.BackupEntity
 import app.kapsula.data.db.FolderEntity
 import app.kapsula.data.db.KapsulaDatabase
@@ -19,6 +25,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -52,6 +60,14 @@ data class BackupItem(
     val createdAt: Long
 )
 
+data class AttachmentItem(
+    val id: String,
+    val noteId: String,
+    val mimeType: String,
+    val fileName: String,
+    val createdAt: Long
+)
+
 class LimitExceededException(message: String) : IllegalStateException(message)
 
 class VaultRepository(
@@ -63,18 +79,25 @@ class VaultRepository(
     private val syncMutex = Mutex()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
         .build()
+
+    private fun attachmentsDir(): File {
+        return File(context.filesDir, "attachments").apply { mkdirs() }
+    }
+
+    private fun attachmentFile(id: String): File = File(attachmentsDir(), "$id.enc")
 
     fun observeFolders(parentId: String?): Flow<List<FolderItem>> {
         val source = if (parentId == null) dao.observeRootFolders() else dao.observeChildFolders(parentId)
+        val untitled = context.getString(R.string.untitled)
         return source.map { list ->
             list.map {
                 FolderItem(
                     id = it.id,
                     parentId = it.parentId,
-                    name = safeDecrypt(it.encryptedName, "Без названия"),
+                    name = safeDecrypt(it.encryptedName, untitled),
                     depth = it.depth,
                     createdAt = it.createdAt,
                     updatedAt = it.updatedAt
@@ -85,12 +108,13 @@ class VaultRepository(
 
     fun observeNotes(folderId: String?): Flow<List<NoteItem>> {
         val source = if (folderId == null) dao.observeRootNotes() else dao.observeFolderNotes(folderId)
+        val untitled = context.getString(R.string.untitled)
         return source.map { list ->
             list.map {
                 NoteItem(
                     id = it.id,
                     folderId = it.folderId,
-                    title = safeDecrypt(it.encryptedTitle, "Без названия"),
+                    title = safeDecrypt(it.encryptedTitle, untitled),
                     content = safeDecrypt(it.encryptedContent, ""),
                     createdAt = it.createdAt,
                     updatedAt = it.updatedAt,
@@ -101,11 +125,12 @@ class VaultRepository(
     }
 
     suspend fun getFolder(id: String): FolderItem? = withContext(Dispatchers.IO) {
+        val untitled = context.getString(R.string.untitled)
         dao.getFolderById(id)?.takeIf { !it.deleted }?.let {
             FolderItem(
                 id = it.id,
                 parentId = it.parentId,
-                name = safeDecrypt(it.encryptedName, "Без названия"),
+                name = safeDecrypt(it.encryptedName, untitled),
                 depth = it.depth,
                 createdAt = it.createdAt,
                 updatedAt = it.updatedAt
@@ -114,11 +139,12 @@ class VaultRepository(
     }
 
     suspend fun getNote(id: String): NoteItem? = withContext(Dispatchers.IO) {
+        val untitled = context.getString(R.string.untitled)
         dao.getNoteById(id)?.takeIf { !it.deleted }?.let {
             NoteItem(
                 id = it.id,
                 folderId = it.folderId,
-                title = safeDecrypt(it.encryptedTitle, "Без названия"),
+                title = safeDecrypt(it.encryptedTitle, untitled),
                 content = safeDecrypt(it.encryptedContent, ""),
                 createdAt = it.createdAt,
                 updatedAt = it.updatedAt,
@@ -128,23 +154,23 @@ class VaultRepository(
     }
 
     suspend fun createFolder(parentId: String?, name: String): FolderItem = withContext(Dispatchers.IO) {
-        val trimmed = name.trim().ifEmpty { "Новая папка" }
+        val trimmed = name.trim().ifEmpty { context.getString(R.string.new_folder) }
         val depth = if (parentId == null) {
             val count = dao.countRootFolders()
             if (count >= MAX_ITEMS_PER_FOLDER) {
-                throw LimitExceededException("Достигнут лимит папок в корне ($MAX_ITEMS_PER_FOLDER)")
+                throw LimitExceededException(context.getString(R.string.err_root_folders_limit, MAX_ITEMS_PER_FOLDER))
             }
             0
         } else {
             val parent = dao.getFolderById(parentId)
-                ?: throw IllegalArgumentException("Родительская папка не найдена")
+                ?: throw IllegalArgumentException(context.getString(R.string.err_parent_folder_missing))
             val nextDepth = parent.depth + 1
             if (nextDepth >= MAX_FOLDER_DEPTH) {
-                throw LimitExceededException("Достигнута максимальная глубина вложенности ($MAX_FOLDER_DEPTH)")
+                throw LimitExceededException(context.getString(R.string.err_max_depth, MAX_FOLDER_DEPTH))
             }
             val count = dao.countSubfolders(parentId)
             if (count >= MAX_ITEMS_PER_FOLDER) {
-                throw LimitExceededException("Достигнут лимит подпапок ($MAX_ITEMS_PER_FOLDER)")
+                throw LimitExceededException(context.getString(R.string.err_subfolders_limit, MAX_ITEMS_PER_FOLDER))
             }
             nextDepth
         }
@@ -220,9 +246,9 @@ class VaultRepository(
     suspend fun createNote(folderId: String?, title: String, content: String): NoteItem = withContext(Dispatchers.IO) {
         val count = if (folderId == null) dao.countRootNotes() else dao.countNotesInFolder(folderId)
         if (count >= MAX_ITEMS_PER_FOLDER) {
-            throw LimitExceededException("Достигнут лимит заметок в директории ($MAX_ITEMS_PER_FOLDER)")
+            throw LimitExceededException(context.getString(R.string.err_notes_limit, MAX_ITEMS_PER_FOLDER))
         }
-        val cleanTitle = title.trim().ifEmpty { "Новая заметка" }
+        val cleanTitle = title.trim().ifEmpty { context.getString(R.string.new_note) }
         val now = System.currentTimeMillis()
         val entity = NoteEntity(
             id = UUID.randomUUID().toString(),
@@ -280,7 +306,7 @@ class VaultRepository(
         val existing = dao.getNoteById(noteId) ?: return@withContext null
         val oldTitle = safeDecrypt(existing.encryptedTitle, "")
         val oldContent = safeDecrypt(existing.encryptedContent, "")
-        val cleanTitle = title.trim().ifEmpty { "Без названия" }
+        val cleanTitle = title.trim().ifEmpty { context.getString(R.string.untitled) }
         if (oldTitle == cleanTitle && oldContent == content) {
             return@withContext NoteItem(
                 id = existing.id,
@@ -322,11 +348,12 @@ class VaultRepository(
     }
 
     suspend fun getBackups(noteId: String): List<BackupItem> = withContext(Dispatchers.IO) {
+        val untitled = context.getString(R.string.untitled)
         dao.getBackupsForNote(noteId).map {
             BackupItem(
                 id = it.id,
                 noteId = it.noteId,
-                title = safeDecrypt(it.encryptedTitle, "Без названия"),
+                title = safeDecrypt(it.encryptedTitle, untitled),
                 content = safeDecrypt(it.encryptedContent, ""),
                 createdAt = it.createdAt
             )
@@ -336,17 +363,100 @@ class VaultRepository(
     suspend fun restoreBackup(noteId: String, backupId: String): NoteItem? = withContext(Dispatchers.IO) {
         val backup = dao.getBackupsForNote(noteId).firstOrNull { it.id == backupId } ?: return@withContext null
         createBackupSnapshotIfNeeded(noteId)
-        val title = safeDecrypt(backup.encryptedTitle, "Без названия")
+        val untitled = context.getString(R.string.untitled)
+        val title = safeDecrypt(backup.encryptedTitle, untitled)
         val content = safeDecrypt(backup.encryptedContent, "")
         updateNote(noteId, title, content)
     }
 
+    // --- Encrypted Image Attachments ---
+
+    suspend fun addImageAttachment(
+        noteId: String,
+        rawBytes: ByteArray,
+        fileName: String = "image.jpg",
+        mimeType: String = "image/jpeg"
+    ): AttachmentItem = withContext(Dispatchers.IO) {
+        val processed = normalizeImageBytes(rawBytes)
+        val finalMime = if (processed.wasRecompressed) "image/jpeg" else mimeType
+        val id = UUID.randomUUID().toString()
+        val encryptedBytes = crypto.encryptBytes(processed.bytes)
+        attachmentFile(id).writeBytes(encryptedBytes)
+
+        val now = System.currentTimeMillis()
+        val entity = AttachmentEntity(
+            id = id,
+            noteId = noteId,
+            mimeType = finalMime,
+            encryptedFileName = crypto.encrypt(fileName),
+            createdAt = now,
+            deleted = false,
+            dirty = true
+        )
+        dao.upsertAttachment(entity)
+        scheduleSync()
+        AttachmentItem(id, noteId, finalMime, fileName, now)
+    }
+
+    suspend fun getAttachmentsForNote(noteId: String): List<AttachmentItem> = withContext(Dispatchers.IO) {
+        dao.getAttachmentsForNote(noteId).map {
+            AttachmentItem(
+                id = it.id,
+                noteId = it.noteId,
+                mimeType = it.mimeType,
+                fileName = safeDecrypt(it.encryptedFileName, "image.jpg"),
+                createdAt = it.createdAt
+            )
+        }
+    }
+
+    suspend fun loadAttachmentBytes(attachmentId: String): ByteArray? = withContext(Dispatchers.IO) {
+        val file = attachmentFile(attachmentId)
+        if (!file.exists()) return@withContext null
+        runCatching {
+            crypto.decryptBytes(file.readBytes())
+        }.getOrNull()
+    }
+
+    suspend fun deleteAttachment(attachmentId: String) = withContext(Dispatchers.IO) {
+        dao.markAttachmentDeleted(attachmentId)
+        attachmentFile(attachmentId).delete()
+        scheduleSync()
+    }
+
+    private data class ProcessedImage(val bytes: ByteArray, val wasRecompressed: Boolean)
+
+    private fun normalizeImageBytes(rawBytes: ByteArray): ProcessedImage {
+        return try {
+            val bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+                ?: return ProcessedImage(rawBytes, false)
+            val maxDim = 1600
+            val w = bitmap.width
+            val h = bitmap.height
+            val scaled = if (w > maxDim || h > maxDim) {
+                val scale = maxDim.toFloat() / maxOf(w, h).toFloat()
+                Bitmap.createScaledBitmap(bitmap, (w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1), true)
+            } else {
+                bitmap
+            }
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            if (scaled !== bitmap) scaled.recycle()
+            bitmap.recycle()
+            val result = out.toByteArray()
+            if (result.isNotEmpty()) ProcessedImage(result, true) else ProcessedImage(rawBytes, false)
+        } catch (_: Throwable) {
+            ProcessedImage(rawBytes, false)
+        }
+    }
+
     suspend fun getAllFoldersDecrypted(): List<FolderItem> = withContext(Dispatchers.IO) {
+        val untitled = context.getString(R.string.untitled)
         dao.getAllActiveFolders().map {
             FolderItem(
                 id = it.id,
                 parentId = it.parentId,
-                name = safeDecrypt(it.encryptedName, "Без названия"),
+                name = safeDecrypt(it.encryptedName, untitled),
                 depth = it.depth,
                 createdAt = it.createdAt,
                 updatedAt = it.updatedAt
@@ -355,11 +465,12 @@ class VaultRepository(
     }
 
     suspend fun getAllNotesDecrypted(): List<NoteItem> = withContext(Dispatchers.IO) {
+        val untitled = context.getString(R.string.untitled)
         dao.getAllActiveNotes().map {
             NoteItem(
                 id = it.id,
                 folderId = it.folderId,
-                title = safeDecrypt(it.encryptedTitle, "Без названия"),
+                title = safeDecrypt(it.encryptedTitle, untitled),
                 content = safeDecrypt(it.encryptedContent, ""),
                 createdAt = it.createdAt,
                 updatedAt = it.updatedAt,
@@ -376,38 +487,135 @@ class VaultRepository(
             .sortedByDescending { it.updatedAt }
     }
 
+    /**
+     * Builds a complete JSON snapshot of the vault and encrypts it with OpenSSL-standard
+     * AES-256-CBC + PBKDF2-HMAC-SHA256 (600,000 iterations), decryptable without the app:
+     *
+     *   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc -out kapsula-vault.json
+     */
+    suspend fun buildOpenSslEncryptedSnapshot(passphraseOverride: String? = null): ByteArray =
+        withContext(Dispatchers.IO) {
+            val passphrase = passphraseOverride?.takeIf { it.isNotEmpty() }
+                ?: crypto.getSnapshotPassphrase()
+                ?: error("Master key is not initialized")
+
+            val folders = getAllFoldersDecrypted()
+            val notes = getAllNotesDecrypted()
+            val allBackups = dao.getAllActiveBackups()
+            val allAttachments = dao.getAllActiveAttachments()
+            val untitled = context.getString(R.string.untitled)
+
+            val root = JSONObject().apply {
+                put("format", "kapsula-vault-snapshot")
+                put("schema_version", 1)
+                put("exported_at", System.currentTimeMillis())
+                put("folders", JSONArray().apply {
+                    folders.forEach { f ->
+                        put(JSONObject().apply {
+                            put("id", f.id)
+                            put("parent_id", f.parentId ?: JSONObject.NULL)
+                            put("name", f.name)
+                            put("depth", f.depth)
+                            put("created_at", f.createdAt)
+                            put("updated_at", f.updatedAt)
+                        })
+                    }
+                })
+                put("notes", JSONArray().apply {
+                    notes.forEach { n ->
+                        put(JSONObject().apply {
+                            put("id", n.id)
+                            put("folder_id", n.folderId ?: JSONObject.NULL)
+                            put("title", n.title)
+                            put("content", n.content)
+                            put("created_at", n.createdAt)
+                            put("updated_at", n.updatedAt)
+                            put("version", n.version)
+                        })
+                    }
+                })
+                put("backups", JSONArray().apply {
+                    allBackups.forEach { b ->
+                        put(JSONObject().apply {
+                            put("id", b.id)
+                            put("note_id", b.noteId)
+                            put("title", safeDecrypt(b.encryptedTitle, untitled))
+                            put("content", safeDecrypt(b.encryptedContent, ""))
+                            put("created_at", b.createdAt)
+                        })
+                    }
+                })
+                put("attachments", JSONArray().apply {
+                    allAttachments.forEach { a ->
+                        val plainBytes = loadAttachmentBytes(a.id)
+                        put(JSONObject().apply {
+                            put("id", a.id)
+                            put("note_id", a.noteId)
+                            put("mime_type", a.mimeType)
+                            put("file_name", safeDecrypt(a.encryptedFileName, "image.jpg"))
+                            put("created_at", a.createdAt)
+                            if (plainBytes != null) {
+                                put("data_base64", Base64.encodeToString(plainBytes, Base64.NO_WRAP))
+                            }
+                        })
+                    }
+                })
+            }
+
+            val jsonBytes = root.toString(2).toByteArray(Charsets.UTF_8)
+            OpenSslCrypto.encryptBytes(jsonBytes, passphrase)
+        }
+
     fun scheduleSync() {
-        if (crypto.syncEnabled && crypto.serverUrl.isNotBlank() && crypto.serverToken.isNotBlank()) {
+        if (crypto.syncEnabled && crypto.serverUrl.isNotBlank()) {
             SyncWorker.enqueue(context)
         }
     }
 
-    suspend fun testConnection(serverUrl: String, token: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun testConnection(serverUrl: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanUrl = normalizeServerUrl(serverUrl)
-            if (cleanUrl.isEmpty()) error("Укажите адрес сервера")
+            if (cleanUrl.isEmpty()) error(context.getString(R.string.err_enter_server_url))
             val req = Request.Builder()
                 .url("$cleanUrl/health")
                 .get()
                 .build()
             http.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("Сервер вернул HTTP ${resp.code}")
+                if (!resp.isSuccessful) error(context.getString(R.string.err_server_http, resp.code))
             }
 
-            val vaultId = crypto.getVaultId().ifEmpty { "ping-check-000000" }
-            val authReq = Request.Builder()
+            val vaultId = crypto.getVaultId().ifEmpty { "ping-check-00000000" }
+            val syncReq = Request.Builder()
                 .url("$cleanUrl/api/v1/sync?since=9999999999999")
-                .header("Authorization", "Bearer ${token.trim()}")
                 .header("X-Vault-Id", vaultId)
                 .get()
                 .build()
-            http.newCall(authReq).execute().use { resp ->
-                if (resp.code == 401 || resp.code == 403) error("Неверный токен сервера (${resp.code})")
-                if (!resp.isSuccessful) error("Ошибка авторизации: HTTP ${resp.code}")
+            http.newCall(syncReq).execute().use { resp ->
+                if (!resp.isSuccessful) error(context.getString(R.string.err_server_http, resp.code))
             }
-            "Подключение успешно"
+            context.getString(R.string.connection_ok)
         }
     }
+
+    suspend fun downloadEncryptedDbFromServer(serverUrlOverride: String? = null): Result<ByteArray> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val baseUrl = normalizeServerUrl(serverUrlOverride ?: crypto.serverUrl)
+                if (baseUrl.isEmpty()) error(context.getString(R.string.err_enter_server_url))
+                val vaultId = crypto.getVaultId()
+                require(vaultId.isNotEmpty()) { "Master key is not initialized" }
+
+                val req = Request.Builder()
+                    .url("$baseUrl/api/v1/vault/snapshot")
+                    .header("X-Vault-Id", vaultId)
+                    .get()
+                    .build()
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error(context.getString(R.string.err_server_http, resp.code))
+                    resp.body?.bytes() ?: error("Empty response from server")
+                }
+            }
+        }
 
     private fun normalizeServerUrl(raw: String): String {
         val trimmed = raw.trim().trimEnd('/')
@@ -423,218 +631,273 @@ class VaultRepository(
 
     suspend fun syncNow(): Result<Unit> = syncMutex.withLock {
         withContext(Dispatchers.IO) {
-        if (!crypto.syncEnabled || crypto.serverUrl.isBlank() || crypto.serverToken.isBlank() || !crypto.hasMasterKey()) {
-            return@withContext Result.success(Unit)
-        }
-        runCatching {
-            val baseUrl = crypto.serverUrl
-            val token = crypto.serverToken
-            val vaultId = crypto.getVaultId()
+            if (!crypto.syncEnabled || crypto.serverUrl.isBlank() || !crypto.hasMasterKey()) {
+                return@withContext Result.success(Unit)
+            }
+            runCatching {
+                val baseUrl = crypto.serverUrl
+                val vaultId = crypto.getVaultId()
 
-            // 1. Push dirty changes
-            val dirtyFolders = dao.getDirtyFolders()
-            val dirtyNotes = dao.getDirtyNotes()
-            val dirtyBackups = dao.getDirtyBackups()
+                // 1. Push dirty changes (only encrypted ciphertexts, never keys)
+                val dirtyFolders = dao.getDirtyFolders()
+                val dirtyNotes = dao.getDirtyNotes()
+                val dirtyBackups = dao.getDirtyBackups()
+                val dirtyAttachments = dao.getDirtyAttachments()
+                val hadLocalChanges = dirtyFolders.isNotEmpty() || dirtyNotes.isNotEmpty() ||
+                    dirtyBackups.isNotEmpty() || dirtyAttachments.isNotEmpty()
 
-            if (dirtyFolders.isNotEmpty() || dirtyNotes.isNotEmpty() || dirtyBackups.isNotEmpty()) {
-                val payload = JSONObject().apply {
-                    put("folders", JSONArray().apply {
-                        dirtyFolders.forEach { f ->
-                            put(JSONObject().apply {
-                                put("id", f.id)
-                                put("parent_id", f.parentId ?: JSONObject.NULL)
-                                put("encrypted_name", f.encryptedName)
-                                put("depth", f.depth)
-                                put("created_at", f.createdAt)
-                                put("updated_at", f.updatedAt)
-                                put("deleted", f.deleted)
-                                put("version", f.version)
-                                if (f.baseVersion != null) put("base_version", f.baseVersion)
-                            })
+                if (hadLocalChanges) {
+                    val payload = JSONObject().apply {
+                        put("folders", JSONArray().apply {
+                            dirtyFolders.forEach { f ->
+                                put(JSONObject().apply {
+                                    put("id", f.id)
+                                    put("parent_id", f.parentId ?: JSONObject.NULL)
+                                    put("encrypted_name", f.encryptedName)
+                                    put("depth", f.depth)
+                                    put("created_at", f.createdAt)
+                                    put("updated_at", f.updatedAt)
+                                    put("deleted", f.deleted)
+                                    put("version", f.version)
+                                    if (f.baseVersion != null) put("base_version", f.baseVersion)
+                                })
+                            }
+                        })
+                        put("notes", JSONArray().apply {
+                            dirtyNotes.forEach { n ->
+                                put(JSONObject().apply {
+                                    put("id", n.id)
+                                    put("folder_id", n.folderId ?: JSONObject.NULL)
+                                    put("encrypted_title", n.encryptedTitle)
+                                    put("encrypted_content", n.encryptedContent)
+                                    put("created_at", n.createdAt)
+                                    put("updated_at", n.updatedAt)
+                                    put("deleted", n.deleted)
+                                    put("version", n.version)
+                                    if (n.baseVersion != null) put("base_version", n.baseVersion)
+                                })
+                            }
+                        })
+                        put("backups", JSONArray().apply {
+                            dirtyBackups.forEach { b ->
+                                put(JSONObject().apply {
+                                    put("id", b.id)
+                                    put("note_id", b.noteId)
+                                    put("encrypted_title", b.encryptedTitle)
+                                    put("encrypted_content", b.encryptedContent)
+                                    put("created_at", b.createdAt)
+                                    put("deleted", b.deleted)
+                                })
+                            }
+                        })
+                        put("attachments", JSONArray().apply {
+                            dirtyAttachments.forEach { a ->
+                                val encFile = attachmentFile(a.id)
+                                val encDataB64 = if (!a.deleted && encFile.exists()) {
+                                    Base64.encodeToString(encFile.readBytes(), Base64.NO_WRAP)
+                                } else {
+                                    ""
+                                }
+                                put(JSONObject().apply {
+                                    put("id", a.id)
+                                    put("note_id", a.noteId)
+                                    put("mime_type", a.mimeType)
+                                    put("encrypted_file_name", a.encryptedFileName)
+                                    put("encrypted_data_b64", encDataB64)
+                                    put("created_at", a.createdAt)
+                                    put("deleted", a.deleted)
+                                })
+                            }
+                        })
+                    }
+
+                    val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                    val pushReq = Request.Builder()
+                        .url("$baseUrl/api/v1/sync/push")
+                        .header("X-Vault-Id", vaultId)
+                        .post(body)
+                        .build()
+
+                    http.newCall(pushReq).execute().use { resp ->
+                        if (!resp.isSuccessful) error("Push failed: HTTP ${resp.code}")
+                        val json = JSONObject(resp.body?.string() ?: "{}")
+
+                        val appliedFolders = json.optJSONArray("applied_folders") ?: JSONArray()
+                        for (i in 0 until appliedFolders.length()) {
+                            val item = appliedFolders.getJSONObject(i)
+                            dao.markFolderSynced(item.getString("id"), item.getInt("version"))
                         }
-                    })
-                    put("notes", JSONArray().apply {
-                        dirtyNotes.forEach { n ->
-                            put(JSONObject().apply {
-                                put("id", n.id)
-                                put("folder_id", n.folderId ?: JSONObject.NULL)
-                                put("encrypted_title", n.encryptedTitle)
-                                put("encrypted_content", n.encryptedContent)
-                                put("created_at", n.createdAt)
-                                put("updated_at", n.updatedAt)
-                                put("deleted", n.deleted)
-                                put("version", n.version)
-                                if (n.baseVersion != null) put("base_version", n.baseVersion)
-                            })
+
+                        val appliedNotes = json.optJSONArray("applied_notes") ?: JSONArray()
+                        for (i in 0 until appliedNotes.length()) {
+                            val item = appliedNotes.getJSONObject(i)
+                            dao.markNoteSynced(item.getString("id"), item.getInt("version"))
                         }
-                    })
-                    put("backups", JSONArray().apply {
-                        dirtyBackups.forEach { b ->
-                            put(JSONObject().apply {
-                                put("id", b.id)
-                                put("note_id", b.noteId)
-                                put("encrypted_title", b.encryptedTitle)
-                                put("encrypted_content", b.encryptedContent)
-                                put("created_at", b.createdAt)
-                                put("deleted", b.deleted)
-                            })
+
+                        val appliedBackups = json.optJSONArray("applied_backups") ?: JSONArray()
+                        val syncedBackupIds = mutableListOf<String>()
+                        for (i in 0 until appliedBackups.length()) {
+                            syncedBackupIds.add(appliedBackups.getString(i))
                         }
-                    })
+                        if (syncedBackupIds.isNotEmpty()) {
+                            dao.markBackupsSynced(syncedBackupIds)
+                        }
+
+                        val appliedAttachments = json.optJSONArray("applied_attachments") ?: JSONArray()
+                        val syncedAttIds = mutableListOf<String>()
+                        for (i in 0 until appliedAttachments.length()) {
+                            syncedAttIds.add(appliedAttachments.getString(i))
+                        }
+                        if (syncedAttIds.isNotEmpty()) {
+                            dao.markAttachmentsSynced(syncedAttIds)
+                        }
+
+                        // Git-style conflict resolution for notes
+                        val conflicts = json.optJSONArray("conflicts") ?: JSONArray()
+                        for (i in 0 until conflicts.length()) {
+                            val c = conflicts.getJSONObject(i)
+                            val noteId = c.getString("note_id")
+                            val serverNote = c.getJSONObject("server_note")
+                            val local = dao.getNoteById(noteId) ?: continue
+                            val merged = mergeConflictingNote(local, serverNote)
+                            dao.upsertNote(merged)
+                        }
+                    }
                 }
 
-                val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-                val pushReq = Request.Builder()
-                    .url("$baseUrl/api/v1/sync/push")
-                    .header("Authorization", "Bearer $token")
+                // 2. Pull remote changes
+                val since = crypto.lastSyncTime
+                val pullReq = Request.Builder()
+                    .url("$baseUrl/api/v1/sync?since=$since")
                     .header("X-Vault-Id", vaultId)
-                    .post(body)
+                    .get()
                     .build()
 
-                http.newCall(pushReq).execute().use { resp ->
-                    if (!resp.isSuccessful) error("Push failed: HTTP ${resp.code}")
+                http.newCall(pullReq).execute().use { resp ->
+                    if (!resp.isSuccessful) error("Pull failed: HTTP ${resp.code}")
                     val json = JSONObject(resp.body?.string() ?: "{}")
 
-                    val appliedFolders = json.optJSONArray("applied_folders") ?: JSONArray()
-                    for (i in 0 until appliedFolders.length()) {
-                        val item = appliedFolders.getJSONObject(i)
-                        dao.markFolderSynced(item.getString("id"), item.getInt("version"))
+                    val folders = json.optJSONArray("folders") ?: JSONArray()
+                    for (i in 0 until folders.length()) {
+                        val f = folders.getJSONObject(i)
+                        val id = f.getString("id")
+                        val existing = dao.getFolderById(id)
+                        if (existing == null || !existing.dirty) {
+                            dao.upsertFolder(
+                                FolderEntity(
+                                    id = id,
+                                    parentId = f.optString("parent_id").takeIf { it.isNotEmpty() && it != "null" },
+                                    encryptedName = f.getString("encrypted_name"),
+                                    depth = f.getInt("depth"),
+                                    createdAt = f.getLong("created_at"),
+                                    updatedAt = f.getLong("updated_at"),
+                                    deleted = f.getBoolean("deleted"),
+                                    version = f.getInt("version"),
+                                    baseVersion = f.getInt("version"),
+                                    dirty = false
+                                )
+                            )
+                        }
                     }
 
-                    val appliedNotes = json.optJSONArray("applied_notes") ?: JSONArray()
-                    for (i in 0 until appliedNotes.length()) {
-                        val item = appliedNotes.getJSONObject(i)
-                        dao.markNoteSynced(item.getString("id"), item.getInt("version"))
+                    val notes = json.optJSONArray("notes") ?: JSONArray()
+                    for (i in 0 until notes.length()) {
+                        val n = notes.getJSONObject(i)
+                        val id = n.getString("id")
+                        val existing = dao.getNoteById(id)
+                        if (existing == null || !existing.dirty) {
+                            dao.upsertNote(
+                                NoteEntity(
+                                    id = id,
+                                    folderId = n.optString("folder_id").takeIf { it.isNotEmpty() && it != "null" },
+                                    encryptedTitle = n.getString("encrypted_title"),
+                                    encryptedContent = n.getString("encrypted_content"),
+                                    createdAt = n.getLong("created_at"),
+                                    updatedAt = n.getLong("updated_at"),
+                                    deleted = n.getBoolean("deleted"),
+                                    version = n.getInt("version"),
+                                    baseVersion = n.getInt("version"),
+                                    dirty = false
+                                )
+                            )
+                        } else if (n.getInt("version") > existing.version) {
+                            dao.upsertNote(mergeConflictingNote(existing, n))
+                        }
                     }
 
-                    val appliedBackups = json.optJSONArray("applied_backups") ?: JSONArray()
-                    val syncedBackupIds = mutableListOf<String>()
-                    for (i in 0 until appliedBackups.length()) {
-                        syncedBackupIds.add(appliedBackups.getString(i))
+                    val backups = json.optJSONArray("backups") ?: JSONArray()
+                    val backupEntities = mutableListOf<BackupEntity>()
+                    for (i in 0 until backups.length()) {
+                        val b = backups.getJSONObject(i)
+                        backupEntities.add(
+                            BackupEntity(
+                                id = b.getString("id"),
+                                noteId = b.getString("note_id"),
+                                encryptedTitle = b.getString("encrypted_title"),
+                                encryptedContent = b.getString("encrypted_content"),
+                                createdAt = b.getLong("created_at"),
+                                deleted = b.getBoolean("deleted"),
+                                dirty = false
+                            )
+                        )
                     }
-                    if (syncedBackupIds.isNotEmpty()) {
-                        dao.markBackupsSynced(syncedBackupIds)
+                    if (backupEntities.isNotEmpty()) {
+                        dao.upsertBackups(backupEntities)
                     }
 
-                    // Git-style conflict resolution for notes
-                    val conflicts = json.optJSONArray("conflicts") ?: JSONArray()
-                    for (i in 0 until conflicts.length()) {
-                        val c = conflicts.getJSONObject(i)
-                        val noteId = c.getString("note_id")
-                        val serverNote = c.getJSONObject("server_note")
-                        val local = dao.getNoteById(noteId) ?: continue
-                        val merged = mergeConflictingNote(local, serverNote)
-                        dao.upsertNote(merged)
+                    val attachments = json.optJSONArray("attachments") ?: JSONArray()
+                    val attEntities = mutableListOf<AttachmentEntity>()
+                    for (i in 0 until attachments.length()) {
+                        val a = attachments.getJSONObject(i)
+                        val id = a.getString("id")
+                        val deleted = a.getBoolean("deleted")
+                        val dataB64 = a.optString("encrypted_data_b64", "")
+                        if (!deleted && dataB64.isNotEmpty()) {
+                            attachmentFile(id).writeBytes(Base64.decode(dataB64, Base64.DEFAULT))
+                        } else if (deleted) {
+                            attachmentFile(id).delete()
+                        }
+                        attEntities.add(
+                            AttachmentEntity(
+                                id = id,
+                                noteId = a.getString("note_id"),
+                                mimeType = a.getString("mime_type"),
+                                encryptedFileName = a.getString("encrypted_file_name"),
+                                createdAt = a.getLong("created_at"),
+                                deleted = deleted,
+                                dirty = false
+                            )
+                        )
+                    }
+                    if (attEntities.isNotEmpty()) {
+                        dao.upsertAttachments(attEntities)
+                    }
+
+                    val serverTime = json.optLong("server_time", System.currentTimeMillis())
+                    crypto.lastSyncTime = serverTime
+                }
+
+                // 3. Upload OpenSSL-encrypted vault database snapshot so user can easily download & decrypt offline
+                if (hadLocalChanges || since == 0L) {
+                    runCatching {
+                        val snapshotBytes = buildOpenSslEncryptedSnapshot()
+                        val snapReq = Request.Builder()
+                            .url("$baseUrl/api/v1/vault/snapshot")
+                            .header("X-Vault-Id", vaultId)
+                            .post(snapshotBytes.toRequestBody("application/octet-stream".toMediaType()))
+                            .build()
+                        http.newCall(snapReq).execute().close()
                     }
                 }
             }
-
-            // 2. Pull remote changes
-            val since = crypto.lastSyncTime
-            val pullReq = Request.Builder()
-                .url("$baseUrl/api/v1/sync?since=$since")
-                .header("Authorization", "Bearer $token")
-                .header("X-Vault-Id", vaultId)
-                .get()
-                .build()
-
-            http.newCall(pullReq).execute().use { resp ->
-                if (!resp.isSuccessful) error("Pull failed: HTTP ${resp.code}")
-                val json = JSONObject(resp.body?.string() ?: "{}")
-
-                val folders = json.optJSONArray("folders") ?: JSONArray()
-                for (i in 0 until folders.length()) {
-                    val f = folders.getJSONObject(i)
-                    val id = f.getString("id")
-                    val existing = dao.getFolderById(id)
-                    if (existing == null || !existing.dirty) {
-                        dao.upsertFolder(
-                            FolderEntity(
-                                id = id,
-                                parentId = f.optString("parent_id").takeIf { it.isNotEmpty() && it != "null" },
-                                encryptedName = f.getString("encrypted_name"),
-                                depth = f.getInt("depth"),
-                                createdAt = f.getLong("created_at"),
-                                updatedAt = f.getLong("updated_at"),
-                                deleted = f.getBoolean("deleted"),
-                                version = f.getInt("version"),
-                                baseVersion = f.getInt("version"),
-                                dirty = false
-                            )
-                        )
-                    }
-                }
-
-                val notes = json.optJSONArray("notes") ?: JSONArray()
-                for (i in 0 until notes.length()) {
-                    val n = notes.getJSONObject(i)
-                    val id = n.getString("id")
-                    val existing = dao.getNoteById(id)
-                    if (existing == null) {
-                        dao.upsertNote(
-                            NoteEntity(
-                                id = id,
-                                folderId = n.optString("folder_id").takeIf { it.isNotEmpty() && it != "null" },
-                                encryptedTitle = n.getString("encrypted_title"),
-                                encryptedContent = n.getString("encrypted_content"),
-                                createdAt = n.getLong("created_at"),
-                                updatedAt = n.getLong("updated_at"),
-                                deleted = n.getBoolean("deleted"),
-                                version = n.getInt("version"),
-                                baseVersion = n.getInt("version"),
-                                dirty = false
-                            )
-                        )
-                    } else if (!existing.dirty) {
-                        dao.upsertNote(
-                            NoteEntity(
-                                id = id,
-                                folderId = n.optString("folder_id").takeIf { it.isNotEmpty() && it != "null" },
-                                encryptedTitle = n.getString("encrypted_title"),
-                                encryptedContent = n.getString("encrypted_content"),
-                                createdAt = n.getLong("created_at"),
-                                updatedAt = n.getLong("updated_at"),
-                                deleted = n.getBoolean("deleted"),
-                                version = n.getInt("version"),
-                                baseVersion = n.getInt("version"),
-                                dirty = false
-                            )
-                        )
-                    } else if (n.getInt("version") > existing.version) {
-                        dao.upsertNote(mergeConflictingNote(existing, n))
-                    }
-                }
-
-                val backups = json.optJSONArray("backups") ?: JSONArray()
-                val backupEntities = mutableListOf<BackupEntity>()
-                for (i in 0 until backups.length()) {
-                    val b = backups.getJSONObject(i)
-                    backupEntities.add(
-                        BackupEntity(
-                            id = b.getString("id"),
-                            noteId = b.getString("note_id"),
-                            encryptedTitle = b.getString("encrypted_title"),
-                            encryptedContent = b.getString("encrypted_content"),
-                            createdAt = b.getLong("created_at"),
-                            deleted = b.getBoolean("deleted"),
-                            dirty = false
-                        )
-                    )
-                }
-                if (backupEntities.isNotEmpty()) {
-                    dao.upsertBackups(backupEntities)
-                }
-
-                val serverTime = json.optLong("server_time", System.currentTimeMillis())
-                crypto.lastSyncTime = serverTime
-            }
-        }
         }
     }
 
     private fun mergeConflictingNote(local: NoteEntity, serverJson: JSONObject): NoteEntity {
-        val localTitle = safeDecrypt(local.encryptedTitle, "Без названия")
+        val untitled = context.getString(R.string.untitled)
+        val localTitle = safeDecrypt(local.encryptedTitle, untitled)
         val localContent = safeDecrypt(local.encryptedContent, "")
-        val serverTitle = safeDecrypt(serverJson.getString("encrypted_title"), "Без названия")
+        val serverTitle = safeDecrypt(serverJson.getString("encrypted_title"), untitled)
         val serverContent = safeDecrypt(serverJson.getString("encrypted_content"), "")
 
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
@@ -646,11 +909,11 @@ class VaultRepository(
             localContent
         } else {
             buildString {
-                appendLine("<<<<<<< Локальная версия ($localTimeStr)")
+                appendLine("<<<<<<< ${context.getString(R.string.conflict_local_version, localTimeStr)}")
                 appendLine(localContent)
                 appendLine("=======")
                 appendLine(serverContent)
-                append(">>>>>>> Версия с сервера ($serverTimeStr)")
+                append(">>>>>>> ${context.getString(R.string.conflict_server_version, serverTimeStr)}")
             }
         }
 

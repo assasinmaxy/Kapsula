@@ -32,19 +32,29 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import app.kapsula.R
 import app.kapsula.crypto.CryptoManager
+import app.kapsula.crypto.OpenSslCrypto
+import app.kapsula.export.SafeFileSaver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun LockScreen(
@@ -53,6 +63,7 @@ fun LockScreen(
     onUnlocked: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isInitialized = remember { mutableStateOf(crypto.isInitialized()) }
 
     if (!isInitialized.value) {
@@ -65,6 +76,7 @@ fun LockScreen(
 
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var verifying by remember { mutableStateOf(false) }
 
     fun canUseBiometric(): Boolean {
         val manager = BiometricManager.from(context)
@@ -76,7 +88,7 @@ fun LockScreen(
     fun launchBiometric(showUnavailableToast: Boolean = false) {
         if (!canUseBiometric()) {
             if (showUnavailableToast) {
-                Toast.makeText(context, "Биометрия не настроена на устройстве", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.biometric_unavailable), Toast.LENGTH_SHORT).show()
             }
             return
         }
@@ -92,9 +104,9 @@ fun LockScreen(
             }
         )
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Вход в Капсулу")
-            .setSubtitle("Подтвердите отпечаток пальца")
-            .setNegativeButtonText("Использовать PIN")
+            .setTitle(context.getString(R.string.biometric_title))
+            .setSubtitle(context.getString(R.string.biometric_subtitle))
+            .setNegativeButtonText(context.getString(R.string.biometric_negative))
             .build()
         prompt.authenticate(info)
     }
@@ -108,10 +120,26 @@ fun LockScreen(
     val biometricAvailable = remember { canUseBiometric() }
 
     fun submitPin() {
-        if (crypto.verifyPin(pin)) {
-            onUnlocked()
-        } else {
-            error = "Неверный PIN-код"
+        if (verifying) return
+        val lockout = crypto.getPinLockoutRemainingSeconds()
+        if (lockout > 0L) {
+            error = context.getString(R.string.pin_lockout, lockout)
+            return
+        }
+        verifying = true
+        scope.launch {
+            val ok = withContext(Dispatchers.Default) { crypto.verifyPin(pin) }
+            verifying = false
+            if (ok) {
+                onUnlocked()
+            } else {
+                val remaining = crypto.getPinLockoutRemainingSeconds()
+                error = if (remaining > 0L) {
+                    context.getString(R.string.pin_lockout, remaining)
+                } else {
+                    context.getString(R.string.wrong_pin)
+                }
+            }
         }
     }
 
@@ -125,15 +153,15 @@ fun LockScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("Капсула", style = MaterialTheme.typography.headlineLarge)
+        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
         Spacer(Modifier.height(8.dp))
-        Text("Введите PIN-код или используйте отпечаток пальца", style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.unlock_subtitle), style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(24.dp))
 
         OutlinedTextField(
             value = pin,
             onValueChange = { if (it.length <= 12) pin = it; error = null },
-            label = { Text("PIN-код") },
+            label = { Text(stringResource(R.string.pin_field_label)) },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.NumberPassword,
@@ -150,9 +178,10 @@ fun LockScreen(
         Spacer(Modifier.height(16.dp))
         Button(
             onClick = { submitPin() },
+            enabled = !verifying,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Войти")
+            Text(stringResource(R.string.unlock_button))
         }
         if (crypto.biometricEnabled && biometricAvailable) {
             Spacer(Modifier.height(8.dp))
@@ -160,7 +189,7 @@ fun LockScreen(
                 onClick = { launchBiometric(showUnavailableToast = true) },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Войти по отпечатку")
+                Text(stringResource(R.string.unlock_fingerprint))
             }
         }
     }
@@ -172,21 +201,82 @@ private fun OnboardingFlow(
     onComplete: () -> Unit
 ) {
     val context = LocalContext.current
-    var step by remember { mutableStateOf(0) } // 0=choose, 1=save key, 2=set pin
-    var generatedKey by remember { mutableStateOf("") }
-    var importKeyText by remember { mutableStateOf("") }
-    var pin1 by remember { mutableStateOf("") }
-    var pin2 by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    var step by rememberSaveable { mutableIntStateOf(0) } // 0=choose, 1=save key, 2=set pin
+    var generatedKey by rememberSaveable { mutableStateOf("") }
+    var keyPassword by rememberSaveable { mutableStateOf("") }
+    var importKeyText by rememberSaveable { mutableStateOf("") }
+    var importPassword by rememberSaveable { mutableStateOf("") }
+    var pin1 by rememberSaveable { mutableStateOf("") }
+    var pin2 by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var pendingKeyFileContent by remember { mutableStateOf<String?>(null) }
+
+    SecureScreenEffect(enabled = step == 1)
+
+    fun saveKeyWithFallback(content: String, fileName: String) {
+        scope.launch {
+            SafeFileSaver.saveToDownloadsFallback(context, fileName, "text/plain", content.toByteArray(Charsets.UTF_8))
+                .onSuccess { path ->
+                    Toast.makeText(context, context.getString(R.string.key_saved_fallback, path), Toast.LENGTH_LONG).show()
+                }
+                .onFailure { err ->
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.key_save_failed, err.message ?: "unknown"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+        }
+    }
 
     val saveKeyLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
     ) { uri ->
-        if (uri != null && generatedKey.isNotEmpty()) {
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write("Kapsula Master Key (храните в надёжном месте):\n$generatedKey\n".toByteArray())
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val content = pendingKeyFileContent ?: withContext(Dispatchers.Default) {
+                val pass = keyPassword.trim().ifEmpty { null }
+                crypto.buildKeyBackupFileContent(pass)
+                    ?: generatedKey.takeIf { it.isNotEmpty() }?.let { "# Kapsula Master Key\n$it\n" }
             }
-            Toast.makeText(context, "Ключ сохранён в файл", Toast.LENGTH_SHORT).show()
+            if (content == null) {
+                Toast.makeText(context, context.getString(R.string.key_save_failed, "empty key"), Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val bytes = content.toByteArray(Charsets.UTF_8)
+            SafeFileSaver.writeBytesToUri(context, uri, bytes)
+                .onSuccess {
+                    Toast.makeText(context, context.getString(R.string.key_saved_to_file), Toast.LENGTH_SHORT).show()
+                }
+                .onFailure {
+                    val fallbackName = if (keyPassword.isNotBlank()) "kapsula-key.enc.txt" else "kapsula-key.txt"
+                    saveKeyWithFallback(content, fallbackName)
+                }
+        }
+    }
+
+    val loadKeyLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        input.bufferedReader(Charsets.UTF_8).readText()
+                    } ?: error(context.getString(R.string.err_read_file))
+                }
+            }
+            result.onSuccess { text ->
+                importKeyText = OpenSslCrypto.extractKeyLine(text)
+                error = null
+                Toast.makeText(context, context.getString(R.string.key_loaded_from_file), Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                error = context.getString(R.string.error_prefix, err.message ?: "")
+            }
         }
     }
 
@@ -200,13 +290,13 @@ private fun OnboardingFlow(
             .padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Text("Добро пожаловать в Капсулу", style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(R.string.welcome_title), style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(12.dp))
 
         when (step) {
             0 -> {
                 Text(
-                    "Все заметки шифруются локально ключом AES-256. Сервер не хранит ваши пароли и ключи.",
+                    stringResource(R.string.welcome_subtitle),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(Modifier.height(20.dp))
@@ -217,87 +307,174 @@ private fun OnboardingFlow(
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Создать новое хранилище")
+                    Text(stringResource(R.string.create_new_vault))
                 }
-                Spacer(Modifier.height(16.dp))
-                Text("Уже есть ключ от другого устройства?", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(20.dp))
+                Text(stringResource(R.string.existing_key_prompt), style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = importKeyText,
                     onValueChange = { importKeyText = it; error = null },
-                    label = { Text("Вставьте ключ (KAPSULA-1-...)") },
+                    label = { Text(stringResource(R.string.paste_key_label)) },
                     modifier = Modifier.fillMaxWidth()
                 )
+                val needsPassword = OpenSslCrypto.isEncryptedKeyFormat(importKeyText)
+                if (needsPassword) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = importPassword,
+                        onValueChange = { importPassword = it; error = null },
+                        label = { Text(stringResource(R.string.key_password_unlock_label)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 if (error != null) {
+                    Spacer(Modifier.height(6.dp))
                     Text(error!!, color = MaterialTheme.colorScheme.error)
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = {
-                        if (crypto.importMasterKey(importKeyText)) {
-                            step = 2
-                        } else {
-                            error = "Некорректный формат ключа"
+                        runCatching { loadKeyLauncher.launch(arrayOf("text/*", "*/*")) }
+                            .onFailure { err ->
+                                error = context.getString(R.string.error_prefix, err.message ?: "")
+                            }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.load_key_from_file))
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = {
+                        if (needsPassword && importPassword.isEmpty()) {
+                            error = context.getString(R.string.password_required_for_encrypted_key)
+                            return@OutlinedButton
+                        }
+                        busy = true
+                        scope.launch {
+                            val ok = withContext(Dispatchers.Default) {
+                                crypto.importMasterKey(importKeyText, importPassword.ifEmpty { null })
+                            }
+                            busy = false
+                            if (ok) {
+                                step = 2
+                            } else {
+                                error = context.getString(R.string.invalid_key_or_password)
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Восстановить по ключу")
+                    Text(stringResource(R.string.restore_by_key))
                 }
             }
             1 -> {
                 Text(
-                    "Сохраните ключ шифрования! Без него восстановить заметки на новом устройстве будет невозможно.",
+                    stringResource(R.string.save_key_warning),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(Modifier.height(12.dp))
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        generatedKey,
+                        generatedKey.ifEmpty { crypto.exportMasterKey() ?: "" },
                         modifier = Modifier.padding(12.dp),
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = keyPassword,
+                    onValueChange = { keyPassword = it },
+                    label = { Text(stringResource(R.string.key_password_optional_label)) },
+                    supportingText = { Text(stringResource(R.string.key_password_hint)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
                 OutlinedButton(
+                    enabled = !busy,
                     onClick = {
-                        val intent = Intent(Intent.ACTION_SENDTO).apply {
-                            data = Uri.parse("mailto:")
-                            putExtra(Intent.EXTRA_SUBJECT, "Резервная копия ключа Капсула")
-                            putExtra(
-                                Intent.EXTRA_TEXT,
-                                "Ваш ключ шифрования Капсулы (не передавайте посторонним):\n\n$generatedKey"
-                            )
+                        busy = true
+                        scope.launch {
+                            val pass = keyPassword.trim().ifEmpty { null }
+                            if (pass != null) crypto.setVaultPassword(pass)
+                            val payload = withContext(Dispatchers.Default) {
+                                crypto.buildKeyBackupFileContent(pass) ?: generatedKey
+                            }
+                            busy = false
+                            val intent = Intent(Intent.ACTION_SENDTO).apply {
+                                data = Uri.parse("mailto:")
+                                putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.key_backup_email_subject))
+                                putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    context.getString(R.string.key_backup_email_body, payload)
+                                )
+                            }
+                            runCatching { context.startActivity(intent) }
+                                .onFailure {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.email_client_not_found),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                         }
-                        runCatching { context.startActivity(intent) }
-                            .onFailure { Toast.makeText(context, "Почтовый клиент не найден", Toast.LENGTH_SHORT).show() }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Отправить ключ себе на почту")
+                    Text(stringResource(R.string.send_key_email))
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
-                    onClick = { saveKeyLauncher.launch("kapsula-key.txt") },
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            val pass = keyPassword.trim().ifEmpty { null }
+                            if (pass != null) crypto.setVaultPassword(pass)
+                            val content = withContext(Dispatchers.Default) {
+                                crypto.buildKeyBackupFileContent(pass)
+                                    ?: "# Kapsula Master Key\n$generatedKey\n"
+                            }
+                            pendingKeyFileContent = content
+                            busy = false
+                            val fileName = if (pass != null) "kapsula-key.enc.txt" else "kapsula-key.txt"
+                            runCatching {
+                                saveKeyLauncher.launch(fileName)
+                            }.onFailure {
+                                saveKeyWithFallback(content, fileName)
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Сохранить ключ в файл")
+                    Text(stringResource(R.string.save_key_to_file))
                 }
                 Spacer(Modifier.height(16.dp))
                 Button(
-                    onClick = { step = 2 },
+                    enabled = !busy,
+                    onClick = {
+                        val pass = keyPassword.trim().ifEmpty { null }
+                        if (pass != null) crypto.setVaultPassword(pass)
+                        step = 2
+                    },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Я сохранил ключ, продолжить")
+                    Text(stringResource(R.string.key_saved_continue))
                 }
             }
             2 -> {
-                Text("Задайте PIN-код (запасной вариант к отпечатку пальца)", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.set_pin_subtitle), style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = pin1,
                     onValueChange = { if (it.length <= 12) pin1 = it; error = null },
-                    label = { Text("PIN-код (минимум 4 цифры)") },
+                    label = { Text(stringResource(R.string.pin_label)) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
@@ -307,7 +484,7 @@ private fun OnboardingFlow(
                 OutlinedTextField(
                     value = pin2,
                     onValueChange = { if (it.length <= 12) pin2 = it; error = null },
-                    label = { Text("Повторите PIN-код") },
+                    label = { Text(stringResource(R.string.pin_repeat_label)) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
@@ -319,18 +496,27 @@ private fun OnboardingFlow(
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { step = 0 }) { Text("Назад") }
-                    Button(onClick = {
-                        when {
-                            pin1.length < 4 -> error = "PIN должен содержать не менее 4 символов"
-                            pin1 != pin2 -> error = "PIN-коды не совпадают"
-                            else -> {
-                                crypto.setPin(pin1)
-                                onComplete()
+                    TextButton(onClick = { step = 0 }) { Text(stringResource(R.string.back)) }
+                    Button(
+                        enabled = !busy,
+                        onClick = {
+                            when {
+                                pin1.length < 4 -> error = context.getString(R.string.pin_too_short)
+                                pin1 != pin2 -> error = context.getString(R.string.pin_mismatch)
+                                else -> {
+                                    busy = true
+                                    scope.launch {
+                                        withContext(Dispatchers.Default) {
+                                            crypto.setPin(pin1)
+                                        }
+                                        busy = false
+                                        onComplete()
+                                    }
+                                }
                             }
                         }
-                    }) {
-                        Text("Завершить")
+                    ) {
+                        Text(stringResource(R.string.finish))
                     }
                 }
             }

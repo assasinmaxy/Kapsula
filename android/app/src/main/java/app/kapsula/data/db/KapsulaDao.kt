@@ -27,6 +27,12 @@ interface KapsulaDao {
     @Query("SELECT * FROM notes WHERE deleted = 0")
     suspend fun getAllActiveNotes(): List<NoteEntity>
 
+    @Query("SELECT * FROM note_backups WHERE deleted = 0")
+    suspend fun getAllActiveBackups(): List<BackupEntity>
+
+    @Query("SELECT * FROM attachments WHERE deleted = 0")
+    suspend fun getAllActiveAttachments(): List<AttachmentEntity>
+
     @Query("SELECT * FROM folders WHERE id = :id")
     suspend fun getFolderById(id: String): FolderEntity?
 
@@ -70,6 +76,22 @@ interface KapsulaDao {
     @Query("UPDATE note_backups SET deleted = 1, dirty = 1 WHERE id IN (:ids)")
     suspend fun markBackupsDeleted(ids: List<String>)
 
+    // Attachments
+    @Query("SELECT * FROM attachments WHERE noteId = :noteId AND deleted = 0 ORDER BY createdAt ASC")
+    suspend fun getAttachmentsForNote(noteId: String): List<AttachmentEntity>
+
+    @Query("SELECT * FROM attachments WHERE id = :id")
+    suspend fun getAttachmentById(id: String): AttachmentEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAttachment(attachment: AttachmentEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAttachments(attachments: List<AttachmentEntity>)
+
+    @Query("UPDATE attachments SET deleted = 1, dirty = 1 WHERE id = :id")
+    suspend fun markAttachmentDeleted(id: String)
+
     // Sync
     @Query("SELECT * FROM folders WHERE dirty = 1")
     suspend fun getDirtyFolders(): List<FolderEntity>
@@ -80,6 +102,9 @@ interface KapsulaDao {
     @Query("SELECT * FROM note_backups WHERE dirty = 1")
     suspend fun getDirtyBackups(): List<BackupEntity>
 
+    @Query("SELECT * FROM attachments WHERE dirty = 1")
+    suspend fun getDirtyAttachments(): List<AttachmentEntity>
+
     @Query("UPDATE folders SET dirty = 0, version = :version, baseVersion = :version WHERE id = :id")
     suspend fun markFolderSynced(id: String, version: Int)
 
@@ -88,4 +113,7 @@ interface KapsulaDao {
 
     @Query("UPDATE note_backups SET dirty = 0 WHERE id IN (:ids)")
     suspend fun markBackupsSynced(ids: List<String>)
+
+    @Query("UPDATE attachments SET dirty = 0 WHERE id IN (:ids)")
+    suspend fun markAttachmentsSynced(ids: List<String>)
 }

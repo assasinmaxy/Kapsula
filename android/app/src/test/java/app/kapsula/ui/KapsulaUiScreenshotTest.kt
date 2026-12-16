@@ -37,7 +37,7 @@ import java.io.FileOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")
+@Config(sdk = [34], qualifiers = "en-w411dp-h915dp-xxhdpi")
 class KapsulaUiScreenshotTest {
 
     @get:Rule
@@ -96,12 +96,12 @@ class KapsulaUiScreenshotTest {
         crypto.generateAndSaveNewMasterKey()
         crypto.setPin("1234")
         return runBlocking {
-            repo.createFolder(null, "Работа")
-            repo.createFolder(null, "Личное")
+            repo.createFolder(null, "Work")
+            repo.createFolder(null, "Personal")
             repo.createNote(
                 null,
-                "План проекта Капсула",
-                "# План на неделю\n• Настроить сервер\n☐ Протестировать UI\n**Важно:** https://openclaw.ai\n\n| Модуль | Статус |\n| --- | --- |\n| Сервер | Готово |\n| Android | Тесты |"
+                "Kapsula v1.1 Plan",
+                "# Weekly Plan\n• Configure sync\n☐ Test UI\n**Important:** <u>Underlined</u> https://openclaw.ai\n\n| Module | Status |\n| --- | --- |\n| Server | Ready |\n| Android | Tested |"
             ).id
         }
     }
@@ -115,8 +115,8 @@ class KapsulaUiScreenshotTest {
                 LockScreen(activity = activity, crypto = crypto, onUnlocked = {})
             }
         }
-        composeRule.onNodeWithText("Создать новое хранилище").assertIsDisplayed().assertHasClickAction()
-        composeRule.onNodeWithText("Восстановить по ключу").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithText("Create new vault").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithText("Restore by key").assertIsDisplayed().assertHasClickAction()
         saveScreenshot("01_lock_onboarding_light.png")
     }
 
@@ -131,7 +131,7 @@ class KapsulaUiScreenshotTest {
                 LockScreen(activity = activity, crypto = crypto, onUnlocked = {})
             }
         }
-        composeRule.onNodeWithText("Войти").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithText("Unlock").assertIsDisplayed().assertHasClickAction()
         saveScreenshot("01b_lock_pin_light.png")
     }
 
@@ -151,10 +151,9 @@ class KapsulaUiScreenshotTest {
                 )
             }
         }
-        composeRule.onNodeWithContentDescription("Поиск").assertIsDisplayed().assertHasClickAction()
-        composeRule.onNodeWithContentDescription("Новая папка").assertIsDisplayed().assertHasClickAction()
-        composeRule.onNodeWithContentDescription("Настройки").assertIsDisplayed().assertHasClickAction()
-        composeRule.onNodeWithContentDescription("Новая заметка").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Search").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Settings").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Add").assertIsDisplayed().assertHasClickAction()
         saveScreenshot("02_main_light.png")
     }
 
@@ -172,8 +171,10 @@ class KapsulaUiScreenshotTest {
                 )
             }
         }
-        composeRule.onNodeWithContentDescription("Переключить режим").assertIsDisplayed().assertHasClickAction()
-        composeRule.onNodeWithContentDescription("Свойства и бэкапы").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Toggle edit/preview").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Properties and backups").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Bold").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Underline").assertIsDisplayed().assertHasClickAction()
         saveScreenshot("03_editor_edit_light.png")
     }
 
@@ -191,7 +192,7 @@ class KapsulaUiScreenshotTest {
                 )
             }
         }
-        composeRule.onNodeWithContentDescription("Переключить режим").assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("Toggle edit/preview").assertIsDisplayed().performClick()
         saveScreenshot("04_editor_preview_light.png")
     }
 
@@ -209,8 +210,8 @@ class KapsulaUiScreenshotTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Проверить").assertIsDisplayed().assertHasClickAction()
-        composeRule.onNodeWithText("Сохранить").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithText("Test").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithText("Save").assertIsDisplayed().assertHasClickAction()
         saveScreenshot("05_settings_light.png")
     }
 
@@ -228,8 +229,8 @@ class KapsulaUiScreenshotTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Проверить").assertIsDisplayed().assertHasClickAction()
-        composeRule.onNodeWithText("Сохранить").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithText("Test").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithText("Save").assertIsDisplayed().assertHasClickAction()
         saveScreenshot("06_settings_dark.png")
     }
 }

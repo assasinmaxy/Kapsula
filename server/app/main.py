@@ -1,22 +1,32 @@
+import html
 import os
+import re
 import sqlite3
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
 from typing import List, Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
 DB_PATH = os.environ.get("KAPSULA_DB_PATH", "/data/kapsula.db")
+SNAPSHOTS_DIR = os.environ.get(
+    "KAPSULA_SNAPSHOTS_DIR",
+    os.path.join(os.path.dirname(DB_PATH), "snapshots"),
+)
 SERVER_TOKEN = os.environ.get("KAPSULA_SERVER_TOKEN", "").strip()
 WRITE_LOCK = threading.Lock()
+VAULT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 
-app = FastAPI(title="Kapsula Sync Server", version="1.0.0")
+app = FastAPI(title="Kapsula Sync Server", version="1.1.0")
 
 
 def init_db() -> None:
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA foreign_keys=ON;")
@@ -87,6 +97,28 @@ def init_db() -> None:
             ON note_backups (vault_id, server_updated_at);
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS attachments (
+                vault_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                note_id TEXT NOT NULL,
+                mime_type TEXT NOT NULL,
+                encrypted_file_name TEXT NOT NULL,
+                encrypted_data_b64 TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                server_updated_at INTEGER NOT NULL,
+                deleted INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (vault_id, id)
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_attachments_sync
+            ON attachments (vault_id, server_updated_at);
+            """
+        )
         conn.commit()
 
 
@@ -116,6 +148,21 @@ def on_startup() -> None:
     init_db()
 
 
+def sanitize_vault_id(raw_vault_id: Optional[str]) -> str:
+    if not raw_vault_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Missing or invalid X-Vault-Id header",
+        )
+    cleaned = raw_vault_id.strip()
+    if not VAULT_ID_RE.match(cleaned):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Missing or invalid X-Vault-Id header",
+        )
+    return cleaned
+
+
 def verify_auth(
     authorization: Optional[str] = Header(default=None),
     x_vault_id: Optional[str] = Header(default=None),
@@ -132,12 +179,12 @@ def verify_auth(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Invalid server token",
             )
-    if not x_vault_id or len(x_vault_id.strip()) < 16:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Missing or invalid X-Vault-Id header",
-        )
-    return x_vault_id.strip()
+    return sanitize_vault_id(x_vault_id)
+
+
+def snapshot_path(vault_id: str) -> str:
+    safe_id = sanitize_vault_id(vault_id)
+    return os.path.join(SNAPSHOTS_DIR, f"{safe_id}.enc")
 
 
 class FolderItem(BaseModel):
@@ -173,17 +220,29 @@ class BackupItem(BaseModel):
     deleted: bool = False
 
 
+class AttachmentItem(BaseModel):
+    id: str
+    note_id: str
+    mime_type: str
+    encrypted_file_name: str
+    encrypted_data_b64: str = ""
+    created_at: int
+    deleted: bool = False
+
+
 class SyncPullResponse(BaseModel):
     server_time: int
     folders: List[FolderItem]
     notes: List[NoteItem]
     backups: List[BackupItem]
+    attachments: List[AttachmentItem] = Field(default_factory=list)
 
 
 class SyncPushRequest(BaseModel):
     folders: List[FolderItem] = Field(default_factory=list)
     notes: List[NoteItem] = Field(default_factory=list)
     backups: List[BackupItem] = Field(default_factory=list)
+    attachments: List[AttachmentItem] = Field(default_factory=list)
 
 
 class NoteConflict(BaseModel):
@@ -196,12 +255,141 @@ class SyncPushResponse(BaseModel):
     applied_folders: List[dict]
     applied_notes: List[dict]
     applied_backups: List[str]
+    applied_attachments: List[str] = Field(default_factory=list)
     conflicts: List[NoteConflict]
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "kapsula-server"}
+    return {"status": "ok", "service": "kapsula-server", "version": "1.1.0"}
+
+
+@app.get("/", response_class=HTMLResponse)
+def index_page():
+    """Simple zero-knowledge download page so server owners can easily download the encrypted DB."""
+    os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
+    snapshots = sorted(
+        f for f in os.listdir(SNAPSHOTS_DIR) if f.endswith(".enc") and os.path.isfile(os.path.join(SNAPSHOTS_DIR, f))
+    )
+    rows = []
+    for fname in snapshots:
+        fpath = os.path.join(SNAPSHOTS_DIR, fname)
+        size_kb = max(1, os.path.getsize(fpath) // 1024)
+        mtime = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(os.path.getmtime(fpath)))
+        escaped = html.escape(fname)
+        rows.append(
+            f'<li><a href="/download/snapshots/{escaped}">{escaped}</a> '
+            f'({size_kb} KB, updated {mtime})</li>'
+        )
+    snapshots_html = "\n".join(rows) if rows else "<li>No encrypted snapshots uploaded yet.</li>"
+    db_link = (
+        '<p><a href="/download/kapsula.db">Download raw encrypted SQLite database (kapsula.db)</a></p>'
+        if os.path.isfile(DB_PATH)
+        else ""
+    )
+    page = f"""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kapsula Encrypted Vault Server</title>
+  <style>
+    body {{ font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }}
+    code, pre {{ background: #f4f4f6; padding: 0.2rem 0.4rem; border-radius: 4px; }}
+    pre {{ padding: 0.75rem; overflow-x: auto; }}
+  </style>
+</head>
+<body>
+  <h1>Kapsula Sync Server</h1>
+  <p>This server stores <strong>only encrypted data</strong>. It never receives your encryption key or password and cannot decrypt your notes.</p>
+  <h2>Encrypted Vault Snapshots (OpenSSL AES-256-CBC + PBKDF2)</h2>
+  <ul>{snapshots_html}</ul>
+  {db_link}
+  <h3>Decrypt offline without the app</h3>
+  <pre>openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc -out kapsula-vault.json</pre>
+</body>
+</html>"""
+    return HTMLResponse(content=page)
+
+
+@app.get("/download/kapsula.db")
+def download_raw_db():
+    if not os.path.isfile(DB_PATH):
+        raise HTTPException(status_code=404, detail="Database file not found")
+    # Create a consistent snapshot copy via sqlite backup API so WAL state is included safely
+    tmp = tempfile.NamedTemporaryFile(prefix="kapsula_export_", suffix=".db", delete=False)
+    tmp_path = tmp.name
+    tmp.close()
+    try:
+        with sqlite3.connect(DB_PATH) as src, sqlite3.connect(tmp_path) as dst:
+            src.backup(dst)
+        with open(tmp_path, "rb") as f:
+            data = f.read()
+    finally:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+    from fastapi.responses import Response
+
+    return Response(
+        content=data,
+        media_type="application/x-sqlite3",
+        headers={"Content-Disposition": 'attachment; filename="kapsula.db"'},
+    )
+
+
+@app.get("/download/snapshots/{filename}")
+def download_snapshot_by_name(filename: str):
+    if not filename.endswith(".enc"):
+        raise HTTPException(status_code=400, detail="Invalid snapshot name")
+    vault_id = filename[:-4]
+    path = snapshot_path(vault_id)
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Snapshot not found")
+    return FileResponse(
+        path=path,
+        media_type="application/octet-stream",
+        filename=f"kapsula-{vault_id}.enc",
+    )
+
+
+@app.post("/api/v1/vault/snapshot")
+async def upload_vault_snapshot(
+    request: Request,
+    vault_id: str = Depends(verify_auth),
+):
+    body = await request.body()
+    if len(body) < 16 or body[:8] != b"Salted__":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Snapshot must be an OpenSSL Salted__ encrypted payload",
+        )
+    target = snapshot_path(vault_id)
+    os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
+    tmp_path = f"{target}.tmp.{os.getpid()}.{threading.get_ident()}"
+    with WRITE_LOCK:
+        with open(tmp_path, "wb") as f:
+            f.write(body)
+        os.replace(tmp_path, target)
+    return {
+        "status": "ok",
+        "vault_id": vault_id,
+        "bytes": len(body),
+        "download_url": f"/download/snapshots/{vault_id}.enc",
+    }
+
+
+@app.get("/api/v1/vault/snapshot")
+def download_vault_snapshot(vault_id: str = Depends(verify_auth)):
+    path = snapshot_path(vault_id)
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Encrypted vault snapshot not found yet")
+    return FileResponse(
+        path=path,
+        media_type="application/octet-stream",
+        filename=f"kapsula-{vault_id}.enc",
+    )
 
 
 @app.get("/api/v1/sync", response_model=SyncPullResponse)
@@ -235,6 +423,16 @@ def sync_pull(
             """
             SELECT id, note_id, encrypted_title, encrypted_content, created_at, deleted
             FROM note_backups
+            WHERE vault_id = ? AND server_updated_at > ?
+            ORDER BY created_at ASC
+            """,
+            (vault_id, since),
+        ).fetchall()
+
+        attachments_rows = conn.execute(
+            """
+            SELECT id, note_id, mime_type, encrypted_file_name, encrypted_data_b64, created_at, deleted
+            FROM attachments
             WHERE vault_id = ? AND server_updated_at > ?
             ORDER BY created_at ASC
             """,
@@ -280,6 +478,18 @@ def sync_pull(
             )
             for r in backups_rows
         ],
+        attachments=[
+            AttachmentItem(
+                id=r["id"],
+                note_id=r["note_id"],
+                mime_type=r["mime_type"],
+                encrypted_file_name=r["encrypted_file_name"],
+                encrypted_data_b64=r["encrypted_data_b64"],
+                created_at=r["created_at"],
+                deleted=bool(r["deleted"]),
+            )
+            for r in attachments_rows
+        ],
     )
 
 
@@ -292,6 +502,7 @@ def sync_push(
     applied_folders = []
     applied_notes = []
     applied_backups = []
+    applied_attachments = []
     conflicts = []
 
     with WRITE_LOCK, get_db(write=True) as conn:
@@ -435,10 +646,35 @@ def sync_push(
             )
             applied_backups.append(b.id)
 
+        for a in payload.attachments:
+            conn.execute(
+                """
+                INSERT INTO attachments (vault_id, id, note_id, mime_type, encrypted_file_name, encrypted_data_b64, created_at, server_updated_at, deleted)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(vault_id, id) DO UPDATE SET
+                    deleted = excluded.deleted,
+                    encrypted_data_b64 = CASE WHEN excluded.deleted = 1 THEN '' ELSE excluded.encrypted_data_b64 END,
+                    server_updated_at = excluded.server_updated_at
+                """,
+                (
+                    vault_id,
+                    a.id,
+                    a.note_id,
+                    a.mime_type,
+                    a.encrypted_file_name,
+                    "" if a.deleted else a.encrypted_data_b64,
+                    a.created_at,
+                    now_ms,
+                    int(a.deleted),
+                ),
+            )
+            applied_attachments.append(a.id)
+
     return SyncPushResponse(
         server_time=now_ms,
         applied_folders=applied_folders,
         applied_notes=applied_notes,
         applied_backups=applied_backups,
+        applied_attachments=applied_attachments,
         conflicts=conflicts,
     )

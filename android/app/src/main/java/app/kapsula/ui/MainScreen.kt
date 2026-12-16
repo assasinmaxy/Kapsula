@@ -6,14 +6,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -25,6 +24,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -57,8 +57,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.kapsula.R
 import app.kapsula.data.repo.FolderItem
 import app.kapsula.data.repo.NoteItem
 import app.kapsula.data.repo.VaultRepository
@@ -91,6 +93,7 @@ fun MainScreen(
 
     var showCreateFolder by remember { mutableStateOf(false) }
     var showCreateNote by remember { mutableStateOf(false) }
+    var showFabMenu by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -123,10 +126,18 @@ fun MainScreen(
             scope.launch {
                 importExport.exportFolderToTree(currentFolderId, uri)
                     .onSuccess { count ->
-                        Toast.makeText(context, "Экспортировано заметок: $count", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.exported_notes_count, count),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                     .onFailure {
-                        Toast.makeText(context, "Ошибка экспорта: ${it.message}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.error_prefix, it.message ?: ""),
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
             }
         }
@@ -139,10 +150,18 @@ fun MainScreen(
             scope.launch {
                 importExport.importFileToFolder(uri, currentFolderId)
                     .onSuccess { note ->
-                        Toast.makeText(context, "Импортировано: ${note.title}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.imported_note, note.title),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                     .onFailure {
-                        Toast.makeText(context, "Ошибка импорта: ${it.message}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.error_prefix, it.message ?: ""),
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
             }
         }
@@ -155,10 +174,18 @@ fun MainScreen(
             scope.launch {
                 importExport.importTreeToFolder(uri, currentFolderId)
                     .onSuccess { count ->
-                        Toast.makeText(context, "Импортировано файлов: $count", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.imported_files_count, count),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                     .onFailure {
-                        Toast.makeText(context, "Ошибка импорта: ${it.message}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.error_prefix, it.message ?: ""),
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
             }
         }
@@ -181,7 +208,7 @@ fun MainScreen(
                         TextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = { Text("Поиск по заметкам...") },
+                            placeholder = { Text(stringResource(R.string.search_placeholder)) },
                             singleLine = true,
                             colors = TextFieldDefaults.colors(
                                 focusedContainerColor = Color.Transparent,
@@ -195,7 +222,7 @@ fun MainScreen(
                         )
                     } else {
                         Text(
-                            currentFolder?.name ?: "Капсула",
+                            currentFolder?.name ?: stringResource(R.string.app_name),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -207,11 +234,17 @@ fun MainScreen(
                             searchActive = false
                             searchQuery = ""
                         }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Закрыть поиск")
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.close_search)
+                            )
                         }
                     } else if (currentFolderId != null) {
                         IconButton(onClick = { onOpenFolder(currentFolder?.parentId) }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.back)
+                            )
                         }
                     }
                 },
@@ -219,43 +252,61 @@ fun MainScreen(
                     if (searchActive) {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Очистить")
+                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.clear))
                             }
                         }
                     } else {
                         IconButton(onClick = { searchActive = true }) {
-                            Icon(Icons.Default.Search, contentDescription = "Поиск")
-                        }
-                        IconButton(onClick = { showCreateFolder = true }) {
-                            Icon(Icons.Default.CreateNewFolder, contentDescription = "Новая папка")
+                            Icon(Icons.Default.Search, contentDescription = stringResource(R.string.search))
                         }
                         IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Default.Settings, contentDescription = "Настройки")
+                            Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings))
                         }
                         IconButton(onClick = { showMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "Меню")
+                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.menu))
                         }
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                         DropdownMenuItem(
-                            text = { Text("Экспорт текущей папки") },
+                            text = { Text(stringResource(R.string.export_current_folder)) },
                             onClick = {
                                 showMenu = false
-                                exportFolderLauncher.launch(null)
+                                runCatching { exportFolderLauncher.launch(null) }
+                                    .onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.error_prefix, it.message ?: ""),
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Импорт файла (.md / .txt)") },
+                            text = { Text(stringResource(R.string.import_file_menu)) },
                             onClick = {
                                 showMenu = false
-                                importFileLauncher.launch(arrayOf("text/*"))
+                                runCatching { importFileLauncher.launch(arrayOf("text/*")) }
+                                    .onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.error_prefix, it.message ?: ""),
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Импорт папки") },
+                            text = { Text(stringResource(R.string.import_folder_menu)) },
                             onClick = {
                                 showMenu = false
-                                importFolderLauncher.launch(null)
+                                runCatching { importFolderLauncher.launch(null) }
+                                    .onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.error_prefix, it.message ?: ""),
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
                             }
                         )
                     }
@@ -263,13 +314,37 @@ fun MainScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showCreateNote = true }) {
-                Icon(Icons.Default.Add, contentDescription = "Новая заметка")
+            Box {
+                FloatingActionButton(onClick = { showFabMenu = true }) {
+                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_item))
+                }
+                DropdownMenu(
+                    expanded = showFabMenu,
+                    onDismissRequest = { showFabMenu = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.new_note)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = null) },
+                        onClick = {
+                            showFabMenu = false
+                            showCreateNote = true
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.new_folder)) },
+                        leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
+                        onClick = {
+                            showFabMenu = false
+                            showCreateFolder = true
+                        }
+                    )
+                }
             }
         }
     ) { padding ->
         if (searchActive) {
             val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
+            val emptyNoteText = stringResource(R.string.empty_note)
             if (searchQuery.isBlank()) {
                 Column(
                     modifier = Modifier
@@ -278,7 +353,7 @@ fun MainScreen(
                         .padding(24.dp),
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text("Введите запрос для поиска по заголовкам и тексту заметок.")
+                    Text(stringResource(R.string.search_hint))
                 }
             } else if (searchResults.isEmpty()) {
                 Column(
@@ -288,7 +363,7 @@ fun MainScreen(
                         .padding(24.dp),
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text("Ничего не найдено по запросу «$searchQuery».")
+                    Text(stringResource(R.string.search_no_results, searchQuery))
                 }
             } else {
                 LazyColumn(
@@ -297,7 +372,7 @@ fun MainScreen(
                         .padding(padding)
                 ) {
                     items(searchResults, key = { "sr_${it.id}" }) { note ->
-                        val preview = note.content.lineSequence().firstOrNull { it.isNotBlank() } ?: "Пустая заметка"
+                        val preview = note.content.lineSequence().firstOrNull { it.isNotBlank() } ?: emptyNoteText
                         ListItem(
                             headlineContent = { Text(note.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             supportingContent = {
@@ -321,15 +396,16 @@ fun MainScreen(
                     .padding(24.dp),
                 verticalArrangement = Arrangement.Center
             ) {
-                Text("Здесь пока пусто", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.empty_folder_title), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Создайте папку или нажмите + для новой заметки.",
+                    stringResource(R.string.empty_folder_subtitle),
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
         } else {
             val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
+            val emptyNoteText = stringResource(R.string.empty_note)
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -338,11 +414,13 @@ fun MainScreen(
                 items(folders, key = { "f_${it.id}" }) { folder ->
                     ListItem(
                         headlineContent = { Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text("Папка · уровень ${folder.depth + 1}") },
                         leadingContent = { Icon(Icons.Default.Folder, contentDescription = null) },
                         trailingContent = {
                             IconButton(onClick = { folderToDelete = folder }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Удалить папку")
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = stringResource(R.string.delete_folder_cd)
+                                )
                             }
                         },
                         modifier = Modifier.clickable { onOpenFolder(folder.id) }
@@ -350,7 +428,7 @@ fun MainScreen(
                     HorizontalDivider()
                 }
                 items(notes, key = { "n_${it.id}" }) { note ->
-                    val preview = note.content.lineSequence().firstOrNull { it.isNotBlank() } ?: "Пустая заметка"
+                    val preview = note.content.lineSequence().firstOrNull { it.isNotBlank() } ?: emptyNoteText
                     ListItem(
                         headlineContent = { Text(note.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = {
@@ -362,7 +440,10 @@ fun MainScreen(
                         leadingContent = { Icon(Icons.Default.Description, contentDescription = null) },
                         trailingContent = {
                             IconButton(onClick = { noteToDelete = note }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Удалить заметку")
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = stringResource(R.string.delete_note_cd)
+                                )
                             }
                         },
                         modifier = Modifier.clickable { onOpenNote(note.id) }
@@ -376,12 +457,12 @@ fun MainScreen(
     if (showCreateFolder) {
         AlertDialog(
             onDismissRequest = { showCreateFolder = false },
-            title = { Text("Новая папка") },
+            title = { Text(stringResource(R.string.new_folder)) },
             text = {
                 OutlinedTextField(
                     value = newFolderName,
                     onValueChange = { newFolderName = it },
-                    label = { Text("Название папки") },
+                    label = { Text(stringResource(R.string.folder_name_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -395,10 +476,10 @@ fun MainScreen(
                         runCatching { repo.createFolder(currentFolderId, name) }
                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                     }
-                }) { Text("Создать") }
+                }) { Text(stringResource(R.string.create)) }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateFolder = false }) { Text("Отмена") }
+                TextButton(onClick = { showCreateFolder = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
@@ -406,12 +487,12 @@ fun MainScreen(
     if (showCreateNote) {
         AlertDialog(
             onDismissRequest = { showCreateNote = false },
-            title = { Text("Новая заметка") },
+            title = { Text(stringResource(R.string.new_note)) },
             text = {
                 OutlinedTextField(
                     value = newNoteTitle,
                     onValueChange = { newNoteTitle = it },
-                    label = { Text("Заголовок") },
+                    label = { Text(stringResource(R.string.note_title_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -426,10 +507,10 @@ fun MainScreen(
                             .onSuccess { created -> onOpenNote(created.id) }
                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                     }
-                }) { Text("Создать") }
+                }) { Text(stringResource(R.string.create)) }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateNote = false }) { Text("Отмена") }
+                TextButton(onClick = { showCreateNote = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
@@ -437,16 +518,16 @@ fun MainScreen(
     folderToDelete?.let { folder ->
         AlertDialog(
             onDismissRequest = { folderToDelete = null },
-            title = { Text("Удалить папку?") },
-            text = { Text("Папка «${folder.name}» и всё её содержимое будут удалены.") },
+            title = { Text(stringResource(R.string.delete_folder_title)) },
+            text = { Text(stringResource(R.string.delete_folder_message, folder.name)) },
             confirmButton = {
                 TextButton(onClick = {
                     folderToDelete = null
                     scope.launch { repo.deleteFolderRecursive(folder.id) }
-                }) { Text("Удалить") }
+                }) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { folderToDelete = null }) { Text("Отмена") }
+                TextButton(onClick = { folderToDelete = null }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
@@ -454,16 +535,16 @@ fun MainScreen(
     noteToDelete?.let { note ->
         AlertDialog(
             onDismissRequest = { noteToDelete = null },
-            title = { Text("Удалить заметку?") },
-            text = { Text("Заметка «${note.title}» будет удалена.") },
+            title = { Text(stringResource(R.string.delete_note_title)) },
+            text = { Text(stringResource(R.string.delete_note_message, note.title)) },
             confirmButton = {
                 TextButton(onClick = {
                     noteToDelete = null
                     scope.launch { repo.deleteNote(note.id) }
-                }) { Text("Удалить") }
+                }) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { noteToDelete = null }) { Text("Отмена") }
+                TextButton(onClick = { noteToDelete = null }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
