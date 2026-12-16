@@ -35,6 +35,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,7 +73,10 @@ fun SettingsScreen(
     var biometricEnabled by remember { mutableStateOf(crypto.biometricEnabled) }
     var backupLimit by remember { mutableStateOf(crypto.backupLimit.toString()) }
     var hasVaultPassword by remember { mutableStateOf(crypto.hasVaultPassword()) }
+    var passwordVersion by remember { mutableIntStateOf(0) }
     var newVaultPassword by remember { mutableStateOf("") }
+    var repeatVaultPassword by remember { mutableStateOf("") }
+    var passwordError by remember { mutableStateOf<String?>(null) }
     var showExportedKey by remember { mutableStateOf(false) }
     var displayedKey by remember { mutableStateOf("") }
     var connectionStatus by remember { mutableStateOf<String?>(null) }
@@ -82,7 +86,7 @@ fun SettingsScreen(
 
     SecureScreenEffect(enabled = showExportedKey)
 
-    LaunchedEffect(showExportedKey, hasVaultPassword) {
+    LaunchedEffect(showExportedKey, hasVaultPassword, passwordVersion) {
         if (showExportedKey) {
             displayedKey = withContext(Dispatchers.Default) {
                 val pass = crypto.getVaultPassword()
@@ -376,24 +380,50 @@ fun SettingsScreen(
             )
             OutlinedTextField(
                 value = newVaultPassword,
-                onValueChange = { newVaultPassword = it },
+                onValueChange = { newVaultPassword = it; passwordError = null },
                 label = { Text(stringResource(R.string.new_vault_password_label)) },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+            OutlinedTextField(
+                value = repeatVaultPassword,
+                onValueChange = { repeatVaultPassword = it; passwordError = null },
+                label = { Text(stringResource(R.string.repeat_new_vault_password_label)) },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (passwordError != null) {
+                Text(passwordError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
             OutlinedButton(
                 enabled = !busy,
                 onClick = {
-                    val trimmed = newVaultPassword.trim().ifEmpty { null }
-                    crypto.setVaultPassword(trimmed)
-                    hasVaultPassword = crypto.hasVaultPassword()
-                    newVaultPassword = ""
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.vault_password_saved),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    val trimmed = newVaultPassword.trim()
+                    when {
+                        !crypto.isValidVaultPassword(trimmed) -> {
+                            passwordError = context.getString(R.string.vault_password_too_short)
+                        }
+                        newVaultPassword != repeatVaultPassword -> {
+                            passwordError = context.getString(R.string.vault_password_mismatch)
+                        }
+                        else -> {
+                            crypto.setVaultPassword(trimmed)
+                            crypto.snapshotNeedsUpload = true
+                            hasVaultPassword = crypto.hasVaultPassword()
+                            passwordVersion += 1
+                            newVaultPassword = ""
+                            repeatVaultPassword = ""
+                            passwordError = null
+                            repo.scheduleSync()
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.vault_password_saved),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {

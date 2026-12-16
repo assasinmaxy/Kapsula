@@ -102,8 +102,11 @@ class CryptoManager(
             val encB64 = OpenSslCrypto.encryptToBase64(plainKey, password)
             buildString {
                 appendLine("# Kapsula Encrypted Master Key (OpenSSL AES-256-CBC + PBKDF2-SHA256, 600000 iter)")
-                appendLine("# Decrypt without app:")
-                appendLine("#   grep '^U2FsdGVkX1' kapsula-key.enc.txt | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256")
+                appendLine("# Step 1 — Decrypt master key:")
+                appendLine("#   KEY=\$(grep '^U2FsdGVkX1' kapsula-key.enc.txt | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)")
+                appendLine("# Step 2 — Two-factor decrypt of database archive (requires BOTH password and key):")
+                appendLine("#   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | \\")
+                appendLine("#     openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"\$KEY\" -out kapsula-vault.json")
                 appendLine(encB64)
             }
         } else {
@@ -114,17 +117,15 @@ class CryptoManager(
         }
     }
 
+    fun isValidVaultPassword(password: String): Boolean =
+        password.trim().length >= MIN_VAULT_PASSWORD_LENGTH
+
     /**
-     * Returns the passphrase used to encrypt OpenSSL-compatible database snapshots.
-     * Prefers the user's explicit vault password if set; otherwise falls back to the
-     * exported master key string so snapshots are always strongly encrypted and
-     * decryptable via standard `openssl`.
+     * Returns the mandatory user vault password required for the outer encryption layer
+     * of OpenSSL database archives. Never falls back to the master key, so an archive
+     * cannot be decrypted without the password even if the master key is known.
      */
-    fun getSnapshotPassphrase(): String? {
-        val custom = getVaultPassword()
-        if (!custom.isNullOrEmpty()) return custom
-        return exportMasterKey()
-    }
+    fun getRequiredVaultPassword(): String? = getVaultPassword()?.takeIf { it.isNotEmpty() }
 
     fun hasVaultPassword(): Boolean = !getVaultPassword().isNullOrEmpty()
 
@@ -333,6 +334,10 @@ class CryptoManager(
         get() = prefs.getLong(KEY_LAST_SYNC, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_SYNC, value).apply()
 
+    var snapshotNeedsUpload: Boolean
+        get() = prefs.getBoolean(KEY_SNAPSHOT_NEEDS_UPLOAD, false)
+        set(value) = prefs.edit().putBoolean(KEY_SNAPSHOT_NEEDS_UPLOAD, value).apply()
+
     private fun hashPinPbkdf2(pin: String, salt: ByteArray): String {
         val chars = pin.toCharArray()
         val spec = PBEKeySpec(chars, salt, PIN_PBKDF2_ITERATIONS, 256)
@@ -452,6 +457,9 @@ class CryptoManager(
         private const val KEY_SYNC_ENABLED = "sync_enabled"
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_LAST_SYNC = "last_sync"
+        private const val KEY_SNAPSHOT_NEEDS_UPLOAD = "snapshot_needs_upload"
+
+        const val MIN_VAULT_PASSWORD_LENGTH = 6
 
         private const val PIN_ALGO_LEGACY_V1 = 1
         private const val PIN_ALGO_PBKDF2_V2 = 2

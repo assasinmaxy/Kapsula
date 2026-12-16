@@ -26,13 +26,21 @@
     <string name="existing_key_prompt">Already have a key from another device?</string>
     <string name="paste_key_label">Paste key (KAPSULA-1-... or encrypted key)</string>
     <string name="key_password_optional_label">Key password (optional, recommended)</string>
+    <string name="create_vault_password_title">Set a vault encryption password</string>
+    <string name="create_vault_password_desc">This password protects your key file and encrypted database archive. Even with the key, the archive cannot be decrypted without this password.</string>
+    <string name="vault_password_required_label">Vault password (min. 6 characters)</string>
+    <string name="vault_password_repeat_label">Repeat vault password</string>
+    <string name="vault_password_too_short">Password must be at least 6 characters</string>
+    <string name="vault_password_mismatch">Passwords do not match</string>
+    <string name="create_key_continue">Generate protected key</string>
+    <string name="legacy_key_set_password_hint">This key is not password-protected yet. Set a password to protect your archive.</string>
     <string name="key_password_unlock_label">Password for encrypted key</string>
     <string name="key_password_hint">Protects your exported key and encrypted database backups (OpenSSL AES-256-CBC + PBKDF2).</string>
     <string name="restore_by_key">Restore by key</string>
     <string name="load_key_from_file">Load key from file</string>
     <string name="invalid_key_or_password">Invalid key format or wrong password</string>
     <string name="password_required_for_encrypted_key">Enter password to decrypt this key</string>
-    <string name="save_key_warning">Save your encryption key! Without it, recovering your notes on a new device will be impossible.</string>
+    <string name="save_key_warning">Save your password-protected key! To restore on a new device or decrypt the archive without the app, you will need BOTH this key and your password.</string>
     <string name="protect_key_with_password">Protect exported key with password (OpenSSL AES-256)</string>
     <string name="send_key_email">Email key to myself</string>
     <string name="save_key_to_file">Save key to file</string>
@@ -119,6 +127,7 @@
     <string name="image_attached">Image attached</string>
     <string name="image_attach_failed">Could not attach image: %1$s</string>
     <string name="camera_unavailable">Camera is unavailable on this device</string>
+    <string name="camera_open_failed">Could not open camera: %1$s</string>
     <string name="remove_image">Remove image</string>
     <string name="attachments_label">Attached images (%1$d)</string>
 
@@ -140,11 +149,12 @@
     <string name="fingerprint_unlock_setting">Unlock with fingerprint</string>
     <string name="backup_limit_label">Max hidden backups per note (1–50)</string>
     <string name="vault_password_section">Vault &amp; backup password (OpenSSL)</string>
-    <string name="vault_password_status_set">Password is set. Exported keys and encrypted DB files use OpenSSL AES-256-CBC + PBKDF2-SHA256.</string>
-    <string name="vault_password_status_unset">No password set yet. Set one to protect exported keys and decrypt database backups with OpenSSL.</string>
-    <string name="new_vault_password_label">Vault password</string>
+    <string name="vault_password_status_set">Password is set. Both your key and this password are required to decrypt the database archive (two-layer OpenSSL AES-256-CBC + PBKDF2-SHA256).</string>
+    <string name="vault_password_status_unset">Password is not set. Set a password so the archive cannot be decrypted without it.</string>
+    <string name="new_vault_password_label">New vault password (min. 6 characters)</string>
+    <string name="repeat_new_vault_password_label">Repeat new password</string>
     <string name="save_vault_password">Save password</string>
-    <string name="vault_password_saved">Vault password saved</string>
+    <string name="vault_password_saved">Vault password updated. Remember to re-export your encrypted key.</string>
     <string name="encryption_key_section">Encryption key (for a new device)</string>
     <string name="show_key">Show key</string>
     <string name="hide_key">Hide key</string>
@@ -171,7 +181,8 @@
     <string name="folder_default_name">Folder</string>
     <string name="downloading_db">Downloading encrypted DB...</string>
     <string name="exporting_db">Preparing encrypted DB...</string>
-    <string name="openssl_decrypt_hint">Decrypt without app: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc -out kapsula-vault.json</string>
+    <string name="openssl_decrypt_hint">Two-factor decrypt without app (requires BOTH password and key): first decrypt key from kapsula-key.enc.txt, then: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</string>
+    <string name="err_vault_password_required">Vault password is required to encrypt the archive</string>
     <string name="key_protected_badge">Protected with OpenSSL password</string>
     <string name="key_plain_badge">Unencrypted key (set a password above to protect)</string>
     <string name="sync_now_button">Sync now</string>

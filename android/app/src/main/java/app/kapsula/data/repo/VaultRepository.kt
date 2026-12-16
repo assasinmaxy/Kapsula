@@ -488,16 +488,24 @@ class VaultRepository(
     }
 
     /**
-     * Builds a complete JSON snapshot of the vault and encrypts it with OpenSSL-standard
-     * AES-256-CBC + PBKDF2-HMAC-SHA256 (600,000 iterations), decryptable without the app:
+     * Builds a complete JSON snapshot of the vault and encrypts it with two-layer OpenSSL-standard
+     * AES-256-CBC + PBKDF2-HMAC-SHA256 (600,000 iterations):
+     *   Layer 1 (inner): encrypted with the 256-bit master key (`KAPSULA-1-...`)
+     *   Layer 2 (outer): encrypted with the mandatory user vault password
      *
-     *   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc -out kapsula-vault.json
+     * Without BOTH the password AND the master key, the archive cannot be decrypted.
+     *
+     * Decrypt without the app:
+     *   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | \
+     *     openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json
      */
     suspend fun buildOpenSslEncryptedSnapshot(passphraseOverride: String? = null): ByteArray =
         withContext(Dispatchers.IO) {
-            val passphrase = passphraseOverride?.takeIf { it.isNotEmpty() }
-                ?: crypto.getSnapshotPassphrase()
+            val masterKey = crypto.exportMasterKey()
                 ?: error("Master key is not initialized")
+            val vaultPassword = passphraseOverride?.takeIf { it.isNotEmpty() }
+                ?: crypto.getRequiredVaultPassword()
+                ?: error(context.getString(R.string.err_vault_password_required))
 
             val folders = getAllFoldersDecrypted()
             val notes = getAllNotesDecrypted()
@@ -507,7 +515,8 @@ class VaultRepository(
 
             val root = JSONObject().apply {
                 put("format", "kapsula-vault-snapshot")
-                put("schema_version", 1)
+                put("schema_version", 2)
+                put("encryption_mode", "two-factor-openssl-aes256cbc-pbkdf2-sha256")
                 put("exported_at", System.currentTimeMillis())
                 put("folders", JSONArray().apply {
                     folders.forEach { f ->
@@ -563,7 +572,10 @@ class VaultRepository(
             }
 
             val jsonBytes = root.toString(2).toByteArray(Charsets.UTF_8)
-            OpenSslCrypto.encryptBytes(jsonBytes, passphrase)
+            // Layer 1 (inner): encrypt JSON with the 256-bit master key
+            val innerEncrypted = OpenSslCrypto.encryptBytes(jsonBytes, masterKey)
+            // Layer 2 (outer): encrypt inner ciphertext with the mandatory user password
+            OpenSslCrypto.encryptBytes(innerEncrypted, vaultPassword)
         }
 
     fun scheduleSync() {
@@ -877,8 +889,9 @@ class VaultRepository(
                     crypto.lastSyncTime = serverTime
                 }
 
-                // 3. Upload OpenSSL-encrypted vault database snapshot so user can easily download & decrypt offline
-                if (hadLocalChanges || since == 0L) {
+                // 3. Upload two-factor OpenSSL-encrypted vault database snapshot
+                //    so user can easily download & decrypt offline with BOTH password and key.
+                if ((hadLocalChanges || since == 0L || crypto.snapshotNeedsUpload) && crypto.hasVaultPassword()) {
                     runCatching {
                         val snapshotBytes = buildOpenSslEncryptedSnapshot()
                         val snapReq = Request.Builder()
@@ -886,7 +899,11 @@ class VaultRepository(
                             .header("X-Vault-Id", vaultId)
                             .post(snapshotBytes.toRequestBody("application/octet-stream".toMediaType()))
                             .build()
-                        http.newCall(snapReq).execute().close()
+                        http.newCall(snapReq).execute().use { resp ->
+                            if (resp.isSuccessful) {
+                                crypto.snapshotNeedsUpload = false
+                            }
+                        }
                     }
                 }
             }

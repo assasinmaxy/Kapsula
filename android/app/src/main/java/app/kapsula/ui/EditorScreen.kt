@@ -1,5 +1,8 @@
 package app.kapsula.ui
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -71,6 +74,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,6 +119,15 @@ import java.util.Locale
 
 private const val ATTACHMENT_SCHEME = "kapsula-attachment://"
 
+internal class TakePictureWithPermissionsContract : ActivityResultContracts.TakePicture() {
+    override fun createIntent(context: Context, input: Uri): Intent {
+        return super.createIntent(context, input).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            clipData = ClipData.newRawUri("photo", input)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(
@@ -139,7 +152,7 @@ fun EditorScreen(
     var attachments by remember { mutableStateOf<List<AttachmentItem>>(emptyList()) }
     val decodedBitmaps = remember { mutableStateMapOf<String, ImageBitmap>() }
     var previewImageId by remember { mutableStateOf<String?>(null) }
-    var pendingPhotoFile by remember { mutableStateOf<File?>(null) }
+    var pendingPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     suspend fun reloadAttachments() {
         val list = repo.getAttachmentsForNote(noteId)
@@ -222,10 +235,8 @@ fun EditorScreen(
 
     BackHandler { saveAndExit() }
 
-    val pickImageLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun handlePickedImageUri(uri: Uri?) {
+        if (uri == null) return
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
@@ -248,11 +259,19 @@ fun EditorScreen(
         }
     }
 
+    val pickImageLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri -> handlePickedImageUri(uri) }
+
+    val openImageDocLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> handlePickedImageUri(uri) }
+
     val takePhotoLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicture()
+        TakePictureWithPermissionsContract()
     ) { success ->
-        val photoFile = pendingPhotoFile
-        pendingPhotoFile = null
+        val photoFile = pendingPhotoPath?.let { File(it) }
+        pendingPhotoPath = null
         if (!success || photoFile == null || !photoFile.exists()) {
             photoFile?.delete()
             return@rememberLauncherForActivityResult
@@ -486,12 +505,23 @@ fun EditorScreen(
                     onAddRow = { bodyField = MarkdownFormatter.addTableRow(bodyField) },
                     onPickImage = {
                         runCatching { pickImageLauncher.launch("image/*") }
-                            .onFailure { err ->
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.image_attach_failed, err.message ?: ""),
-                                    Toast.LENGTH_LONG
-                                ).show()
+                            .onFailure { firstErr ->
+                                if (firstErr is ActivityNotFoundException) {
+                                    runCatching { openImageDocLauncher.launch(arrayOf("image/*")) }
+                                        .onFailure { err ->
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.image_attach_failed, err.message ?: ""),
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.image_attach_failed, firstErr.message ?: ""),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
                             }
                     },
                     onTakePhoto = {
@@ -503,16 +533,17 @@ fun EditorScreen(
                                 "${context.packageName}.fileprovider",
                                 photoFile
                             )
-                            pendingPhotoFile = photoFile
+                            pendingPhotoPath = photoFile.absolutePath
                             takePhotoLauncher.launch(uri)
-                        }.onFailure {
-                            pendingPhotoFile?.delete()
-                            pendingPhotoFile = null
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.camera_unavailable),
-                                Toast.LENGTH_SHORT
-                            ).show()
+                        }.onFailure { err ->
+                            pendingPhotoPath?.let { File(it).delete() }
+                            pendingPhotoPath = null
+                            val msg = if (err is ActivityNotFoundException) {
+                                context.getString(R.string.camera_unavailable)
+                            } else {
+                                context.getString(R.string.camera_open_failed, err.message ?: err.javaClass.simpleName)
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                         }
                     }
                 )

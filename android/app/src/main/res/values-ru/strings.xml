@@ -26,13 +26,21 @@
     <string name="existing_key_prompt">Уже есть ключ от другого устройства?</string>
     <string name="paste_key_label">Вставьте ключ (KAPSULA-1-... или зашифрованный)</string>
     <string name="key_password_optional_label">Пароль на ключ и БД (необязательно, рекомендуется)</string>
+    <string name="create_vault_password_title">Задайте пароль шифрования</string>
+    <string name="create_vault_password_desc">Этот пароль защищает файл ключа и зашифрованный архив БД. Без этого пароля невозможно расшифровать архив, даже имея ключ.</string>
+    <string name="vault_password_required_label">Пароль хранилища (минимум 6 символов)</string>
+    <string name="vault_password_repeat_label">Повторите пароль хранилища</string>
+    <string name="vault_password_too_short">Пароль должен содержать не менее 6 символов</string>
+    <string name="vault_password_mismatch">Пароли не совпадают</string>
+    <string name="create_key_continue">Создать защищённый ключ</string>
+    <string name="legacy_key_set_password_hint">Этот ключ не защищён паролем. Задайте пароль для защиты архива.</string>
     <string name="key_password_unlock_label">Пароль от зашифрованного ключа</string>
     <string name="key_password_hint">Защищает экспортируемый ключ и резервные копии зашифрованной БД (OpenSSL AES-256-CBC + PBKDF2).</string>
     <string name="restore_by_key">Восстановить по ключу</string>
     <string name="load_key_from_file">Загрузить ключ из файла</string>
     <string name="invalid_key_or_password">Некорректный формат ключа или неверный пароль</string>
     <string name="password_required_for_encrypted_key">Введите пароль для расшифровки ключа</string>
-    <string name="save_key_warning">Сохраните ключ шифрования! Без него восстановить заметки на новом устройстве будет невозможно.</string>
+    <string name="save_key_warning">Сохраните зашифрованный ключ! Для восстановления на новом устройстве и расшифровки архива без приложения понадобятся И этот ключ, И ваш пароль.</string>
     <string name="protect_key_with_password">Защитить экспортируемый ключ паролем (OpenSSL AES-256)</string>
     <string name="send_key_email">Отправить ключ себе на почту</string>
     <string name="save_key_to_file">Сохранить ключ в файл</string>
@@ -119,6 +127,7 @@
     <string name="image_attached">Изображение добавлено</string>
     <string name="image_attach_failed">Не удалось добавить изображение: %1$s</string>
     <string name="camera_unavailable">Камера недоступна на этом устройстве</string>
+    <string name="camera_open_failed">Не удалось открыть камеру: %1$s</string>
     <string name="remove_image">Удалить изображение</string>
     <string name="attachments_label">Прикреплённые изображения (%1$d)</string>
 
@@ -140,11 +149,12 @@
     <string name="fingerprint_unlock_setting">Вход по отпечатку пальца</string>
     <string name="backup_limit_label">Максимум скрытых бэкапов на заметку (1–50)</string>
     <string name="vault_password_section">Пароль на ключ и БД (OpenSSL)</string>
-    <string name="vault_password_status_set">Пароль задан. Экспортируемый ключ и зашифрованная БД защищены OpenSSL AES-256-CBC + PBKDF2-SHA256.</string>
-    <string name="vault_password_status_unset">Пароль ещё не задан. Задайте его для защиты ключа и расшифровки БД через OpenSSL без приложения.</string>
-    <string name="new_vault_password_label">Пароль хранилища</string>
+    <string name="vault_password_status_set">Пароль задан. Для расшифровки архива БД требуются и ключ, и пароль (двухслойный OpenSSL AES-256-CBC + PBKDF2-SHA256).</string>
+    <string name="vault_password_status_unset">Пароль не задан. Задайте пароль, чтобы архив нельзя было расшифровать без него.</string>
+    <string name="new_vault_password_label">Новый пароль хранилища (минимум 6 символов)</string>
+    <string name="repeat_new_vault_password_label">Повторите новый пароль</string>
     <string name="save_vault_password">Сохранить пароль</string>
-    <string name="vault_password_saved">Пароль хранилища сохранён</string>
+    <string name="vault_password_saved">Пароль обновлён. Не забудьте заново сохранить зашифрованный ключ.</string>
     <string name="encryption_key_section">Ключ шифрования (для нового устройства)</string>
     <string name="show_key">Показать ключ</string>
     <string name="hide_key">Скрыть ключ</string>
@@ -171,7 +181,8 @@
     <string name="folder_default_name">Директория</string>
     <string name="downloading_db">Загрузка зашифрованной БД...</string>
     <string name="exporting_db">Подготовка зашифрованной БД...</string>
-    <string name="openssl_decrypt_hint">Расшифровка без приложения: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc -out kapsula-vault.json</string>
+    <string name="openssl_decrypt_hint">Двухфакторная расшифровка без приложения (нужны И пароль, И ключ): сначала расшифруйте ключ из kapsula-key.enc.txt, затем: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</string>
+    <string name="err_vault_password_required">Для шифрования архива требуется пароль хранилища</string>
     <string name="key_protected_badge">Защищён паролем OpenSSL</string>
     <string name="key_plain_badge">Ключ без пароля (задайте пароль выше для защиты)</string>
     <string name="sync_now_button">Синхронизировать</string>

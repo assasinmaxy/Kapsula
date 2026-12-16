@@ -2,6 +2,14 @@
 
 Offline-first encrypted Android notebook with folder hierarchy, versioned backups, image attachments, Markdown tables, and optional self-hosted Docker sync server.
 
+## What's New in v1.1.1
+
+- **Fixed image attachment error (`Can only use lower 16 bits for requestCode`):** upgraded `androidx.fragment` via `androidx.fragment:fragment-ktx:1.8.5` (eliminating the legacy `fragment:1.2.5` conflict pulled by `biometric:1.1.0` against `activity-compose:1.9.3`) and added `OpenDocument` fallback for image selection.
+- **Fixed camera error (`Camera is unavailable on this device`):** declared `<queries>` for `ACTION_IMAGE_CAPTURE` and `ACTION_GET_CONTENT` in `AndroidManifest.xml` (Android 11+ package visibility) and added `TakePictureWithPermissionsContract` granting `FLAG_GRANT_READ_URI_PERMISSION | FLAG_GRANT_WRITE_URI_PERMISSION` + `ClipData` for the `FileProvider` output URI.
+- **Mandatory vault password on creation & two-factor archive encryption (Key + Password):**
+  - Creating a new vault now requires setting a vault password (min. 6 characters) before generating the master key. Restoring a legacy unencrypted key also prompts to set a vault password.
+  - Exported and synced `.enc` database archives (`schema_version = 2`) use **two-layer standard OpenSSL encryption**: inner layer encrypted with the master key (`KAPSULA-1-...`), outer layer encrypted with the vault password (`AES-256-CBC` + `PBKDF2WithHmacSHA256`, `600,000` iterations). Even with the master key alone, the archive cannot be decrypted without the password.
+
 ## What's New in v1.1.0
 
 - **Password-protected keys & standard OpenSSL offline decryption:** exported master keys and encrypted vault snapshots use standard OpenSSL `AES-256-CBC` with `PBKDF2WithHmacSHA256` (`600,000` iterations, `Salted__` header). You can decrypt both the key and the vault database without the app using the standard `openssl` CLI.
@@ -28,26 +36,30 @@ Offline-first encrypted Android notebook with folder hierarchy, versioned backup
 
 ## Decrypting Without the App (OpenSSL CLI)
 
-Both password-protected exported keys and encrypted vault snapshots (exported from the app or downloaded from the sync server) can be decrypted on any Linux/macOS/Windows machine with OpenSSL 3.x / 1.1.1+:
+Both password-protected exported keys and encrypted vault snapshots (exported from the app or downloaded from the sync server) can be decrypted on any Linux/macOS/Windows machine with OpenSSL 3.x / 1.1.1+.
 
-### 1. Decrypt an encrypted database snapshot (`kapsula-vault.enc` or `<vault_id>.enc`)
+Vault archives (`v1.1.1`, `schema_version = 2`) use **two-factor layered OpenSSL encryption** (inner layer: master key, outer layer: vault password), so having only the master key without the password is not enough to decrypt the archive:
+
+### 1. Decrypt the password-protected master key (`kapsula-key.enc.txt`)
+
+```bash
+KEY=$(grep '^U2FsdGVkX1' kapsula-key.enc.txt | base64 -d | \
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)
+```
+
+Enter your vault password when prompted. This extracts the `KAPSULA-1-...` master key into `$KEY`.
+
+### 2. Two-factor decrypt of the database archive (`kapsula-vault.enc` or `<vault_id>.enc`)
 
 ```bash
 openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
-  -in kapsula-vault.enc \
+  -in kapsula-vault.enc | \
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
+  -pass pass:"$KEY" \
   -out kapsula-vault.json
 ```
 
-Enter your vault password when prompted. The output is a UTF-8 JSON file containing all folders, notes, and metadata.
-
-### 2. Decrypt a password-protected master key file (`kapsula-key.enc.txt`)
-
-```bash
-grep '^U2FsdGVkX1' kapsula-key.enc.txt | base64 -d | \
-  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256
-```
-
-This prints the raw `KAPSULA-1-...` master key.
+Enter your vault password when prompted (for the outer layer); `$KEY` decrypts the inner layer. The output is a UTF-8 JSON file containing all folders, notes, and metadata.
 
 ## Project Structure
 
@@ -78,4 +90,4 @@ KAPSULA_SIGNING_PROPS=~/.config/kapsula/signing.properties \
   gradle testDebugUnitTest assembleRelease --no-daemon
 ```
 
-Signed release APK output: `android/app/build/outputs/apk/release/kapsula-v1.1.0.apk`.
+Signed release APK output: `android/app/build/outputs/apk/release/kapsula-v1.1.1.apk`.

@@ -1,6 +1,10 @@
 package app.kapsula.ui
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -11,24 +15,31 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.fragment.app.FragmentActivity
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import app.kapsula.MainActivity
 import app.kapsula.R
 import app.kapsula.crypto.CryptoManager
+import app.kapsula.crypto.OpenSslCrypto
 import app.kapsula.data.db.KapsulaDatabase
 import app.kapsula.data.repo.VaultRepository
 import app.kapsula.export.ImportExportManager
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -226,5 +237,163 @@ class KapsulaUiTest {
         // Must NOT ask for a server access token / key
         composeRule.onAllNodesWithText("Ключ доступа сервера", substring = true).assertCountEquals(0)
         composeRule.onAllNodesWithText("Server token", substring = true).assertCountEquals(0)
+
+        // Password validation: mismatch shows error; matching valid password updates crypto and schedules re-upload
+        composeRule.onNodeWithText("New vault password (min. 6 characters)")
+            .performScrollTo()
+            .performTextInput("StrongPass1")
+        composeRule.onNodeWithText("Repeat new password")
+            .performScrollTo()
+            .performTextInput("DifferentPass2")
+        composeRule.onNodeWithText("Save password")
+            .performScrollTo()
+            .performClick()
+        composeRule.onNodeWithText("Passwords do not match").assertIsDisplayed()
+        assertFalse(crypto.hasVaultPassword())
+
+        composeRule.onNodeWithText("Repeat new password")
+            .performScrollTo()
+            .performTextClearance()
+        composeRule.onNodeWithText("Repeat new password")
+            .performTextInput("StrongPass1")
+        composeRule.onNodeWithText("Save password")
+            .performScrollTo()
+            .performClick()
+        assertEquals("StrongPass1", crypto.getVaultPassword())
+        assertTrue(crypto.snapshotNeedsUpload)
+    }
+
+    @Test
+    fun onboardingRequiresMandatoryVaultPasswordBeforeGeneratingKey() {
+        val freshCrypto = CryptoManager(context, useKeyStore = false)
+        val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
+        composeRule.setContent {
+            MaterialTheme {
+                LockScreen(activity = activity, crypto = freshCrypto, onUnlocked = {})
+            }
+        }
+
+        // Step 0 -> Step 1: must ask for mandatory password BEFORE generating the key
+        composeRule.onNodeWithText("Create new vault").performClick()
+        composeRule.onNodeWithText("Set a vault encryption password").assertIsDisplayed()
+        assertFalse(freshCrypto.hasMasterKey())
+
+        // Too short password rejected
+        composeRule.onNodeWithText("Vault password (min. 6 characters)").performTextInput("12345")
+        composeRule.onNodeWithText("Repeat vault password").performTextInput("12345")
+        composeRule.onNodeWithText("Generate protected key").performClick()
+        composeRule.onNodeWithText("Password must be at least 6 characters").assertIsDisplayed()
+        assertFalse(freshCrypto.hasMasterKey())
+
+        // Mismatched passwords rejected
+        composeRule.onNodeWithText("Vault password (min. 6 characters)").performTextClearance()
+        composeRule.onNodeWithText("Vault password (min. 6 characters)").performTextInput("VaultPass#2026")
+        composeRule.onNodeWithText("Generate protected key").performClick()
+        composeRule.onNodeWithText("Passwords do not match").assertIsDisplayed()
+        assertFalse(freshCrypto.hasMasterKey())
+
+        // Valid matching passwords generate master key + password-protected key token
+        composeRule.onNodeWithText("Repeat vault password").performTextClearance()
+        composeRule.onNodeWithText("Repeat vault password").performTextInput("VaultPass#2026")
+        composeRule.onNodeWithText("Generate protected key").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodesWithText(OpenSslCrypto.ENCRYPTED_KEY_PREFIX, substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(freshCrypto.hasMasterKey())
+        assertEquals("VaultPass#2026", freshCrypto.getVaultPassword())
+        composeRule.onNodeWithText(OpenSslCrypto.ENCRYPTED_KEY_PREFIX, substring = true).assertIsDisplayed()
+
+        // Step 2 -> Step 3: PIN setup
+        composeRule.onNodeWithText("I saved the key, continue").performScrollTo().performClick()
+        composeRule.onNodeWithText("Set a PIN code (fallback for fingerprint unlock)").assertIsDisplayed()
+    }
+
+    @Test
+    fun legacyUnencryptedKeyRestorePromptsForMandatoryPassword() {
+        val sourceCrypto = CryptoManager(context, useKeyStore = false)
+        val plainKey = sourceCrypto.generateAndSaveNewMasterKey()
+        context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        val freshCrypto = CryptoManager(context, useKeyStore = false)
+
+        val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
+        composeRule.setContent {
+            MaterialTheme {
+                LockScreen(activity = activity, crypto = freshCrypto, onUnlocked = {})
+            }
+        }
+
+        composeRule.onNodeWithText("Paste key (KAPSULA-1-... or encrypted key)")
+            .performScrollTo()
+            .performTextInput(plainKey)
+        composeRule.onNodeWithText("Restore by key")
+            .performScrollTo()
+            .performClick()
+
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText(
+                "This key is not password-protected yet. Set a password to protect your archive."
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Set a vault encryption password").assertIsDisplayed()
+    }
+
+    @Test
+    fun mainActivityActivityResultContractsDoNotThrow16BitRequestCodeAndCameraGrantsUriPermissions() {
+        // Regression test for:
+        // 1) "Can only use lower 16 bits for requestCode" caused by androidx.fragment:1.2.5 vs activity:1.9.3
+        // 2) Camera intent missing FLAG_GRANT_READ_URI_PERMISSION / FLAG_GRANT_WRITE_URI_PERMISSION / ClipData
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val shadowActivity = shadowOf(activity)
+
+            val getContentLauncher = activity.activityResultRegistry.register(
+                "test_get_content",
+                ActivityResultContracts.GetContent()
+            ) {}
+            val takePictureLauncher = activity.activityResultRegistry.register(
+                "test_take_picture",
+                TakePictureWithPermissionsContract()
+            ) {}
+            val createDocLauncher = activity.activityResultRegistry.register(
+                "test_create_doc",
+                ActivityResultContracts.CreateDocument("text/plain")
+            ) {}
+
+            // Launching these on MainActivity (FragmentActivity) previously threw
+            // IllegalArgumentException: Can only use lower 16 bits for requestCode
+            getContentLauncher.launch("image/*")
+            val galleryIntent = shadowActivity.nextStartedActivity
+            assertNotNull("Gallery intent should have been launched", galleryIntent)
+            assertEquals(Intent.ACTION_GET_CONTENT, galleryIntent.action)
+            assertEquals("image/*", galleryIntent.type)
+
+            val fakePhotoUri = Uri.parse("content://app.kapsula.fileprovider/camera/test.jpg")
+            takePictureLauncher.launch(fakePhotoUri)
+            val cameraIntent = shadowActivity.nextStartedActivity
+            assertNotNull("Camera intent should have been launched", cameraIntent)
+            assertEquals(MediaStore.ACTION_IMAGE_CAPTURE, cameraIntent.action)
+            assertEquals(fakePhotoUri, cameraIntent.getParcelableExtra(MediaStore.EXTRA_OUTPUT))
+            assertTrue(
+                "Camera intent must grant read URI permission",
+                (cameraIntent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0
+            )
+            assertTrue(
+                "Camera intent must grant write URI permission",
+                (cameraIntent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0
+            )
+            assertNotNull("Camera intent must carry ClipData for Android 11+ URI permission grant", cameraIntent.clipData)
+            assertEquals(fakePhotoUri, cameraIntent.clipData!!.getItemAt(0).uri)
+
+            createDocLauncher.launch("kapsula-key.enc.txt")
+            val saveKeyIntent = shadowActivity.nextStartedActivity
+            assertNotNull("CreateDocument intent should have been launched", saveKeyIntent)
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, saveKeyIntent.action)
+        } finally {
+            controller.pause().stop().destroy()
+        }
     }
 }

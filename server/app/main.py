@@ -21,7 +21,7 @@ SERVER_TOKEN = os.environ.get("KAPSULA_SERVER_TOKEN", "").strip()
 WRITE_LOCK = threading.Lock()
 VAULT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 
-app = FastAPI(title="Kapsula Sync Server", version="1.1.0")
+app = FastAPI(title="Kapsula Sync Server", version="1.1.1")
 
 
 def init_db() -> None:
@@ -261,7 +261,7 @@ class SyncPushResponse(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "kapsula-server", "version": "1.1.0"}
+    return {"status": "ok", "service": "kapsula-server", "version": "1.1.1"}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -305,8 +305,12 @@ def index_page():
   <h2>Encrypted Vault Snapshots (OpenSSL AES-256-CBC + PBKDF2)</h2>
   <ul>{snapshots_html}</ul>
   {db_link}
-  <h3>Decrypt offline without the app</h3>
-  <pre>openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc -out kapsula-vault.json</pre>
+  <h3>Two-factor decrypt offline without the app (requires BOTH password and key)</h3>
+  <p>Step 1 — decrypt your master key from <code>kapsula-key.enc.txt</code>:</p>
+  <pre>KEY=$(grep '^U2FsdGVkX1' kapsula-key.enc.txt | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)</pre>
+  <p>Step 2 — decrypt both layers of the vault archive:</p>
+  <pre>openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | \
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</pre>
 </body>
 </html>"""
     return HTMLResponse(content=page)

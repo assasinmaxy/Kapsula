@@ -203,9 +203,13 @@ private fun OnboardingFlow(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var step by rememberSaveable { mutableIntStateOf(0) } // 0=choose, 1=save key, 2=set pin
-    var generatedKey by rememberSaveable { mutableStateOf("") }
-    var keyPassword by rememberSaveable { mutableStateOf("") }
+    // 0 = choose create/restore, 1 = mandatory vault password, 2 = save encrypted key, 3 = set PIN
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    var protectedKeyDisplay by rememberSaveable { mutableStateOf("") }
+    var vaultPassword1 by rememberSaveable { mutableStateOf("") }
+    var vaultPassword2 by rememberSaveable { mutableStateOf("") }
+    var isLegacyKeyRestore by rememberSaveable { mutableStateOf(false) }
+    var cameFromEncryptedRestore by rememberSaveable { mutableStateOf(false) }
     var importKeyText by rememberSaveable { mutableStateOf("") }
     var importPassword by rememberSaveable { mutableStateOf("") }
     var pin1 by rememberSaveable { mutableStateOf("") }
@@ -214,7 +218,7 @@ private fun OnboardingFlow(
     var busy by remember { mutableStateOf(false) }
     var pendingKeyFileContent by remember { mutableStateOf<String?>(null) }
 
-    SecureScreenEffect(enabled = step == 1)
+    SecureScreenEffect(enabled = step == 1 || step == 2)
 
     fun saveKeyWithFallback(content: String, fileName: String) {
         scope.launch {
@@ -237,10 +241,9 @@ private fun OnboardingFlow(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+            val pass = crypto.getVaultPassword() ?: vaultPassword1.trim().ifEmpty { null }
             val content = pendingKeyFileContent ?: withContext(Dispatchers.Default) {
-                val pass = keyPassword.trim().ifEmpty { null }
                 crypto.buildKeyBackupFileContent(pass)
-                    ?: generatedKey.takeIf { it.isNotEmpty() }?.let { "# Kapsula Master Key\n$it\n" }
             }
             if (content == null) {
                 Toast.makeText(context, context.getString(R.string.key_save_failed, "empty key"), Toast.LENGTH_LONG).show()
@@ -252,8 +255,7 @@ private fun OnboardingFlow(
                     Toast.makeText(context, context.getString(R.string.key_saved_to_file), Toast.LENGTH_SHORT).show()
                 }
                 .onFailure {
-                    val fallbackName = if (keyPassword.isNotBlank()) "kapsula-key.enc.txt" else "kapsula-key.txt"
-                    saveKeyWithFallback(content, fallbackName)
+                    saveKeyWithFallback(content, "kapsula-key.enc.txt")
                 }
         }
     }
@@ -302,7 +304,11 @@ private fun OnboardingFlow(
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = {
-                        generatedKey = crypto.generateAndSaveNewMasterKey()
+                        isLegacyKeyRestore = false
+                        cameFromEncryptedRestore = false
+                        vaultPassword1 = ""
+                        vaultPassword2 = ""
+                        error = null
                         step = 1
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -361,7 +367,18 @@ private fun OnboardingFlow(
                             }
                             busy = false
                             if (ok) {
-                                step = 2
+                                error = null
+                                if (crypto.hasVaultPassword()) {
+                                    cameFromEncryptedRestore = true
+                                    step = 3
+                                } else {
+                                    // Legacy unencrypted key: require setting a vault password
+                                    isLegacyKeyRestore = true
+                                    cameFromEncryptedRestore = false
+                                    vaultPassword1 = ""
+                                    vaultPassword2 = ""
+                                    step = 1
+                                }
                             } else {
                                 error = context.getString(R.string.invalid_key_or_password)
                             }
@@ -374,37 +391,111 @@ private fun OnboardingFlow(
             }
             1 -> {
                 Text(
+                    stringResource(R.string.create_vault_password_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (isLegacyKeyRestore) {
+                        stringResource(R.string.legacy_key_set_password_hint)
+                    } else {
+                        stringResource(R.string.create_vault_password_desc)
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = vaultPassword1,
+                    onValueChange = { vaultPassword1 = it; error = null },
+                    label = { Text(stringResource(R.string.vault_password_required_label)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = vaultPassword2,
+                    onValueChange = { vaultPassword2 = it; error = null },
+                    label = { Text(stringResource(R.string.vault_password_repeat_label)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (error != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(error!!, color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            isLegacyKeyRestore = false
+                            error = null
+                            step = 0
+                        }
+                    ) {
+                        Text(stringResource(R.string.back))
+                    }
+                    Button(
+                        enabled = !busy,
+                        onClick = {
+                            val trimmed = vaultPassword1.trim()
+                            when {
+                                !crypto.isValidVaultPassword(trimmed) -> {
+                                    error = context.getString(R.string.vault_password_too_short)
+                                }
+                                vaultPassword1 != vaultPassword2 -> {
+                                    error = context.getString(R.string.vault_password_mismatch)
+                                }
+                                else -> {
+                                    busy = true
+                                    error = null
+                                    scope.launch {
+                                        val protectedKey = withContext(Dispatchers.Default) {
+                                            if (!isLegacyKeyRestore) {
+                                                crypto.generateAndSaveNewMasterKey()
+                                            }
+                                            crypto.setVaultPassword(trimmed)
+                                            crypto.exportPasswordProtectedKey(trimmed) ?: ""
+                                        }
+                                        protectedKeyDisplay = protectedKey
+                                        busy = false
+                                        step = 2
+                                    }
+                                }
+                            }
+                        }
+                    ) {
+                        Text(stringResource(R.string.create_key_continue))
+                    }
+                }
+            }
+            2 -> {
+                Text(
                     stringResource(R.string.save_key_warning),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(Modifier.height(12.dp))
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        generatedKey.ifEmpty { crypto.exportMasterKey() ?: "" },
+                        protectedKeyDisplay,
                         modifier = Modifier.padding(12.dp),
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = keyPassword,
-                    onValueChange = { keyPassword = it },
-                    label = { Text(stringResource(R.string.key_password_optional_label)) },
-                    supportingText = { Text(stringResource(R.string.key_password_hint)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(
                     enabled = !busy,
                     onClick = {
                         busy = true
                         scope.launch {
-                            val pass = keyPassword.trim().ifEmpty { null }
-                            if (pass != null) crypto.setVaultPassword(pass)
+                            val pass = crypto.getVaultPassword() ?: vaultPassword1.trim()
                             val payload = withContext(Dispatchers.Default) {
-                                crypto.buildKeyBackupFileContent(pass) ?: generatedKey
+                                crypto.buildKeyBackupFileContent(pass) ?: protectedKeyDisplay
                             }
                             busy = false
                             val intent = Intent(Intent.ACTION_SENDTO).apply {
@@ -435,15 +526,14 @@ private fun OnboardingFlow(
                     onClick = {
                         busy = true
                         scope.launch {
-                            val pass = keyPassword.trim().ifEmpty { null }
-                            if (pass != null) crypto.setVaultPassword(pass)
+                            val pass = crypto.getVaultPassword() ?: vaultPassword1.trim()
                             val content = withContext(Dispatchers.Default) {
                                 crypto.buildKeyBackupFileContent(pass)
-                                    ?: "# Kapsula Master Key\n$generatedKey\n"
+                                    ?: "# Kapsula Encrypted Master Key\n$protectedKeyDisplay\n"
                             }
                             pendingKeyFileContent = content
                             busy = false
-                            val fileName = if (pass != null) "kapsula-key.enc.txt" else "kapsula-key.txt"
+                            val fileName = "kapsula-key.enc.txt"
                             runCatching {
                                 saveKeyLauncher.launch(fileName)
                             }.onFailure {
@@ -459,16 +549,15 @@ private fun OnboardingFlow(
                 Button(
                     enabled = !busy,
                     onClick = {
-                        val pass = keyPassword.trim().ifEmpty { null }
-                        if (pass != null) crypto.setVaultPassword(pass)
-                        step = 2
+                        error = null
+                        step = 3
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(stringResource(R.string.key_saved_continue))
                 }
             }
-            2 -> {
+            3 -> {
                 Text(stringResource(R.string.set_pin_subtitle), style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
@@ -496,7 +585,15 @@ private fun OnboardingFlow(
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { step = 0 }) { Text(stringResource(R.string.back)) }
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            error = null
+                            step = if (cameFromEncryptedRestore) 0 else 2
+                        }
+                    ) {
+                        Text(stringResource(R.string.back))
+                    }
                     Button(
                         enabled = !busy,
                         onClick = {

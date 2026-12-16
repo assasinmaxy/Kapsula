@@ -225,7 +225,16 @@ class VaultAndCryptoTest {
     @Test
     fun encryptedDatabaseSnapshotCanBeDecryptedWithoutAppUsingOpenSsl() = runTest {
         val password = "OfflineDecryptPassword!2026"
-        crypto.generateAndSaveNewMasterKey()
+        val masterKey = crypto.generateAndSaveNewMasterKey()
+
+        // Without a vault password, building the snapshot must fail (cannot fall back to key-only)
+        assertFalse(crypto.hasVaultPassword())
+        assertNull(crypto.getRequiredVaultPassword())
+        val noPassErr = runCatching { repo.buildOpenSslEncryptedSnapshot() }.exceptionOrNull()
+        assertNotNull("Snapshot without password must fail", noPassErr)
+
+        assertFalse(crypto.isValidVaultPassword("12345"))
+        assertTrue(crypto.isValidVaultPassword(password))
         crypto.setVaultPassword(password)
 
         val folder = repo.createFolder(null, "Finance")
@@ -240,23 +249,88 @@ class VaultAndCryptoTest {
         assertFalse(String(snapshotBytes, Charsets.ISO_8859_1).contains("Finance"))
         assertFalse(String(snapshotBytes, Charsets.ISO_8859_1).contains("Budget"))
 
+        // Verify backup key file can also be decrypted via system OpenSSL to recover masterKey
+        val keyBackupContent = crypto.buildKeyBackupFileContent(password)!!
+        val encKeyB64 = keyBackupContent.lineSequence().first { it.startsWith("U2FsdGVkX1") }
+
         val encFile = File.createTempFile("kapsula_db_", ".enc")
+        val innerFile = File.createTempFile("kapsula_db_inner_", ".enc")
         val jsonFile = File.createTempFile("kapsula_db_", ".json")
+        val wrongOut = File.createTempFile("kapsula_wrong_", ".bin")
+        val encKeyBin = File.createTempFile("kapsula_key_", ".bin")
+        val decKeyTxt = File.createTempFile("kapsula_key_", ".txt")
         try {
             encFile.writeBytes(snapshotBytes)
-            val proc = ProcessBuilder(
+            encKeyBin.writeBytes(android.util.Base64.decode(encKeyB64, android.util.Base64.DEFAULT))
+
+            // 0. Decrypt key file with OpenSSL CLI using password
+            val keyProc = ProcessBuilder(
+                "openssl", "enc", "-d",
+                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
+                "-md", "sha256",
+                "-pass", "pass:$password",
+                "-in", encKeyBin.absolutePath,
+                "-out", decKeyTxt.absolutePath
+            ).redirectErrorStream(true).start()
+            val keyOut = keyProc.inputStream.bufferedReader().readText()
+            assertEquals("openssl decrypt key file failed: $keyOut", 0, keyProc.waitFor())
+            val recoveredMasterKey = decKeyTxt.readText(Charsets.UTF_8).trim()
+            assertEquals(masterKey, recoveredMasterKey)
+
+            // 1. Attempting to decrypt the archive with ONLY the master key (without password) MUST FAIL
+            val keyOnlyProc = ProcessBuilder(
+                "openssl", "enc", "-d",
+                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
+                "-md", "sha256",
+                "-pass", "pass:$recoveredMasterKey",
+                "-in", encFile.absolutePath,
+                "-out", wrongOut.absolutePath
+            ).redirectErrorStream(true).start()
+            assertNotEquals("Archive must NOT decrypt with master key alone", 0, keyOnlyProc.waitFor())
+
+            // 2. Attempting to decrypt outer layer with wrong password MUST FAIL
+            val wrongPassProc = ProcessBuilder(
+                "openssl", "enc", "-d",
+                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
+                "-md", "sha256",
+                "-pass", "pass:WrongPassword123",
+                "-in", encFile.absolutePath,
+                "-out", wrongOut.absolutePath
+            ).redirectErrorStream(true).start()
+            assertNotEquals("Archive must NOT decrypt with wrong password", 0, wrongPassProc.waitFor())
+
+            // 3. Decrypting outer layer with password ONLY yields inner Salted__ ciphertext (NOT plaintext JSON)
+            val outerProc = ProcessBuilder(
                 "openssl", "enc", "-d",
                 "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
                 "-md", "sha256",
                 "-pass", "pass:$password",
                 "-in", encFile.absolutePath,
+                "-out", innerFile.absolutePath
+            ).redirectErrorStream(true).start()
+            val outerOut = outerProc.inputStream.bufferedReader().readText()
+            assertEquals("openssl decrypt outer layer failed: $outerOut", 0, outerProc.waitFor())
+            val innerBytes = innerFile.readBytes()
+            assertEquals("Salted__", String(innerBytes.copyOfRange(0, 8), Charsets.US_ASCII))
+            assertFalse(String(innerBytes, Charsets.ISO_8859_1).contains("Finance"))
+            assertFalse(String(innerBytes, Charsets.ISO_8859_1).contains("Budget"))
+
+            // 4. Decrypting inner layer with master key yields the full JSON vault snapshot
+            val innerProc = ProcessBuilder(
+                "openssl", "enc", "-d",
+                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
+                "-md", "sha256",
+                "-pass", "pass:$recoveredMasterKey",
+                "-in", innerFile.absolutePath,
                 "-out", jsonFile.absolutePath
             ).redirectErrorStream(true).start()
-            val cliOutput = proc.inputStream.bufferedReader().readText()
-            assertEquals("openssl decrypt DB snapshot failed: $cliOutput", 0, proc.waitFor())
+            val innerOut = innerProc.inputStream.bufferedReader().readText()
+            assertEquals("openssl decrypt inner layer failed: $innerOut", 0, innerProc.waitFor())
 
             val parsed = JSONObject(jsonFile.readText(Charsets.UTF_8))
             assertEquals("kapsula-vault-snapshot", parsed.getString("format"))
+            assertEquals(2, parsed.getInt("schema_version"))
+            assertEquals("two-factor-openssl-aes256cbc-pbkdf2-sha256", parsed.getString("encryption_mode"))
             assertEquals(1, parsed.getJSONArray("folders").length())
             assertEquals("Finance", parsed.getJSONArray("folders").getJSONObject(0).getString("name"))
             assertEquals(1, parsed.getJSONArray("notes").length())
@@ -266,7 +340,11 @@ class VaultAndCryptoTest {
             assertEquals(att.id, parsed.getJSONArray("attachments").getJSONObject(0).getString("id"))
         } finally {
             encFile.delete()
+            innerFile.delete()
             jsonFile.delete()
+            wrongOut.delete()
+            encKeyBin.delete()
+            decKeyTxt.delete()
         }
     }
 
