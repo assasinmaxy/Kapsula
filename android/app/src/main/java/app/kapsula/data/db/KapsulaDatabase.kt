@@ -8,8 +8,14 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [FolderEntity::class, NoteEntity::class, BackupEntity::class, AttachmentEntity::class],
-    version = 2,
+    entities = [
+        FolderEntity::class,
+        NoteEntity::class,
+        BackupEntity::class,
+        AttachmentEntity::class,
+        BlockLockEntity::class
+    ],
+    version = 3,
     exportSchema = false
 )
 abstract class KapsulaDatabase : RoomDatabase() {
@@ -40,6 +46,24 @@ abstract class KapsulaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `notes` ADD COLUMN `pinned` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `notes` ADD COLUMN `favorite` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `notes` ADD COLUMN `readOnly` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `block_locks` (
+                        `noteId` TEXT NOT NULL,
+                        `blockHash` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`noteId`, `blockHash`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): KapsulaDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -47,7 +71,7 @@ abstract class KapsulaDatabase : RoomDatabase() {
                     KapsulaDatabase::class.java,
                     "kapsula.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

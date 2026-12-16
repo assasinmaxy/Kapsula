@@ -1,5 +1,8 @@
 package app.kapsula.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -7,7 +10,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,13 +23,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,6 +57,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -52,6 +69,8 @@ import app.kapsula.R
 import app.kapsula.crypto.CryptoManager
 import app.kapsula.crypto.OpenSslCrypto
 import app.kapsula.export.SafeFileSaver
+import app.kapsula.export.StreamingSafWriter
+import app.kapsula.security.SecureSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,6 +81,7 @@ fun LockScreen(
     crypto: CryptoManager,
     onUnlocked: () -> Unit
 ) {
+    SecureWindowEffect()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isInitialized = remember { mutableStateOf(crypto.isInitialized()) }
@@ -99,6 +119,7 @@ fun LockScreen(
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    SecureSession.reset()
                     onUnlocked()
                 }
             }
@@ -131,6 +152,7 @@ fun LockScreen(
             val ok = withContext(Dispatchers.Default) { crypto.verifyPin(pin) }
             verifying = false
             if (ok) {
+                SecureSession.reset()
                 onUnlocked()
             } else {
                 val remaining = crypto.getPinLockoutRemainingSeconds()
@@ -146,17 +168,44 @@ fun LockScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .padding(24.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = KapsulaDimens.space4, vertical = KapsulaDimens.space4),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
-        Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.unlock_subtitle), style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(24.dp))
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .background(
+                    MaterialTheme.colorScheme.primaryContainer,
+                    RoundedCornerShape(KapsulaDimens.cornerLarge)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(28.dp)
+            )
+        }
+        Spacer(Modifier.height(KapsulaDimens.space4))
+        Text(
+            stringResource(R.string.app_name),
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(KapsulaDimens.space2))
+        Text(
+            stringResource(R.string.unlock_subtitle),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(KapsulaDimens.space4))
 
         OutlinedTextField(
             value = pin,
@@ -169,26 +218,40 @@ fun LockScreen(
             ),
             keyboardActions = KeyboardActions(onDone = { submitPin() }),
             singleLine = true,
+            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
             modifier = Modifier.fillMaxWidth()
         )
         if (error != null) {
-            Spacer(Modifier.height(8.dp))
-            Text(error!!, color = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            Text(
+                error!!,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(KapsulaDimens.space3))
         Button(
             onClick = { submitPin() },
             enabled = !verifying,
-            modifier = Modifier.fillMaxWidth()
+            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(KapsulaDimens.touchTarget)
         ) {
             Text(stringResource(R.string.unlock_button))
         }
         if (crypto.biometricEnabled && biometricAvailable) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(KapsulaDimens.space2))
             OutlinedButton(
                 onClick = { launchBiometric(showUnavailableToast = true) },
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(KapsulaDimens.touchTarget)
             ) {
+                Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(KapsulaDimens.space2))
                 Text(stringResource(R.string.unlock_fingerprint))
             }
         }
@@ -200,6 +263,7 @@ private fun OnboardingFlow(
     crypto: CryptoManager,
     onComplete: () -> Unit
 ) {
+    SecureWindowEffect()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -239,6 +303,7 @@ private fun OnboardingFlow(
     val saveKeyLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain")
     ) { uri ->
+        SecureSession.endHandoff()
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val pass = crypto.getVaultPassword() ?: vaultPassword1.trim().ifEmpty { null }
@@ -250,7 +315,7 @@ private fun OnboardingFlow(
                 return@launch
             }
             val bytes = content.toByteArray(Charsets.UTF_8)
-            SafeFileSaver.writeBytesToUri(context, uri, bytes)
+            StreamingSafWriter.writeBytes(context, uri, bytes)
                 .onSuccess {
                     Toast.makeText(context, context.getString(R.string.key_saved_to_file), Toast.LENGTH_SHORT).show()
                 }
@@ -263,6 +328,7 @@ private fun OnboardingFlow(
     val loadKeyLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
+        SecureSession.endHandoff()
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -285,23 +351,30 @@ private fun OnboardingFlow(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center
+            .padding(horizontal = KapsulaDimens.space4, vertical = KapsulaDimens.space4),
+        verticalArrangement = Arrangement.Top
     ) {
-        Text(stringResource(R.string.welcome_title), style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(KapsulaDimens.space3))
+        Text(
+            stringResource(R.string.welcome_title),
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(KapsulaDimens.space2))
+        Text(
+            stringResource(R.string.welcome_subtitle),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(KapsulaDimens.space4))
 
         when (step) {
             0 -> {
-                Text(
-                    stringResource(R.string.welcome_subtitle),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = {
                         isLegacyKeyRestore = false
@@ -311,124 +384,148 @@ private fun OnboardingFlow(
                         error = null
                         step = 1
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(KapsulaDimens.touchTarget)
                 ) {
                     Text(stringResource(R.string.create_new_vault))
                 }
-                Spacer(Modifier.height(20.dp))
-                Text(stringResource(R.string.existing_key_prompt), style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = importKeyText,
-                    onValueChange = { importKeyText = it; error = null },
-                    label = { Text(stringResource(R.string.paste_key_label)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                val needsPassword = OpenSslCrypto.isEncryptedKeyFormat(importKeyText)
-                if (needsPassword) {
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = importPassword,
-                        onValueChange = { importPassword = it; error = null },
-                        label = { Text(stringResource(R.string.key_password_unlock_label)) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (error != null) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(error!!, color = MaterialTheme.colorScheme.error)
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = {
-                        runCatching { loadKeyLauncher.launch(arrayOf("text/*", "*/*")) }
-                            .onFailure { err ->
-                                error = context.getString(R.string.error_prefix, err.message ?: "")
-                            }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.load_key_from_file))
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    enabled = !busy,
-                    onClick = {
-                        if (needsPassword && importPassword.isEmpty()) {
-                            error = context.getString(R.string.password_required_for_encrypted_key)
-                            return@OutlinedButton
+                Spacer(Modifier.height(KapsulaDimens.space4))
+                KapsulaCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(KapsulaDimens.space3)) {
+                        Text(
+                            stringResource(R.string.existing_key_prompt),
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Spacer(Modifier.height(KapsulaDimens.space2))
+                        OutlinedTextField(
+                            value = importKeyText,
+                            onValueChange = { importKeyText = it; error = null },
+                            label = { Text(stringResource(R.string.paste_key_label)) },
+                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        val needsPassword = OpenSslCrypto.isEncryptedKeyFormat(importKeyText)
+                        if (needsPassword) {
+                            Spacer(Modifier.height(KapsulaDimens.space2))
+                            OutlinedTextField(
+                                value = importPassword,
+                                onValueChange = { importPassword = it; error = null },
+                                label = { Text(stringResource(R.string.key_password_unlock_label)) },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
-                        busy = true
-                        scope.launch {
-                            val ok = withContext(Dispatchers.Default) {
-                                crypto.importMasterKey(importKeyText, importPassword.ifEmpty { null })
-                            }
-                            busy = false
-                            if (ok) {
-                                error = null
-                                if (crypto.hasVaultPassword()) {
-                                    cameFromEncryptedRestore = true
-                                    step = 3
-                                } else {
-                                    // Legacy unencrypted key: require setting a vault password
-                                    isLegacyKeyRestore = true
-                                    cameFromEncryptedRestore = false
-                                    vaultPassword1 = ""
-                                    vaultPassword2 = ""
-                                    step = 1
+                        if (error != null) {
+                            Spacer(Modifier.height(KapsulaDimens.space2))
+                            Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Spacer(Modifier.height(KapsulaDimens.space2))
+                        OutlinedButton(
+                            onClick = {
+                                SecureSession.beginHandoff()
+                                runCatching { loadKeyLauncher.launch(arrayOf("text/*", "*/*")) }
+                                    .onFailure { err ->
+                                        SecureSession.endHandoff()
+                                        error = context.getString(R.string.error_prefix, err.message ?: "")
+                                    }
+                            },
+                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.size(KapsulaDimens.space2))
+                            Text(stringResource(R.string.load_key_from_file))
+                        }
+                        Spacer(Modifier.height(KapsulaDimens.space2))
+                        OutlinedButton(
+                            enabled = !busy,
+                            onClick = {
+                                if (needsPassword && importPassword.isEmpty()) {
+                                    error = context.getString(R.string.password_required_for_encrypted_key)
+                                    return@OutlinedButton
                                 }
-                            } else {
-                                error = context.getString(R.string.invalid_key_or_password)
-                            }
+                                busy = true
+                                scope.launch {
+                                    val ok = withContext(Dispatchers.Default) {
+                                        crypto.importMasterKey(importKeyText, importPassword.ifEmpty { null })
+                                    }
+                                    busy = false
+                                    if (ok) {
+                                        error = null
+                                        if (crypto.hasVaultPassword()) {
+                                            cameFromEncryptedRestore = true
+                                            step = 3
+                                        } else {
+                                            isLegacyKeyRestore = true
+                                            cameFromEncryptedRestore = false
+                                            vaultPassword1 = ""
+                                            vaultPassword2 = ""
+                                            step = 1
+                                        }
+                                    } else {
+                                        error = context.getString(R.string.invalid_key_or_password)
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.size(KapsulaDimens.space2))
+                            Text(stringResource(R.string.restore_by_key))
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(stringResource(R.string.restore_by_key))
+                    }
                 }
             }
             1 -> {
                 Text(
                     stringResource(R.string.create_vault_password_title),
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(KapsulaDimens.space2))
                 Text(
                     if (isLegacyKeyRestore) {
                         stringResource(R.string.legacy_key_set_password_hint)
                     } else {
                         stringResource(R.string.create_vault_password_desc)
                     },
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(KapsulaDimens.space3))
                 OutlinedTextField(
                     value = vaultPassword1,
                     onValueChange = { vaultPassword1 = it; error = null },
                     label = { Text(stringResource(R.string.vault_password_required_label)) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
+                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(KapsulaDimens.space2))
                 OutlinedTextField(
                     value = vaultPassword2,
                     onValueChange = { vaultPassword2 = it; error = null },
                     label = { Text(stringResource(R.string.vault_password_repeat_label)) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
+                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (error != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(error!!, color = MaterialTheme.colorScheme.error)
+                    Spacer(Modifier.height(KapsulaDimens.space2))
+                    Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(KapsulaDimens.space3))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(
                         enabled = !busy,
@@ -442,6 +539,8 @@ private fun OnboardingFlow(
                     }
                     Button(
                         enabled = !busy,
+                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        modifier = Modifier.height(KapsulaDimens.touchTarget),
                         onClick = {
                             val trimmed = vaultPassword1.trim()
                             when {
@@ -477,19 +576,22 @@ private fun OnboardingFlow(
             2 -> {
                 Text(
                     stringResource(R.string.save_key_warning),
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(12.dp))
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(KapsulaDimens.space3))
+                KapsulaCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         protectedKeyDisplay,
-                        modifier = Modifier.padding(12.dp),
-                        style = MaterialTheme.typography.bodySmall
+                        modifier = Modifier.padding(KapsulaDimens.space3),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(KapsulaDimens.space3))
                 OutlinedButton(
                     enabled = !busy,
+                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                     onClick = {
                         busy = true
                         scope.launch {
@@ -499,6 +601,7 @@ private fun OnboardingFlow(
                                     ?: context.getString(R.string.key_backup_email_body, protectedKeyDisplay)
                             }
                             busy = false
+                            SecureSession.beginHandoff()
                             val intent = Intent(Intent.ACTION_SENDTO).apply {
                                 data = Uri.parse("mailto:")
                                 putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.key_backup_email_subject))
@@ -506,6 +609,7 @@ private fun OnboardingFlow(
                             }
                             runCatching { context.startActivity(intent) }
                                 .onFailure {
+                                    SecureSession.endHandoff()
                                     Toast.makeText(
                                         context,
                                         context.getString(R.string.email_client_not_found),
@@ -514,13 +618,16 @@ private fun OnboardingFlow(
                                 }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(KapsulaDimens.touchTarget)
                 ) {
                     Text(stringResource(R.string.send_key_email))
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(KapsulaDimens.space2))
                 OutlinedButton(
                     enabled = !busy,
+                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                     onClick = {
                         busy = true
                         scope.launch {
@@ -532,32 +639,42 @@ private fun OnboardingFlow(
                             pendingKeyFileContent = content
                             busy = false
                             val fileName = "kapsula-key.enc.txt"
-                            runCatching {
-                                saveKeyLauncher.launch(fileName)
-                            }.onFailure {
-                                saveKeyWithFallback(content, fileName)
-                            }
+                            SecureSession.beginHandoff()
+                            runCatching { saveKeyLauncher.launch(fileName) }
+                                .onFailure {
+                                    SecureSession.endHandoff()
+                                    saveKeyWithFallback(content, fileName)
+                                }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(KapsulaDimens.touchTarget)
                 ) {
                     Text(stringResource(R.string.save_key_to_file))
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(KapsulaDimens.space3))
                 Button(
                     enabled = !busy,
+                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                     onClick = {
                         error = null
                         step = 3
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(KapsulaDimens.touchTarget)
                 ) {
                     Text(stringResource(R.string.key_saved_continue))
                 }
             }
             3 -> {
-                Text(stringResource(R.string.set_pin_subtitle), style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.set_pin_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(KapsulaDimens.space3))
                 OutlinedTextField(
                     value = pin1,
                     onValueChange = { if (it.length <= 12) pin1 = it; error = null },
@@ -565,9 +682,10 @@ private fun OnboardingFlow(
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
+                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(KapsulaDimens.space2))
                 OutlinedTextField(
                     value = pin2,
                     onValueChange = { if (it.length <= 12) pin2 = it; error = null },
@@ -575,14 +693,19 @@ private fun OnboardingFlow(
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
+                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (error != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(error!!, color = MaterialTheme.colorScheme.error)
+                    Spacer(Modifier.height(KapsulaDimens.space2))
+                    Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
-                Spacer(Modifier.height(16.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Spacer(Modifier.height(KapsulaDimens.space3))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     TextButton(
                         enabled = !busy,
                         onClick = {
@@ -594,6 +717,8 @@ private fun OnboardingFlow(
                     }
                     Button(
                         enabled = !busy,
+                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        modifier = Modifier.height(KapsulaDimens.touchTarget),
                         onClick = {
                             when {
                                 pin1.length < 4 -> error = context.getString(R.string.pin_too_short)
@@ -616,5 +741,6 @@ private fun OnboardingFlow(
                 }
             }
         }
+        Spacer(Modifier.height(KapsulaDimens.space4))
     }
 }

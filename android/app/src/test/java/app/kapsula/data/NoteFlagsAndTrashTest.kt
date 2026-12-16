@@ -1,0 +1,127 @@
+package app.kapsula.data
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import app.kapsula.crypto.CryptoManager
+import app.kapsula.data.db.KapsulaDatabase
+import app.kapsula.data.repo.VaultRepository
+import app.kapsula.ui.MdBlock
+import app.kapsula.ui.BlockKind
+import app.kapsula.ui.MarkdownDocument
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class NoteFlagsAndTrashTest {
+
+    private lateinit var context: Context
+    private lateinit var db: KapsulaDatabase
+    private lateinit var crypto: CryptoManager
+    private lateinit var repo: VaultRepository
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        db = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        crypto = CryptoManager(context, useKeyStore = false)
+        crypto.generateAndSaveNewMasterKey()
+        repo = VaultRepository(context, crypto, db)
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    @Test
+    fun pinnedNotesSortBeforeOthersInFolderListing() = runBlocking {
+        val older = repo.createNote(null, "Older Pinned", "a")
+        Thread.sleep(5)
+        val newer = repo.createNote(null, "Newer Plain", "b")
+        repo.setPinned(older.id, true)
+        val listed = repo.observeNotes(null).first()
+        assertEquals(listOf("Older Pinned", "Newer Plain"), listed.map { it.title })
+        assertTrue(listed[0].pinned)
+        assertFalse(listed[1].pinned)
+        assertEquals(newer.id, listed[1].id)
+    }
+
+    @Test
+    fun favoriteToggleReflectsInFavoritesStream() = runBlocking {
+        val note = repo.createNote(null, "Star me", "content")
+        assertTrue(repo.observeFavorites().first().isEmpty())
+        repo.setFavorite(note.id, true)
+        val favorites = repo.observeFavorites().first()
+        assertEquals(1, favorites.size)
+        assertEquals(note.id, favorites[0].id)
+        assertTrue(favorites[0].favorite)
+        repo.setFavorite(note.id, false)
+        assertTrue(repo.observeFavorites().first().isEmpty())
+    }
+
+    @Test
+    fun readOnlyFlagPersistsAndIsReturnedOnRead() = runBlocking {
+        val note = repo.createNote(null, "Protected", "body")
+        repo.setReadOnly(note.id, true)
+        assertTrue(repo.getNote(note.id)!!.readOnly)
+        // Content updates keep the flag.
+        val updated = repo.updateNote(note.id, "Protected", "updated body")!!
+        assertTrue(updated.readOnly)
+        assertTrue(repo.getNote(note.id)!!.readOnly)
+        repo.setReadOnly(note.id, false)
+        assertFalse(repo.getNote(note.id)!!.readOnly)
+    }
+
+    @Test
+    fun deletedNoteCanBeRestoredFromTrashWithContentIntact() = runBlocking {
+        val note = repo.createNote(null, "Keep me", "precious text")
+        repo.deleteNote(note.id)
+        assertTrue(repo.observeNotes(null).first().isEmpty())
+        repo.restoreNote(note.id)
+        val restored = repo.observeNotes(null).first()
+        assertEquals(1, restored.size)
+        assertEquals("Keep me", restored[0].title)
+        assertEquals("precious text", restored[0].content)
+    }
+
+    @Test
+    fun blockLocksAreStoredPerBlockKeyAndCanBeCleared() = runBlocking {
+        val note = repo.createNote(null, "Blocks", "Line A\n\nLine B")
+        val keyA = MarkdownDocument.blockKey(MdBlock(BlockKind.PARAGRAPH, text = "Line A"))
+        val keyB = MarkdownDocument.blockKey(MdBlock(BlockKind.PARAGRAPH, text = "Line B"))
+        repo.setBlockLock(note.id, keyA, true)
+        repo.setBlockLock(note.id, keyB, true)
+        val stored = repo.getBlockLockKeys(note.id)
+        assertTrue(stored.contains(keyA))
+        assertTrue(stored.contains(keyB))
+        repo.setBlockLock(note.id, keyA, false)
+        assertEquals(setOf(keyB), repo.getBlockLockKeys(note.id))
+        repo.clearBlockLocks(note.id)
+        assertTrue(repo.getBlockLockKeys(note.id).isEmpty())
+    }
+
+    @Test
+    fun localFlagsSurviveUpdateAndSearchStillFindsEncryptedContent() = runBlocking {
+        val note = repo.createNote(null, "Searchable", "unique token inside")
+        repo.setPinned(note.id, true)
+        repo.setFavorite(note.id, true)
+        val found = repo.searchNotes("unique token")
+        assertEquals(1, found.size)
+        assertTrue(found[0].pinned)
+        assertTrue(found[0].favorite)
+    }
+}

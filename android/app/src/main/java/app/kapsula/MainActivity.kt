@@ -12,6 +12,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import app.kapsula.security.SecureSession
+import app.kapsula.security.SharedMediaTokens
+import app.kapsula.security.VaultImageProvider
 import app.kapsula.ui.EditorScreen
 import app.kapsula.ui.KapsulaTheme
 import app.kapsula.ui.LockScreen
@@ -24,6 +29,23 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         val app = application as KapsulaApp
 
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                super.onStart(owner)
+                if (SecureSession.consumeLockRequest() && !SecureSession.isHandoffActive()) {
+                    vaultLockedSignal += 1
+                } else if (SecureSession.isHandoffActive()) {
+                    // Returning from a system picker/viewer: consume the signal so we stay unlocked.
+                    SecureSession.consumeLockRequest()
+                }
+            }
+
+            override fun onStop(owner: LifecycleOwner) {
+                super.onStop(owner)
+                SecureSession.onAppBackgrounded()
+            }
+        })
+
         setContent {
             KapsulaTheme {
                 Surface(
@@ -34,6 +56,29 @@ class MainActivity : FragmentActivity() {
                     var currentFolderId by rememberSaveable { mutableStateOf<String?>(null) }
                     var activeNoteId by rememberSaveable { mutableStateOf<String?>(null) }
                     var returnFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+
+                    var lockSignal by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(vaultLockedSignal) }
+                    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+                        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                                lockSignal = vaultLockedSignal
+                            }
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                    }
+                    androidx.compose.runtime.LaunchedEffect(lockSignal) {
+                        if (lockSignal > 0 && screenType != "lock") {
+                            app.crypto.clearCachedKey()
+                            VaultImageProvider.clearSharedCache(this@MainActivity)
+                            SharedMediaTokens.revokeAll()
+                            SecureSession.reset()
+                            vaultLockedSignal = 0
+                            lockSignal = 0
+                            screenType = "lock"
+                        }
+                    }
 
                     when (screenType) {
                         "lock" -> {
@@ -94,12 +139,20 @@ class MainActivity : FragmentActivity() {
                                 }
                             )
                         }
-                        else -> {
-                            screenType = "lock"
-                        }
+                        else -> screenType = "lock"
                     }
                 }
             }
+        }
+    }
+
+    companion object {
+        /** Incremented when the vault must re-lock after returning from background. */
+        @Volatile
+        var vaultLockedSignal: Int = 0
+
+        fun resetLockSignal() {
+            vaultLockedSignal = 0
         }
     }
 }

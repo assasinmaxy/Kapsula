@@ -35,7 +35,20 @@ data class NoteEntity(
     val deleted: Boolean = false,
     val version: Int = 1,
     val baseVersion: Int? = null,
-    val dirty: Boolean = true
+    val dirty: Boolean = true,
+    val pinned: Boolean = false,
+    val favorite: Boolean = false,
+    val readOnly: Boolean = false
+)
+
+@Entity(
+    tableName = "block_locks",
+    primaryKeys = ["noteId", "blockHash"]
+)
+data class BlockLockEntity(
+    val noteId: String,
+    val blockHash: String,
+    val createdAt: Long
 )
 
 @Entity(

@@ -111,7 +111,7 @@ class KapsulaUiScreenshotTest {
         val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
         composeRule.setContent {
             rootViewRef = LocalView.current.rootView
-            MaterialTheme(colorScheme = lightColorScheme()) {
+            KapsulaTheme(darkTheme = false) {
                 LockScreen(activity = activity, crypto = crypto, onUnlocked = {})
             }
         }
@@ -127,7 +127,7 @@ class KapsulaUiScreenshotTest {
         val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
         composeRule.setContent {
             rootViewRef = LocalView.current.rootView
-            MaterialTheme(colorScheme = lightColorScheme()) {
+            KapsulaTheme(darkTheme = false) {
                 LockScreen(activity = activity, crypto = crypto, onUnlocked = {})
             }
         }
@@ -140,7 +140,7 @@ class KapsulaUiScreenshotTest {
         seedVault()
         composeRule.setContent {
             rootViewRef = LocalView.current.rootView
-            MaterialTheme(colorScheme = lightColorScheme()) {
+            KapsulaTheme(darkTheme = false) {
                 MainScreen(
                     repo = repo,
                     importExport = importExport,
@@ -162,7 +162,7 @@ class KapsulaUiScreenshotTest {
         val noteId = seedVault()
         composeRule.setContent {
             rootViewRef = LocalView.current.rootView
-            MaterialTheme(colorScheme = lightColorScheme()) {
+            KapsulaTheme(darkTheme = false) {
                 EditorScreen(
                     repo = repo,
                     importExport = importExport,
@@ -171,10 +171,10 @@ class KapsulaUiScreenshotTest {
                 )
             }
         }
-        composeRule.onNodeWithContentDescription("Toggle edit/preview").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Edit note").assertIsDisplayed().assertHasClickAction()
         composeRule.onNodeWithContentDescription("Properties and backups").assertIsDisplayed().assertHasClickAction()
-        composeRule.onNodeWithContentDescription("Bold").assertIsDisplayed().assertHasClickAction()
-        composeRule.onNodeWithContentDescription("Underline").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Edit note").performClick()
+        composeRule.onNodeWithContentDescription("Menu").assertIsDisplayed().assertHasClickAction()
         saveScreenshot("03_editor_edit_light.png")
     }
 
@@ -183,7 +183,7 @@ class KapsulaUiScreenshotTest {
         val noteId = seedVault()
         composeRule.setContent {
             rootViewRef = LocalView.current.rootView
-            MaterialTheme(colorScheme = lightColorScheme()) {
+            KapsulaTheme(darkTheme = false) {
                 EditorScreen(
                     repo = repo,
                     importExport = importExport,
@@ -192,7 +192,9 @@ class KapsulaUiScreenshotTest {
                 )
             }
         }
-        composeRule.onNodeWithContentDescription("Toggle edit/preview").assertIsDisplayed().performClick()
+        composeRule.onNodeWithContentDescription("Edit note").performClick()
+        composeRule.onNodeWithContentDescription("Done editing").performClick()
+        composeRule.onNodeWithText("Note").assertIsDisplayed()
         saveScreenshot("04_editor_preview_light.png")
     }
 
@@ -201,7 +203,7 @@ class KapsulaUiScreenshotTest {
         seedVault()
         composeRule.setContent {
             rootViewRef = LocalView.current.rootView
-            MaterialTheme(colorScheme = lightColorScheme()) {
+            KapsulaTheme(darkTheme = false) {
                 SettingsScreen(
                     crypto = crypto,
                     repo = repo,
@@ -220,7 +222,7 @@ class KapsulaUiScreenshotTest {
         seedVault()
         composeRule.setContent {
             rootViewRef = LocalView.current.rootView
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            KapsulaTheme(darkTheme = true) {
                 SettingsScreen(
                     crypto = crypto,
                     repo = repo,

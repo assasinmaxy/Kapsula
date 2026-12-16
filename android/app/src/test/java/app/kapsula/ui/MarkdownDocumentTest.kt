@@ -1,0 +1,153 @@
+package app.kapsula.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MarkdownDocumentTest {
+
+    @Test
+    fun parsesCanonicalMarkdownIntoVisualBlocks() {
+        val md = """
+            # Weekly Plan
+
+            Intro **bold** paragraph.
+
+            - [ ] Test UI
+            - [x] Configure sync
+            - Bullet item
+            1. First step
+            2. Second step
+            > Quoted line
+
+            | Module | Status |
+            | --- | --- |
+            | Server | Ready |
+            | Android | Tested |
+
+            ```kotlin
+            val x = 1
+            ```
+        """.trimIndent()
+
+        val blocks = MarkdownDocument.parse(md)
+        val kinds = blocks.map { it.kind }
+        assertTrue(BlockKind.HEADING_1 in kinds)
+        assertTrue(BlockKind.PARAGRAPH in kinds)
+        assertTrue(BlockKind.CHECKLIST in kinds)
+        assertTrue(BlockKind.BULLET in kinds)
+        assertTrue(BlockKind.NUMBERED in kinds)
+        assertTrue(BlockKind.QUOTE in kinds)
+        assertTrue(BlockKind.TABLE in kinds)
+        assertTrue(BlockKind.CODE in kinds)
+
+        val checklist = blocks.filter { it.kind == BlockKind.CHECKLIST }
+        assertEquals(2, checklist.size)
+        assertFalse(checklist[0].checked)
+        assertEquals("Test UI", checklist[0].text)
+        assertTrue(checklist[1].checked)
+        assertEquals("Configure sync", checklist[1].text)
+
+        val table = blocks.first { it.kind == BlockKind.TABLE }.table!!
+        assertEquals(listOf("Module", "Status"), table.header)
+        assertEquals(listOf(listOf("Server", "Ready"), listOf("Android", "Tested")), table.rows)
+
+        val code = blocks.first { it.kind == BlockKind.CODE }
+        assertEquals("kotlin", code.language)
+        assertEquals("val x = 1", code.code)
+    }
+
+    @Test
+    fun serializesVisualBlocksIntoStandardCommonMark() {
+        val md = "# Title\n\nParagraph\n- item\n- [ ] todo\n- [x] done\n1. one\n> quote\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n```\ncode\n```"
+        val blocks = MarkdownDocument.parse(md)
+        val out = MarkdownDocument.serialize(blocks)
+        assertTrue(out.contains("# Title"))
+        assertTrue(out.contains("- item"))
+        assertTrue(out.contains("- [ ] todo"))
+        assertTrue(out.contains("- [x] done"))
+        assertTrue(out.contains("1. one"))
+        assertTrue(out.contains("> quote"))
+        assertTrue(out.contains("| A | B |"))
+        assertTrue(out.contains("```\ncode\n```"))
+        assertFalse(out.contains("•"))
+        assertFalse(out.contains("☐"))
+        assertFalse(out.contains("☑"))
+        // Round-trip must be stable.
+        assertEquals(out, MarkdownDocument.serialize(MarkdownDocument.parse(out)))
+    }
+
+    @Test
+    fun legacyPictogramMarkersAreAcceptedAndNormalizedToStandardMarkdown() {
+        val legacy = "• First\n☐ Task\n☑ Done\n- [ ] Standard\n- [x] Standard done"
+        val blocks = MarkdownDocument.parse(legacy)
+        assertEquals(5, blocks.size)
+        val out = MarkdownDocument.serialize(blocks)
+        assertEquals("- First\n- [ ] Task\n- [x] Done\n- [ ] Standard\n- [x] Standard done", out)
+        assertFalse(out.contains("•"))
+        assertFalse(out.contains("☐"))
+        assertFalse(out.contains("☑"))
+    }
+
+    @Test
+    fun parsesEncryptedAttachmentImageBlocksAndRoundTrips() {
+        val md = "Before\n\n![photo.jpg](kapsula-attachment://abc-123)\n\nAfter"
+        val blocks = MarkdownDocument.parse(md)
+        val image = blocks.first { it.kind == BlockKind.IMAGE }
+        assertEquals("photo.jpg", image.imageAlt)
+        assertEquals("abc-123", image.imageId)
+        val out = MarkdownDocument.serialize(blocks)
+        assertEquals("Before\n![photo.jpg](kapsula-attachment://abc-123)\nAfter", out)
+    }
+
+    @Test
+    fun tableEditingAddsUpdatesRemovesRowsAndColumns() {
+        val table = MdTable(
+            header = listOf("Name", "Value"),
+            rows = listOf(listOf("A", "1"))
+        )
+        val withRow = table.addRow()
+        assertEquals(2, withRow.rows.size)
+        assertEquals(listOf("", ""), withRow.rows[1])
+
+        // Display row 2 is the newly appended data row.
+        val withCell = withRow.withCell(2, 0, "B").withCell(2, 1, "2")
+        assertEquals("B", withCell.cell(2, 0))
+        assertEquals("2", withCell.cell(2, 1))
+
+        val withCol = withCell.addColumn().withCell(0, 2, "Note")
+        assertEquals(3, withCol.columns)
+        assertEquals("Note", withCol.header[2])
+
+        val removedCol = withCol.removeColumn(2)
+        assertEquals(2, removedCol.columns)
+
+        val removedRow = withCell.removeRow(2)
+        assertEquals(1, removedRow.rows.size)
+        assertEquals(listOf(listOf("A", "1")), removedRow.rows)
+
+        val rendered = MarkdownDocument.renderTable(withCell)
+        assertEquals("| Name | Value |\n| --- | --- |\n| A | 1 |\n| B | 2 |", rendered)
+    }
+
+    @Test
+    fun blockKeyIsStableForIdenticalContentAndChangesWhenEdited() {
+        val a = MdBlock(BlockKind.PARAGRAPH, text = "Locked line")
+        val b = MdBlock(BlockKind.PARAGRAPH, text = "Locked line")
+        val c = MdBlock(BlockKind.PARAGRAPH, text = "Changed line")
+        assertEquals(MarkdownDocument.blockKey(a), MarkdownDocument.blockKey(b))
+        assertNotNull(MarkdownDocument.blockKey(a))
+        assertTrue(MarkdownDocument.blockKey(a) != MarkdownDocument.blockKey(c))
+    }
+
+    @Test
+    fun malformedTableWithoutSeparatorStaysPlainParagraph() {
+        val md = "| Not a table |\n| Another line |"
+        val blocks = MarkdownDocument.parse(md)
+        assertTrue(blocks.all { it.kind != BlockKind.TABLE })
+        assertNull(blocks.firstOrNull { it.kind == BlockKind.TABLE })
+    }
+}

@@ -4,47 +4,67 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.automirrored.filled.NoteAdd
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,12 +73,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.kapsula.R
@@ -81,8 +106,10 @@ fun MainScreen(
     onOpenNote: (String) -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    SecureWindowEffect()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var currentFolder by remember(currentFolderId) { mutableStateOf<FolderItem?>(null) }
     LaunchedEffect(currentFolderId) {
@@ -96,6 +123,8 @@ fun MainScreen(
     var showCreateNote by remember { mutableStateOf(false) }
     var showFabMenu by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var showFavoritesOnly by remember { mutableStateOf(false) }
+    val favoriteNotes by repo.observeFavorites().collectAsState(initial = emptyList())
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<NoteItem>>(emptyList()) }
@@ -104,9 +133,7 @@ fun MainScreen(
     var newNoteTitle by remember { mutableStateOf("") }
 
     LaunchedEffect(searchActive) {
-        if (searchActive) {
-            searchFocusRequester.requestFocus()
-        }
+        if (searchActive) searchFocusRequester.requestFocus()
     }
 
     LaunchedEffect(searchActive, searchQuery) {
@@ -115,6 +142,7 @@ fun MainScreen(
         } else {
             emptyList()
         }
+        Unit
     }
 
     var folderToDelete by remember { mutableStateOf<FolderItem?>(null) }
@@ -194,18 +222,41 @@ fun MainScreen(
         }
     }
 
-    BackHandler(enabled = searchActive || currentFolderId != null) {
-        if (searchActive) {
-            searchActive = false
-            searchQuery = ""
-        } else {
-            onOpenFolder(currentFolder?.parentId)
+    BackHandler(enabled = searchActive || showFavoritesOnly || currentFolderId != null) {
+        when {
+            searchActive -> {
+                searchActive = false
+                searchQuery = ""
+            }
+            showFavoritesOnly -> showFavoritesOnly = false
+            else -> onOpenFolder(currentFolder?.parentId)
+        }
+    }
+
+    fun requestDeleteNote(note: NoteItem) {
+        scope.launch {
+            repo.deleteNote(note.id)
+            noteToDelete = null
+            val result = snackbarHostState.showSnackbar(
+                message = context.getString(R.string.note_deleted, note.title),
+                actionLabel = context.getString(R.string.undo),
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                repo.restoreNote(note.id)
+            }
         }
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                ),
                 title = {
                     if (searchActive) {
                         TextField(
@@ -225,9 +276,14 @@ fun MainScreen(
                         )
                     } else {
                         Text(
-                            currentFolder?.name ?: stringResource(R.string.app_name),
+                            when {
+                                showFavoritesOnly -> stringResource(R.string.favorites_title)
+                                currentFolderId != null -> currentFolder?.name ?: stringResource(R.string.app_name)
+                                else -> stringResource(R.string.app_name)
+                            },
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleLarge
                         )
                     }
                 },
@@ -242,8 +298,10 @@ fun MainScreen(
                                 contentDescription = stringResource(R.string.close_search)
                             )
                         }
-                    } else if (currentFolderId != null) {
-                        IconButton(onClick = { onOpenFolder(currentFolder?.parentId) }) {
+                    } else if (showFavoritesOnly || currentFolderId != null) {
+                        IconButton(onClick = {
+                            if (showFavoritesOnly) showFavoritesOnly = false else onOpenFolder(currentFolder?.parentId)
+                        }) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = stringResource(R.string.back)
@@ -259,6 +317,12 @@ fun MainScreen(
                             }
                         }
                     } else {
+                        IconButton(onClick = { showFavoritesOnly = !showFavoritesOnly }) {
+                            Icon(
+                                if (showFavoritesOnly) Icons.Default.Star else Icons.Default.StarBorder,
+                                contentDescription = stringResource(R.string.favorites_title)
+                            )
+                        }
                         IconButton(onClick = { searchActive = true }) {
                             Icon(Icons.Default.Search, contentDescription = stringResource(R.string.search))
                         }
@@ -272,6 +336,7 @@ fun MainScreen(
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.export_current_folder)) },
+                            leadingIcon = { Icon(Icons.Default.Upload, contentDescription = null) },
                             onClick = {
                                 showMenu = false
                                 runCatching { exportFolderLauncher.launch(null) }
@@ -325,7 +390,12 @@ fun MainScreen(
         },
         floatingActionButton = {
             Box {
-                FloatingActionButton(onClick = { showFabMenu = true }) {
+                FloatingActionButton(
+                    onClick = { showFabMenu = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = RoundedCornerShape(KapsulaDimens.cornerMedium)
+                ) {
                     Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add_item))
                 }
                 DropdownMenu(
@@ -352,119 +422,103 @@ fun MainScreen(
             }
         }
     ) { padding ->
+        val contentModifier = Modifier
+            .fillMaxSize()
+            .padding(padding)
+
         if (searchActive) {
-            val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
-            val emptyNoteText = stringResource(R.string.empty_note)
-            if (searchQuery.isBlank()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(stringResource(R.string.search_hint))
-                }
-            } else if (searchResults.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(stringResource(R.string.search_no_results, searchQuery))
+            SearchResultsContent(
+                query = searchQuery,
+                results = searchResults,
+                modifier = contentModifier,
+                onOpenNote = onOpenNote
+            )
+        } else if (showFavoritesOnly) {
+            val favorites = favoriteNotes
+            if (favorites.isEmpty()) {
+                Box(contentModifier, contentAlignment = Alignment.Center) {
+                    EmptyState(
+                        icon = Icons.Default.StarBorder,
+                        title = stringResource(R.string.favorites_empty_title),
+                        subtitle = stringResource(R.string.favorites_empty_subtitle)
+                    )
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
+                    modifier = contentModifier,
+                    contentPadding = PaddingValues(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
+                    verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
                 ) {
-                    items(searchResults, key = { "sr_${it.id}" }) { note ->
-                        val preview = note.content.lineSequence().firstOrNull { it.isNotBlank() } ?: emptyNoteText
-                        ListItem(
-                            headlineContent = { Text(note.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            supportingContent = {
-                                Column {
-                                    Text(preview, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(fmt.format(Date(note.updatedAt)), style = MaterialTheme.typography.labelSmall)
-                                }
-                            },
-                            leadingContent = { Icon(Icons.Default.Description, contentDescription = null) },
-                            modifier = Modifier.clickable { onOpenNote(note.id) }
+                    items(favorites, key = { "fav_${it.id}" }) { note ->
+                        NoteCard(
+                            note = note,
+                            onClick = { onOpenNote(note.id) },
+                            onToggleFavorite = { scope.launch { repo.setFavorite(note.id, !note.favorite) } }
                         )
-                        HorizontalDivider()
                     }
                 }
             }
         } else if (folders.isEmpty() && notes.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(stringResource(R.string.empty_folder_title), style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    stringResource(R.string.empty_folder_subtitle),
-                    style = MaterialTheme.typography.bodyMedium
+            Box(contentModifier, contentAlignment = Alignment.Center) {
+                EmptyState(
+                    icon = Icons.Default.FolderOpen,
+                    title = stringResource(R.string.empty_folder_title),
+                    subtitle = stringResource(R.string.empty_folder_subtitle),
+                    action = if (currentFolderId == null) {
+                        {
+                            OutlinedButton(onClick = launchEncryptedDbImport) {
+                                Text(stringResource(R.string.import_encrypted_db_local))
+                            }
+                        }
+                    } else null
                 )
-                if (currentFolderId == null) {
-                    Spacer(Modifier.height(16.dp))
-                    OutlinedButton(onClick = launchEncryptedDbImport) {
-                        Text(stringResource(R.string.import_encrypted_db_local))
-                    }
-                }
             }
         } else {
-            val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
-            val emptyNoteText = stringResource(R.string.empty_note)
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
+                modifier = contentModifier,
+                contentPadding = PaddingValues(
+                    start = KapsulaDimens.space3,
+                    end = KapsulaDimens.space3,
+                    top = KapsulaDimens.space2,
+                    bottom = 96.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
             ) {
-                items(folders, key = { "f_${it.id}" }) { folder ->
-                    ListItem(
-                        headlineContent = { Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingContent = { Icon(Icons.Default.Folder, contentDescription = null) },
-                        trailingContent = {
-                            IconButton(onClick = { folderToDelete = folder }) {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = stringResource(R.string.delete_folder_cd)
-                                )
-                            }
-                        },
-                        modifier = Modifier.clickable { onOpenFolder(folder.id) }
-                    )
-                    HorizontalDivider()
+                if (folders.isNotEmpty()) {
+                    item(key = "folders_label") {
+                        Text(
+                            text = stringResource(R.string.folders_label, folders.size),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = KapsulaDimens.space1, top = KapsulaDimens.space1)
+                        )
+                    }
+                    items(folders, key = { "f_${it.id}" }) { folder ->
+                        FolderCard(
+                            folder = folder,
+                            onClick = { onOpenFolder(folder.id) },
+                            onDelete = { folderToDelete = folder }
+                        )
+                    }
                 }
-                items(notes, key = { "n_${it.id}" }) { note ->
-                    val preview = note.content.lineSequence().firstOrNull { it.isNotBlank() } ?: emptyNoteText
-                    ListItem(
-                        headlineContent = { Text(note.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = {
-                            Column {
-                                Text(preview, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(fmt.format(Date(note.updatedAt)), style = MaterialTheme.typography.labelSmall)
-                            }
-                        },
-                        leadingContent = { Icon(Icons.Default.Description, contentDescription = null) },
-                        trailingContent = {
-                            IconButton(onClick = { noteToDelete = note }) {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = stringResource(R.string.delete_note_cd)
-                                )
-                            }
-                        },
-                        modifier = Modifier.clickable { onOpenNote(note.id) }
-                    )
-                    HorizontalDivider()
+                if (notes.isNotEmpty()) {
+                    item(key = "notes_label") {
+                        Text(
+                            text = stringResource(R.string.notes_label, notes.size),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = KapsulaDimens.space1, top = KapsulaDimens.space3)
+                        )
+                    }
+                    items(notes, key = { "n_${it.id}" }) { note ->
+                        SwipeableNoteCard(
+                            note = note,
+                            onClick = { onOpenNote(note.id) },
+                            onDeleteRequest = { requestDeleteNote(it) },
+                            onToggleFavorite = { scope.launch { repo.setFavorite(note.id, !note.favorite) } },
+                            onTogglePin = { scope.launch { repo.setPinned(note.id, !note.pinned) } }
+                        )
+                    }
                 }
             }
         }
@@ -554,14 +608,272 @@ fun MainScreen(
             title = { Text(stringResource(R.string.delete_note_title)) },
             text = { Text(stringResource(R.string.delete_note_message, note.title)) },
             confirmButton = {
-                TextButton(onClick = {
-                    noteToDelete = null
-                    scope.launch { repo.deleteNote(note.id) }
-                }) { Text(stringResource(R.string.delete)) }
+                TextButton(onClick = { requestDeleteNote(note) }) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {
                 TextButton(onClick = { noteToDelete = null }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
+}
+
+@Composable
+private fun FolderCard(
+    folder: FolderItem,
+    onClick: () -> Unit,
+    onDelete: () -> Unit
+) {
+    KapsulaCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .padding(start = KapsulaDimens.space3, end = KapsulaDimens.space1, top = KapsulaDimens.space2, bottom = KapsulaDimens.space2),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.Folder,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(KapsulaDimens.space3))
+            Text(
+                text = folder.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier
+                    .size(KapsulaDimens.touchTarget)
+                    .semantics { contentDescription = "Delete folder" }
+            ) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteCard(
+    note: NoteItem,
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
+    val emptyNoteText = stringResource(R.string.empty_note)
+    val preview = remember(note.content) {
+        note.content.lineSequence().map { stripInlineMarkers(it) }.firstOrNull { it.isNotBlank() } ?: ""
+    }
+    KapsulaCard(onClick = onClick, modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = KapsulaDimens.space3, end = KapsulaDimens.space1, top = KapsulaDimens.space2, bottom = KapsulaDimens.space2),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.Description,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(KapsulaDimens.space3))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = note.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (note.pinned) {
+                        Spacer(Modifier.width(KapsulaDimens.space1))
+                        MetaPill(text = stringResource(R.string.pinned_label), icon = Icons.Default.PushPin)
+                    }
+                    if (note.readOnly) {
+                        Spacer(Modifier.width(KapsulaDimens.space1))
+                        MetaPill(text = stringResource(R.string.read_only_label), icon = Icons.Default.Lock)
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = preview.ifEmpty { emptyNoteText },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = fmt.format(Date(note.updatedAt)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            IconButton(
+                onClick = onToggleFavorite,
+                modifier = Modifier
+                    .size(KapsulaDimens.touchTarget)
+                    .semantics { contentDescription = "Favorite" }
+            ) {
+                Icon(
+                    if (note.favorite) Icons.Default.Star else Icons.Default.StarBorder,
+                    contentDescription = null,
+                    tint = if (note.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableNoteCard(
+    note: NoteItem,
+    onClick: () -> Unit,
+    onDeleteRequest: (NoteItem) -> Unit,
+    onToggleFavorite: () -> Unit,
+    onTogglePin: () -> Unit
+) {
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) {
+                onDeleteRequest(note)
+            }
+            false
+        }
+    )
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(KapsulaDimens.cornerMedium))
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = KapsulaDimens.space4),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+        }
+    ) {
+        NoteCard(
+            note = note,
+            onClick = onClick,
+            onToggleFavorite = onToggleFavorite
+        )
+    }
+}
+
+@Composable
+private fun SearchResultsContent(
+    query: String,
+    results: List<NoteItem>,
+    modifier: Modifier,
+    onOpenNote: (String) -> Unit
+) {
+    val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
+    val emptyNoteText = stringResource(R.string.empty_note)
+    when {
+        query.isBlank() -> Box(modifier, contentAlignment = Alignment.Center) {
+            EmptyState(
+                icon = Icons.Default.Search,
+                title = stringResource(R.string.search),
+                subtitle = stringResource(R.string.search_hint)
+            )
+        }
+        results.isEmpty() -> Box(modifier, contentAlignment = Alignment.Center) {
+            EmptyState(
+                icon = Icons.Default.Search,
+                title = stringResource(R.string.search_no_results_title),
+                subtitle = stringResource(R.string.search_no_results, query)
+            )
+        }
+        else -> LazyColumn(
+            modifier = modifier,
+            contentPadding = PaddingValues(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
+            verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+        ) {
+            items(results, key = { "sr_${it.id}" }) { note ->
+                val preview = remember(note.content) {
+                    note.content.lineSequence().map { stripInlineMarkers(it) }.firstOrNull { it.isNotBlank() } ?: emptyNoteText
+                }
+                KapsulaCard(onClick = { onOpenNote(note.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(KapsulaDimens.space3)) {
+                        Text(
+                            text = note.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = preview,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = fmt.format(Date(note.updatedAt)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Strips inline Markdown markers for a clean single-line list preview. */
+internal fun stripInlineMarkers(line: String): String {
+    var s = line.trim()
+    if (s.startsWith("|")) return ""
+    if (s.startsWith("```")) return ""
+    s = s.removePrefix("> ").removePrefix("- ").removePrefix("* ").removePrefix("+ ")
+    s = Regex("^\\d+\\.\\s+").replace(s, "")
+    s = s.replace(Regex("^[-*]\\s+\\[[ xX]]\\s+"), "")
+    s = s.removePrefix("# ").removePrefix("## ").removePrefix("### ")
+    s = s.replace("**", "").replace("~~", "").replace("<u>", "").replace("</u>", "")
+    s = s.replace(Regex("!?\\[([^\\]]*)]\\([^)]*\\)")) { it.groupValues[1] }
+    s = s.replace("`", "").replace("*", "")
+    return s.trim()
 }

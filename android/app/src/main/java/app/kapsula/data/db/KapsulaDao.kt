@@ -15,11 +15,14 @@ interface KapsulaDao {
     @Query("SELECT * FROM folders WHERE deleted = 0 AND parentId = :parentId ORDER BY updatedAt DESC")
     fun observeChildFolders(parentId: String): Flow<List<FolderEntity>>
 
-    @Query("SELECT * FROM notes WHERE deleted = 0 AND folderId IS NULL ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM notes WHERE deleted = 0 AND folderId IS NULL ORDER BY pinned DESC, updatedAt DESC")
     fun observeRootNotes(): Flow<List<NoteEntity>>
 
-    @Query("SELECT * FROM notes WHERE deleted = 0 AND folderId = :folderId ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM notes WHERE deleted = 0 AND folderId = :folderId ORDER BY pinned DESC, updatedAt DESC")
     fun observeFolderNotes(folderId: String): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE deleted = 0 AND favorite = 1 ORDER BY pinned DESC, updatedAt DESC")
+    fun observeFavoriteNotes(): Flow<List<NoteEntity>>
 
     @Query("SELECT * FROM folders WHERE deleted = 0")
     suspend fun getAllActiveFolders(): List<FolderEntity>
@@ -110,6 +113,19 @@ interface KapsulaDao {
 
     @Query("UPDATE notes SET dirty = 0, version = :version, baseVersion = :version WHERE id = :id")
     suspend fun markNoteSynced(id: String, version: Int)
+
+    // Block read-only locks
+    @Query("SELECT * FROM block_locks WHERE noteId = :noteId")
+    suspend fun getBlockLocks(noteId: String): List<BlockLockEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBlockLock(lock: BlockLockEntity)
+
+    @Query("DELETE FROM block_locks WHERE noteId = :noteId AND blockHash = :blockHash")
+    suspend fun deleteBlockLock(noteId: String, blockHash: String)
+
+    @Query("DELETE FROM block_locks WHERE noteId = :noteId")
+    suspend fun deleteBlockLocks(noteId: String)
 
     @Query("UPDATE note_backups SET dirty = 0 WHERE id IN (:ids)")
     suspend fun markBackupsSynced(ids: List<String>)

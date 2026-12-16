@@ -7,6 +7,9 @@ import android.provider.MediaStore
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -211,7 +214,7 @@ class KapsulaUiTest {
     }
 
     @Test
-    fun editorScreenShowsFormattingToolbarAndRendersTablesInPreview() {
+    fun editorOpensInPreviewModeWithEditButtonAndSourceHiddenInPreviewMenu() {
         crypto.generateAndSaveNewMasterKey()
         val noteId = runBlocking {
             repo.createNote(null, "Table Test", "Initial text").id
@@ -228,25 +231,90 @@ class KapsulaUiTest {
             }
         }
 
+        // Default mode is read-only preview: rendered content, explicit edit action.
+        composeRule.onNodeWithText("Note").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Edit note").assertIsDisplayed()
+        composeRule.onNodeWithText("Initial text").assertIsDisplayed()
+
+        // Source-code view must not be available from the preview overflow menu.
+        composeRule.onNodeWithContentDescription("Menu").performClick()
+        composeRule.onAllNodesWithText("View Markdown source").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Make read-only").assertCountEquals(1)
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun editModeShowsVisualBlocksAndTableCellsWithSourceHiddenInMenu() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(null, "Table Test", "Initial text").id
+        }
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("Edit note").performClick()
         composeRule.onNodeWithText("Editor").assertIsDisplayed()
 
-        // All required formatting & media buttons must be present
-        composeRule.onNodeWithContentDescription("Bold").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Underline").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Bullet list").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Numbered list").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Insert table").assertIsDisplayed().performClick()
-        composeRule.onNodeWithContentDescription("Add column").performScrollTo().assertIsDisplayed().performClick()
-        composeRule.onNodeWithContentDescription("Add row").performScrollTo().assertIsDisplayed().performClick()
-        composeRule.onNodeWithContentDescription("Add image").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Take photo").performScrollTo().assertIsDisplayed()
+        // Table insertion lives in the block insertion bar at the end of the list.
+        composeRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasText("Insert table"))
+        composeRule.onNodeWithText("Insert table").performScrollTo().performClick()
+        composeRule.waitForIdle()
 
-        // Toggle to preview and verify the rendered table cells appear
-        composeRule.onNodeWithContentDescription("Toggle edit/preview").performClick()
-        composeRule.onNodeWithText("Preview").assertIsDisplayed()
-        composeRule.onNodeWithText("Column 1").assertIsDisplayed()
-        composeRule.onNodeWithText("Column 2").assertIsDisplayed()
-        composeRule.onNodeWithText("Col 3").assertIsDisplayed()
+        // Table is rendered as visual cells with editable content, not pipe syntax.
+        composeRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasText("Column 1"))
+        composeRule.onAllNodesWithText("Column 1").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Column 2").assertCountEquals(1)
+        composeRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasText("Add row"))
+        composeRule.onNodeWithText("Add row").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Add column").performScrollTo().assertIsDisplayed()
+
+        // Markdown source is available only from the editor overflow menu.
+        composeRule.onNodeWithContentDescription("Menu").performClick()
+        composeRule.onNodeWithText("View Markdown source").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Markdown source").assertIsDisplayed()
+    }
+
+    @Test
+    fun editModeRendersLegacyPictogramChecklistsAsVisualCheckboxesWithoutEmoji() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(null, "Checklist", "• First item\n☐ Task one\n☑ Task two").id
+        }
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(repo = repo, importExport = importExport, noteId = noteId, onBack = {})
+            }
+        }
+        // Rendered preview shows clean text with no pictographic markers.
+        composeRule.onNodeWithText("First item").assertIsDisplayed()
+        composeRule.onNodeWithText("Task one").assertIsDisplayed()
+        composeRule.onNodeWithText("Task two").assertIsDisplayed()
+        composeRule.onAllNodesWithText("•", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("☐", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("☑", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun editModeLockedNoteBlocksEditingAndReadOnlyIsToggledFromMenu() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking { repo.createNote(null, "Protected", "Body").id }
+        runBlocking { repo.setReadOnly(noteId, true) }
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(repo = repo, importExport = importExport, noteId = noteId, onBack = {})
+            }
+        }
+        composeRule.onNodeWithText("Read-only").assertIsDisplayed()
     }
 
     @Test

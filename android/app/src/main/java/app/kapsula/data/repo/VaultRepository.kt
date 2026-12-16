@@ -10,6 +10,7 @@ import app.kapsula.crypto.CryptoManager
 import app.kapsula.crypto.OpenSslCrypto
 import app.kapsula.data.db.AttachmentEntity
 import app.kapsula.data.db.BackupEntity
+import app.kapsula.data.db.BlockLockEntity
 import app.kapsula.data.db.FolderEntity
 import app.kapsula.data.db.KapsulaDatabase
 import app.kapsula.data.db.NoteEntity
@@ -50,7 +51,10 @@ data class NoteItem(
     val content: String,
     val createdAt: Long,
     val updatedAt: Long,
-    val version: Int
+    val version: Int,
+    val pinned: Boolean = false,
+    val favorite: Boolean = false,
+    val readOnly: Boolean = false
 )
 
 data class BackupItem(
@@ -128,7 +132,30 @@ class VaultRepository(
                     content = safeDecrypt(it.encryptedContent, ""),
                     createdAt = it.createdAt,
                     updatedAt = it.updatedAt,
-                    version = it.version
+                    version = it.version,
+                    pinned = it.pinned,
+                    favorite = it.favorite,
+                    readOnly = it.readOnly
+                )
+            }
+        }
+    }
+
+    fun observeFavorites(): Flow<List<NoteItem>> {
+        val untitled = context.getString(R.string.untitled)
+        return dao.observeFavoriteNotes().map { list ->
+            list.map {
+                NoteItem(
+                    id = it.id,
+                    folderId = it.folderId,
+                    title = safeDecrypt(it.encryptedTitle, untitled),
+                    content = safeDecrypt(it.encryptedContent, ""),
+                    createdAt = it.createdAt,
+                    updatedAt = it.updatedAt,
+                    version = it.version,
+                    pinned = it.pinned,
+                    favorite = it.favorite,
+                    readOnly = it.readOnly
                 )
             }
         }
@@ -158,7 +185,10 @@ class VaultRepository(
                 content = safeDecrypt(it.encryptedContent, ""),
                 createdAt = it.createdAt,
                 updatedAt = it.updatedAt,
-                version = it.version
+                version = it.version,
+                pinned = it.pinned,
+                favorite = it.favorite,
+                readOnly = it.readOnly
             )
         }
     }
@@ -325,7 +355,10 @@ class VaultRepository(
                 content = oldContent,
                 createdAt = existing.createdAt,
                 updatedAt = existing.updatedAt,
-                version = existing.version
+                version = existing.version,
+                pinned = existing.pinned,
+                favorite = existing.favorite,
+                readOnly = existing.readOnly
             )
         }
 
@@ -340,7 +373,10 @@ class VaultRepository(
         )
         dao.upsertNote(updated)
         scheduleSync()
-        NoteItem(updated.id, updated.folderId, cleanTitle, content, updated.createdAt, now, updated.version)
+        NoteItem(
+            updated.id, updated.folderId, cleanTitle, content, updated.createdAt, now, updated.version,
+            pinned = existing.pinned, favorite = existing.favorite, readOnly = existing.readOnly
+        )
     }
 
     suspend fun deleteNote(noteId: String) = withContext(Dispatchers.IO) {
@@ -355,6 +391,56 @@ class VaultRepository(
             )
         )
         scheduleSync()
+    }
+
+    suspend fun restoreNote(noteId: String) = withContext(Dispatchers.IO) {
+        val existing = dao.getNoteById(noteId) ?: return@withContext
+        if (!existing.deleted) return@withContext
+        dao.upsertNote(
+            existing.copy(
+                deleted = false,
+                updatedAt = System.currentTimeMillis(),
+                baseVersion = existing.baseVersion ?: existing.version,
+                version = existing.version + 1,
+                dirty = true
+            )
+        )
+        scheduleSync()
+    }
+
+    // --- Local-only note flags ---
+
+    suspend fun setPinned(noteId: String, pinned: Boolean) = withContext(Dispatchers.IO) {
+        val existing = dao.getNoteById(noteId) ?: return@withContext
+        dao.upsertNote(existing.copy(pinned = pinned))
+    }
+
+    suspend fun setFavorite(noteId: String, favorite: Boolean) = withContext(Dispatchers.IO) {
+        val existing = dao.getNoteById(noteId) ?: return@withContext
+        dao.upsertNote(existing.copy(favorite = favorite))
+    }
+
+    suspend fun setReadOnly(noteId: String, readOnly: Boolean) = withContext(Dispatchers.IO) {
+        val existing = dao.getNoteById(noteId) ?: return@withContext
+        dao.upsertNote(existing.copy(readOnly = readOnly))
+    }
+
+    // --- Per-block read-only locks ---
+
+    suspend fun getBlockLockKeys(noteId: String): Set<String> = withContext(Dispatchers.IO) {
+        dao.getBlockLocks(noteId).map { it.blockHash }.toSet()
+    }
+
+    suspend fun setBlockLock(noteId: String, blockKey: String, locked: Boolean) = withContext(Dispatchers.IO) {
+        if (locked) {
+            dao.upsertBlockLock(BlockLockEntity(noteId, blockKey, System.currentTimeMillis()))
+        } else {
+            dao.deleteBlockLock(noteId, blockKey)
+        }
+    }
+
+    suspend fun clearBlockLocks(noteId: String) = withContext(Dispatchers.IO) {
+        dao.deleteBlockLocks(noteId)
     }
 
     suspend fun getBackups(noteId: String): List<BackupItem> = withContext(Dispatchers.IO) {
@@ -418,6 +504,13 @@ class VaultRepository(
                 createdAt = it.createdAt
             )
         }
+    }
+
+    /** Blocking variant used by the non-exported content provider on its worker thread. */
+    fun loadAttachmentBytesBlocking(attachmentId: String): ByteArray? {
+        val file = attachmentFile(attachmentId)
+        if (!file.exists()) return null
+        return runCatching { crypto.decryptBytes(file.readBytes()) }.getOrNull()
     }
 
     suspend fun loadAttachmentBytes(attachmentId: String): ByteArray? = withContext(Dispatchers.IO) {
@@ -484,7 +577,10 @@ class VaultRepository(
                 content = safeDecrypt(it.encryptedContent, ""),
                 createdAt = it.createdAt,
                 updatedAt = it.updatedAt,
-                version = it.version
+                version = it.version,
+                pinned = it.pinned,
+                favorite = it.favorite,
+                readOnly = it.readOnly
             )
         }
     }
@@ -1087,7 +1183,10 @@ class VaultRepository(
                                     deleted = n.getBoolean("deleted"),
                                     version = n.getInt("version"),
                                     baseVersion = n.getInt("version"),
-                                    dirty = false
+                                    dirty = false,
+                                    pinned = existing?.pinned ?: false,
+                                    favorite = existing?.favorite ?: false,
+                                    readOnly = existing?.readOnly ?: false
                                 )
                             )
                         } else if (n.getInt("version") > existing.version) {
