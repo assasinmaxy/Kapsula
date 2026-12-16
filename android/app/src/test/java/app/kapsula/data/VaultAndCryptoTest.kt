@@ -9,6 +9,8 @@ import app.kapsula.data.db.FolderEntity
 import app.kapsula.data.db.KapsulaDatabase
 import app.kapsula.data.db.NoteEntity
 import app.kapsula.data.repo.LimitExceededException
+import app.kapsula.data.repo.SnapshotDecryptionException
+import app.kapsula.data.repo.SnapshotPasswordRequiredException
 import app.kapsula.data.repo.VaultRepository
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
@@ -192,7 +194,12 @@ class VaultAndCryptoTest {
 
         val backupFileContent = crypto.buildKeyBackupFileContent(password)
         assertNotNull(backupFileContent)
-        assertTrue(backupFileContent!!.contains("U2FsdGVkX1"))
+        assertTrue(backupFileContent!!.startsWith(OpenSslCrypto.ENCRYPTED_KEY_PREFIX))
+
+        val emailBody = crypto.buildKeyBackupEmailBody(context, password, protectedKeyToken)
+        assertNotNull(emailBody)
+        assertTrue(emailBody!!.contains(protectedKeyToken))
+        assertFalse("Email body must never leak the vault password", emailBody.contains(password))
 
         // Wipe device and test recovery failures + success
         context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
@@ -206,7 +213,9 @@ class VaultAndCryptoTest {
             assertFalse(crypto2.importMasterKey(protectedKeyToken, password = null))
             // Wrong password must fail
             assertFalse(crypto2.importMasterKey(protectedKeyToken, password = "wrong-password"))
-            // Full backup file content with comments + correct password must succeed
+            // Pasting the entire email body + correct password must succeed
+            assertTrue(crypto2.importMasterKey(emailBody, password = password))
+            // Full backup file content with comments + correct password must also succeed
             assertTrue(crypto2.importMasterKey(backupFileContent, password = password))
             assertEquals(originalVaultId, crypto2.getVaultId())
             assertEquals(password, crypto2.getVaultPassword())
@@ -249,9 +258,10 @@ class VaultAndCryptoTest {
         assertFalse(String(snapshotBytes, Charsets.ISO_8859_1).contains("Finance"))
         assertFalse(String(snapshotBytes, Charsets.ISO_8859_1).contains("Budget"))
 
-        // Verify backup key file can also be decrypted via system OpenSSL to recover masterKey
+        // Verify backup key file (KAPSULA-ENC-1-...) can also be decrypted via system OpenSSL to recover masterKey
         val keyBackupContent = crypto.buildKeyBackupFileContent(password)!!
-        val encKeyB64 = keyBackupContent.lineSequence().first { it.startsWith("U2FsdGVkX1") }
+        val encKeyToken = keyBackupContent.lineSequence().first { it.startsWith(OpenSslCrypto.ENCRYPTED_KEY_PREFIX) }
+        val encKeyB64 = encKeyToken.removePrefix(OpenSslCrypto.ENCRYPTED_KEY_PREFIX)
 
         val encFile = File.createTempFile("kapsula_db_", ".enc")
         val innerFile = File.createTempFile("kapsula_db_inner_", ".enc")
@@ -418,6 +428,187 @@ class VaultAndCryptoTest {
         val byBody = repo.searchNotes("kapsula")
         assertEquals(1, byBody.size)
         assertEquals("Work", byBody[0].title)
+    }
+
+    @Test
+    fun keyBackupEmailIsConciseClearAndDecryptableWithOpenSsl() {
+        val password = "EmailKeyPassword!2026"
+        val masterKey = crypto.generateAndSaveNewMasterKey()
+        crypto.setVaultPassword(password)
+
+        val token = crypto.exportPasswordProtectedKey(password)!!
+        val emailBody = crypto.buildKeyBackupEmailBody(context, password, token)!!
+
+        // Clearly highlighted key starting with KAPSULA-ENC-1-, separate advanced section, no password leak
+        assertTrue(emailBody.contains(token))
+        assertTrue(emailBody.contains("For advanced users") || emailBody.contains("Для продвинутых пользователей"))
+        assertFalse(emailBody.contains("# Kapsula Encrypted Master Key"))
+        assertFalse(emailBody.contains(password))
+        assertEquals(token, OpenSslCrypto.extractKeyLine(emailBody))
+
+        // Verify the exact shell command shown in the email decrypts the key back to masterKey
+        val emailFile = File.createTempFile("kapsula_email_", ".txt")
+        try {
+            emailFile.writeText(emailBody, Charsets.UTF_8)
+            val proc = ProcessBuilder(
+                "bash", "-c",
+                "grep -m1 '^KAPSULA-ENC-1-' \"${emailFile.absolutePath}\" | sed 's/^KAPSULA-ENC-1-//' | base64 -d | " +
+                    "openssl enc -d -aes-256-cbc -pbkdf2 -iter ${OpenSslCrypto.DEFAULT_ITERATIONS} -md sha256 -pass env:KAPSULA_PASS"
+            ).apply {
+                environment()["KAPSULA_PASS"] = password
+                redirectErrorStream(true)
+            }.start()
+            val recovered = proc.inputStream.bufferedReader().readText().trim()
+            assertEquals("Shell command from email failed: $recovered", 0, proc.waitFor())
+            assertEquals(masterKey, recovered)
+        } finally {
+            emailFile.delete()
+        }
+    }
+
+    @Test
+    fun importEncryptedDbRestoresFoldersNotesBackupsAndAttachments() = runTest {
+        val password = "RestoreDbPass!2026"
+        crypto.generateAndSaveNewMasterKey()
+        crypto.setVaultPassword(password)
+        val protectedKey = crypto.exportPasswordProtectedKey(password)!!
+
+        val parentFolder = repo.createFolder(null, "Work")
+        val childFolder = repo.createFolder(parentFolder.id, "Q4 Reports")
+        val rootNote = repo.createNote(null, "Quick Memo", "Root level text")
+        val nestedNote = repo.createNote(childFolder.id, "Summary", "| Metric | Value |\n| --- | --- |\n| OK | 100% |")
+        repo.createBackupSnapshotIfNeeded(nestedNote.id)
+        repo.updateNote(nestedNote.id, "Summary", "| Metric | Value |\n| --- | --- |\n| OK | 200% |")
+
+        val bmp = android.graphics.Bitmap.createBitmap(12, 12, android.graphics.Bitmap.Config.ARGB_8888)
+        val baos = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, baos)
+        bmp.recycle()
+        val att = repo.addImageAttachment(nestedNote.id, baos.toByteArray(), "chart.jpg", "image/jpeg")
+        val originalAttBytes = repo.loadAttachmentBytes(att.id)!!
+
+        val snapshotBytes = repo.buildOpenSslEncryptedSnapshot()
+
+        // Simulate a completely clean new device authenticated by key + password
+        context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        File(context.filesDir, "attachments").deleteRecursively()
+
+        val db2 = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val crypto2 = CryptoManager(context, useKeyStore = false)
+            assertTrue(crypto2.importMasterKey(protectedKey, password = password))
+            val repo2 = VaultRepository(context, crypto2, db2)
+
+            val importResult = repo2.importOpenSslEncryptedSnapshot(snapshotBytes).getOrThrow()
+            assertEquals(2, importResult.foldersImported)
+            assertEquals(2, importResult.notesImported)
+            assertEquals(1, importResult.backupsImported)
+            assertEquals(1, importResult.attachmentsImported)
+            assertTrue(crypto2.snapshotNeedsUpload)
+
+            val restoredParent = repo2.getFolder(parentFolder.id)
+            val restoredChild = repo2.getFolder(childFolder.id)
+            assertNotNull(restoredParent)
+            assertEquals("Work", restoredParent!!.name)
+            assertNull(restoredParent.parentId)
+            assertNotNull(restoredChild)
+            assertEquals("Q4 Reports", restoredChild!!.name)
+            assertEquals(parentFolder.id, restoredChild.parentId)
+
+            val restoredRoot = repo2.getNote(rootNote.id)
+            val restoredNested = repo2.getNote(nestedNote.id)
+            assertNotNull(restoredRoot)
+            assertEquals("Quick Memo", restoredRoot!!.title)
+            assertEquals("Root level text", restoredRoot.content)
+            assertNotNull(restoredNested)
+            assertEquals(childFolder.id, restoredNested!!.folderId)
+            assertTrue(restoredNested.content.contains("| OK | 200% |"))
+
+            val restoredBackups = repo2.getBackups(nestedNote.id)
+            assertEquals(1, restoredBackups.size)
+            assertTrue(restoredBackups.first().content.contains("| OK | 100% |"))
+
+            val restoredAtts = repo2.getAttachmentsForNote(nestedNote.id)
+            assertEquals(1, restoredAtts.size)
+            assertEquals("chart.jpg", restoredAtts.first().fileName)
+            assertArrayEquals(originalAttBytes, repo2.loadAttachmentBytes(att.id))
+        } finally {
+            db2.close()
+        }
+    }
+
+    @Test
+    fun importEncryptedDbHandlesErrorsPasswordOverrideAndLegacySingleLayerFormat() = runTest {
+        val password = "VaultPass#1234"
+        val masterKey = crypto.generateAndSaveNewMasterKey()
+        crypto.setVaultPassword(password)
+        repo.createNote(null, "Secret", "Important body")
+        val twoLayerSnapshot = repo.buildOpenSslEncryptedSnapshot()
+
+        // 1. Invalid / non-OpenSSL file fails with SnapshotDecryptionException
+        val invalidErr = repo.importOpenSslEncryptedSnapshot("not a valid archive".toByteArray()).exceptionOrNull()
+        assertTrue(invalidErr is SnapshotDecryptionException)
+
+        // 2. Wrong password override fails with SnapshotDecryptionException
+        val wrongPassErr = repo.importOpenSslEncryptedSnapshot(twoLayerSnapshot, "WrongPass999").exceptionOrNull()
+        assertTrue(wrongPassErr is SnapshotDecryptionException)
+
+        // 3. Different key fails even with the right password
+        context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        val otherDb = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val otherCrypto = CryptoManager(context, useKeyStore = false)
+            otherCrypto.generateAndSaveNewMasterKey()
+            otherCrypto.setVaultPassword(password)
+            val otherRepo = VaultRepository(context, otherCrypto, otherDb)
+            val wrongKeyErr = otherRepo.importOpenSslEncryptedSnapshot(twoLayerSnapshot).exceptionOrNull()
+            assertTrue(wrongKeyErr is SnapshotDecryptionException)
+        } finally {
+            otherDb.close()
+        }
+
+        // 4. Missing saved vault password asks for password (SnapshotPasswordRequiredException),
+        //    and succeeds once passphraseOverride is provided
+        context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        val restoredDb = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val restoredCrypto = CryptoManager(context, useKeyStore = false)
+            assertTrue(restoredCrypto.importMasterKey(masterKey)) // plaintext key, no saved vault password
+            val restoredRepo = VaultRepository(context, restoredCrypto, restoredDb)
+
+            val needPassErr = restoredRepo.importOpenSslEncryptedSnapshot(twoLayerSnapshot).exceptionOrNull()
+            assertTrue(needPassErr is SnapshotPasswordRequiredException)
+
+            val ok = restoredRepo.importOpenSslEncryptedSnapshot(twoLayerSnapshot, passphraseOverride = password).getOrThrow()
+            assertEquals(1, ok.notesImported)
+
+            // 5. Legacy v1.1.0 single-layer snapshot (encrypted with masterKey only) is still supported
+            val legacyJson = JSONObject().apply {
+                put("format", "kapsula-vault-snapshot")
+                put("schema_version", 1)
+                put("folders", org.json.JSONArray())
+                put("notes", org.json.JSONArray().put(JSONObject().apply {
+                    put("id", "legacy-note-1")
+                    put("title", "Legacy Note")
+                    put("content", "From v1.1.0")
+                }))
+            }.toString().toByteArray(Charsets.UTF_8)
+            val legacyEnc = OpenSslCrypto.encryptBytes(legacyJson, masterKey)
+            val legacyRes = restoredRepo.importOpenSslEncryptedSnapshot(legacyEnc).getOrThrow()
+            assertEquals(1, legacyRes.notesImported)
+            assertEquals("Legacy Note", restoredRepo.getNote("legacy-note-1")?.title)
+        } finally {
+            restoredDb.close()
+        }
     }
 
     @Test

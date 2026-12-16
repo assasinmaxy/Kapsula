@@ -37,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -118,6 +119,8 @@ fun MainScreen(
 
     var folderToDelete by remember { mutableStateOf<FolderItem?>(null) }
     var noteToDelete by remember { mutableStateOf<NoteItem?>(null) }
+
+    val launchEncryptedDbImport = rememberEncryptedDbImporter(repo = repo)
 
     val exportFolderLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -309,6 +312,13 @@ fun MainScreen(
                                     }
                             }
                         )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.import_encrypted_db_menu)) },
+                            onClick = {
+                                showMenu = false
+                                launchEncryptedDbImport()
+                            }
+                        )
                     }
                 }
             )
@@ -402,6 +412,12 @@ fun MainScreen(
                     stringResource(R.string.empty_folder_subtitle),
                     style = MaterialTheme.typography.bodyMedium
                 )
+                if (currentFolderId == null) {
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedButton(onClick = launchEncryptedDbImport) {
+                        Text(stringResource(R.string.import_encrypted_db_local))
+                    }
+                }
             }
         } else {
             val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }

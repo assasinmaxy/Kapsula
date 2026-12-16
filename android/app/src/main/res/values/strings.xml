@@ -24,7 +24,7 @@
     <string name="welcome_subtitle">All notes are encrypted locally with AES-256. The sync server never receives your key or password and cannot read your data.</string>
     <string name="create_new_vault">Create new vault</string>
     <string name="existing_key_prompt">Already have a key from another device?</string>
-    <string name="paste_key_label">Paste key (KAPSULA-1-... or encrypted key)</string>
+    <string name="paste_key_label">Paste key (KAPSULA-ENC-1-... or KAPSULA-1-...)</string>
     <string name="key_password_optional_label">Key password (optional, recommended)</string>
     <string name="create_vault_password_title">Set a vault encryption password</string>
     <string name="create_vault_password_desc">This password protects your key file and encrypted database archive. Even with the key, the archive cannot be decrypted without this password.</string>
@@ -48,8 +48,9 @@
     <string name="key_saved_fallback">Key saved to %1$s</string>
     <string name="key_save_failed">Could not save key: %1$s</string>
     <string name="key_loaded_from_file">Key loaded from file</string>
-    <string name="key_backup_email_subject">Kapsula Encryption Key Backup</string>
-    <string name="key_backup_email_body">Your Kapsula encryption key (keep it private):\n\n%1$s</string>
+    <string name="key_backup_email_subject">Kapsula Access Key</string>
+    <string name="key_backup_email_body">Kapsula Access Key\n\nYour key (password-protected):\n%1$s\n\nHow to use:\n1. Copy the entire key line above (starts with KAPSULA-ENC-1-).\n2. In Kapsula, paste this key and enter your password.\n3. Your password is not included here — keep it separately.\n\n---\nFor advanced users (open the database without the app):\n\nSave the key line above to kapsula-key.txt and run:\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
+    <string name="key_backup_email_body_plain">Kapsula Access Key\n\nYour key:\n%1$s\n\n---\nFor advanced users (open the database without the app):\n\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"%1$s\" -in kapsula-vault.enc -out kapsula-vault.json</string>
     <string name="email_client_not_found">No email app found</string>
     <string name="key_saved_continue">I saved the key, continue</string>
     <string name="set_pin_subtitle">Set a PIN code (fallback for fingerprint unlock)</string>
@@ -90,6 +91,7 @@
     <string name="export_current_folder">Export current folder</string>
     <string name="import_file_menu">Import file (.md / .txt)</string>
     <string name="import_folder_menu">Import folder</string>
+    <string name="import_encrypted_db_menu">Import encrypted DB (.enc)</string>
     <string name="exported_notes_count">Exported notes: %1$d</string>
     <string name="imported_note">Imported: %1$s</string>
     <string name="imported_files_count">Imported files: %1$d</string>
@@ -143,6 +145,16 @@
     <string name="server_settings_saved">Server settings saved</string>
     <string name="download_encrypted_db_server">Download encrypted DB from server</string>
     <string name="export_encrypted_db_local">Export encrypted DB (.enc)</string>
+    <string name="import_encrypted_db_local">Import encrypted DB (.enc)</string>
+    <string name="importing_db">Importing encrypted DB...</string>
+    <string name="encrypted_db_imported">Database imported: %1$d folders, %2$d notes</string>
+    <string name="import_db_password_dialog_title">Password for encrypted DB</string>
+    <string name="import_db_password_dialog_desc">Enter the password used to encrypt this .enc database file (it will be decrypted together with your current key).</string>
+    <string name="import_db_password_label">Database password</string>
+    <string name="import_action">Import</string>
+    <string name="err_invalid_encrypted_db_file">File is not a valid Kapsula encrypted database (.enc)</string>
+    <string name="err_import_db_password_required">Password is required to decrypt this database file</string>
+    <string name="err_import_db_decrypt_failed">Could not decrypt database. Check your key and password.</string>
     <string name="encrypted_db_saved">Encrypted database saved (decryptable with OpenSSL)</string>
     <string name="encrypted_db_saved_fallback">Encrypted database saved to %1$s</string>
     <string name="security_backups_section">Security &amp; backups</string>

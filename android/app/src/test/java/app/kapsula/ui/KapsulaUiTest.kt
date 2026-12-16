@@ -84,6 +84,17 @@ class KapsulaUiTest {
         val ruContext = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("Капсула", ruContext.getString(R.string.app_name))
         assertEquals("Добро пожаловать в Капсулу", ruContext.getString(R.string.welcome_title))
+
+        val ruCrypto = CryptoManager(ruContext, useKeyStore = false)
+        ruCrypto.generateAndSaveNewMasterKey()
+        ruCrypto.setVaultPassword("RuPass!2026")
+        val token = ruCrypto.exportPasswordProtectedKey("RuPass!2026")!!
+        val emailBody = ruCrypto.buildKeyBackupEmailBody(ruContext, "RuPass!2026", token)!!
+        assertTrue(emailBody.contains("Ключ доступа к приложению «Капсула»"))
+        assertTrue(emailBody.contains(token))
+        assertTrue(emailBody.contains("Для продвинутых пользователей"))
+        assertFalse(emailBody.contains("RuPass!2026"))
+        assertEquals(token, OpenSslCrypto.extractKeyLine(emailBody))
     }
 
     @Test
@@ -115,7 +126,7 @@ class KapsulaUiTest {
         composeRule.onNodeWithText("Restore by key").assertIsDisplayed()
 
         // Paste encrypted key -> password field appears -> restore proceeds to PIN setup
-        composeRule.onNodeWithText("Paste key (KAPSULA-1-... or encrypted key)")
+        composeRule.onNodeWithText("Paste key (KAPSULA-ENC-1-... or KAPSULA-1-...)")
             .performScrollTo()
             .performTextInput(encryptedKey)
         composeRule.onNodeWithText("Password for encrypted key")
@@ -171,6 +182,32 @@ class KapsulaUiTest {
         // Clicking Search still works
         composeRule.onNodeWithText("New folder").performClick()
         composeRule.onNodeWithText("Folder name").assertIsDisplayed()
+    }
+
+    @Test
+    fun emptyMainScreenShowsImportEncryptedDbButtonAndMenuOption() {
+        crypto.generateAndSaveNewMasterKey()
+        crypto.setVaultPassword("SecretPass#1")
+
+        composeRule.setContent {
+            MaterialTheme {
+                MainScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    currentFolderId = null,
+                    onOpenFolder = {},
+                    onOpenNote = {},
+                    onOpenSettings = {}
+                )
+            }
+        }
+
+        // Empty root screen immediately offers local encrypted DB import
+        composeRule.onNodeWithText("Import encrypted DB (.enc)").assertIsDisplayed()
+
+        // Overflow menu also contains the encrypted DB import option
+        composeRule.onNodeWithContentDescription("Menu").performClick()
+        composeRule.onAllNodesWithText("Import encrypted DB (.enc)").assertCountEquals(2)
     }
 
     @Test
@@ -230,6 +267,7 @@ class KapsulaUiTest {
         composeRule.onNodeWithText("Encrypted database sync").assertIsDisplayed()
         composeRule.onNodeWithText("Download encrypted DB from server").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Export encrypted DB (.enc)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Import encrypted DB (.enc)").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Vault & backup password (OpenSSL)").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Security & backups").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Save key to file").performScrollTo().assertIsDisplayed()
@@ -325,7 +363,7 @@ class KapsulaUiTest {
             }
         }
 
-        composeRule.onNodeWithText("Paste key (KAPSULA-1-... or encrypted key)")
+        composeRule.onNodeWithText("Paste key (KAPSULA-ENC-1-... or KAPSULA-1-...)")
             .performScrollTo()
             .performTextInput(plainKey)
         composeRule.onNodeWithText("Restore by key")

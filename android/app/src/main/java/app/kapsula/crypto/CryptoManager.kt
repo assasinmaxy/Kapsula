@@ -93,27 +93,62 @@ class CryptoManager(
     }
 
     /**
-     * Formats an OpenSSL-decryptable text file containing the password-protected key
-     * (or plaintext key if password is null/blank).
+     * Formats a clean text file containing the password-protected key (`KAPSULA-ENC-1-...`)
+     * on the first line, followed by a concise OpenSSL command for advanced users.
      */
-    fun buildKeyBackupFileContent(password: String?): String? {
-        val plainKey = exportMasterKey() ?: return null
+    fun buildKeyBackupFileContent(
+        password: String?,
+        precomputedKey: String? = null
+    ): String? {
         return if (!password.isNullOrBlank()) {
-            val encB64 = OpenSslCrypto.encryptToBase64(plainKey, password)
+            val token = precomputedKey
+                ?.trim()
+                ?.takeIf { it.startsWith(OpenSslCrypto.ENCRYPTED_KEY_PREFIX) }
+                ?: exportPasswordProtectedKey(password)
+                ?: return null
             buildString {
-                appendLine("# Kapsula Encrypted Master Key (OpenSSL AES-256-CBC + PBKDF2-SHA256, 600000 iter)")
-                appendLine("# Step 1 — Decrypt master key:")
-                appendLine("#   KEY=\$(grep '^U2FsdGVkX1' kapsula-key.enc.txt | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)")
-                appendLine("# Step 2 — Two-factor decrypt of database archive (requires BOTH password and key):")
-                appendLine("#   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | \\")
-                appendLine("#     openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"\$KEY\" -out kapsula-vault.json")
-                appendLine(encB64)
+                appendLine(token)
+                appendLine()
+                appendLine("# Advanced: open the database without the app (requires your password):")
+                appendLine("# KEY=\$(grep -m1 '^KAPSULA-ENC-1-' kapsula-key.enc.txt | sed 's/^KAPSULA-ENC-1-//' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)")
+                appendLine("# openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"\$KEY\" -out kapsula-vault.json")
             }
         } else {
+            val plainKey = precomputedKey
+                ?.trim()
+                ?.takeIf { it.startsWith(KEY_PREFIX) }
+                ?: exportMasterKey()
+                ?: return null
             buildString {
-                appendLine("# Kapsula Master Key (keep in a safe place)")
                 appendLine(plainKey)
             }
+        }
+    }
+
+    /**
+     * Formats a concise, user-friendly email body with the clearly highlighted key token
+     * and a separate section at the bottom for advanced users who want to decrypt the
+     * database archive without the app using OpenSSL.
+     */
+    fun buildKeyBackupEmailBody(
+        context: Context,
+        password: String?,
+        precomputedKey: String? = null
+    ): String? {
+        return if (!password.isNullOrBlank()) {
+            val token = precomputedKey
+                ?.trim()
+                ?.takeIf { it.startsWith(OpenSslCrypto.ENCRYPTED_KEY_PREFIX) }
+                ?: exportPasswordProtectedKey(password)
+                ?: return null
+            context.getString(app.kapsula.R.string.key_backup_email_body, token)
+        } else {
+            val plainKey = precomputedKey
+                ?.trim()
+                ?.takeIf { it.startsWith(KEY_PREFIX) }
+                ?: exportMasterKey()
+                ?: return null
+            context.getString(app.kapsula.R.string.key_backup_email_body_plain, plainKey)
         }
     }
 
@@ -443,6 +478,7 @@ class CryptoManager(
     }
 
     companion object {
+        const val KEY_PREFIX = "KAPSULA-1-"
         private const val KEY_WRAPPED_MASTER = "wrapped_master"
         private const val KEY_WRAPPED_IV = "wrapped_iv"
         private const val KEY_WRAPPED_VAULT_PASS = "wrapped_vault_pass"

@@ -117,15 +117,17 @@ object OpenSslCrypto {
     }
 
     /**
-     * Extracts the actual key token from a saved key file or pasted text that may contain
-     * comments, headers, or helper instructions.
+     * Extracts the actual key token from a saved key file, backup email, or pasted text
+     * that may contain headings, instructions, or comments.
      */
     fun extractKeyLine(input: String): String {
         val lines = input.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
-        val prefixed = lines.firstOrNull {
-            it.startsWith(ENCRYPTED_KEY_PREFIX) ||
-                it.startsWith("KAPSULA-1-") ||
-                it.startsWith("U2FsdGVkX1")
+        val prefixed = lines.firstOrNull { line ->
+            !line.contains(' ') && !line.contains('\t') && line.length >= 24 && (
+                line.startsWith(ENCRYPTED_KEY_PREFIX) ||
+                    line.startsWith("KAPSULA-1-") ||
+                    line.startsWith("U2FsdGVkX1")
+                )
         }
         return prefixed ?: input.trim()
     }

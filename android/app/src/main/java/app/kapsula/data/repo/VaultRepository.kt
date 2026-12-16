@@ -3,6 +3,7 @@ package app.kapsula.data.repo
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Base64
 import app.kapsula.R
 import app.kapsula.crypto.CryptoManager
@@ -68,7 +69,16 @@ data class AttachmentItem(
     val createdAt: Long
 )
 
+data class ImportSnapshotResult(
+    val foldersImported: Int,
+    val notesImported: Int,
+    val backupsImported: Int,
+    val attachmentsImported: Int
+)
+
 class LimitExceededException(message: String) : IllegalStateException(message)
+class SnapshotPasswordRequiredException(message: String) : IllegalStateException(message)
+class SnapshotDecryptionException(message: String) : IllegalArgumentException(message)
 
 class VaultRepository(
     private val context: Context,
@@ -577,6 +587,254 @@ class VaultRepository(
             // Layer 2 (outer): encrypt inner ciphertext with the mandatory user password
             OpenSslCrypto.encryptBytes(innerEncrypted, vaultPassword)
         }
+
+    /**
+     * Reads an OpenSSL-encrypted `.enc` database snapshot from a content [uri]
+     * and imports its folders, notes, backups, and attachments using the active
+     * master key and vault password (or [passphraseOverride] if provided).
+     */
+    suspend fun importEncryptedDbFromUri(
+        uri: Uri,
+        passphraseOverride: String? = null
+    ): Result<ImportSnapshotResult> = withContext(Dispatchers.IO) {
+        val bytes = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: error(context.getString(R.string.err_read_file))
+        }.getOrElse { return@withContext Result.failure(it) }
+        importOpenSslEncryptedSnapshot(bytes, passphraseOverride)
+    }
+
+    /**
+     * Decrypts and imports an OpenSSL-encrypted `.enc` snapshot into the local vault.
+     * Supports:
+     * - Two-layer v1.1.1+ archives (outer: vault password, inner: master key)
+     * - Legacy single-layer v1.1.0 archives (password-only or key-only)
+     */
+    suspend fun importOpenSslEncryptedSnapshot(
+        bytes: ByteArray,
+        passphraseOverride: String? = null
+    ): Result<ImportSnapshotResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val masterKey = crypto.exportMasterKey()
+                ?: error("Master key is not initialized")
+
+            if (!hasOpenSslSaltedHeader(bytes)) {
+                throw SnapshotDecryptionException(
+                    context.getString(R.string.err_invalid_encrypted_db_file)
+                )
+            }
+
+            val vaultPassword = passphraseOverride?.takeIf { it.isNotEmpty() }
+                ?: crypto.getRequiredVaultPassword()
+
+            val root = decryptSnapshotJson(bytes, masterKey, vaultPassword)
+                ?: if (vaultPassword.isNullOrEmpty()) {
+                    throw SnapshotPasswordRequiredException(
+                        context.getString(R.string.err_import_db_password_required)
+                    )
+                } else {
+                    throw SnapshotDecryptionException(
+                        context.getString(R.string.err_import_db_decrypt_failed)
+                    )
+                }
+
+            val now = System.currentTimeMillis()
+            val untitled = context.getString(R.string.untitled)
+
+            // 1. Folders (parents before children by depth)
+            val foldersArr = root.optJSONArray("folders") ?: JSONArray()
+            val parsedFolders = mutableListOf<JSONObject>()
+            for (i in 0 until foldersArr.length()) {
+                val obj = foldersArr.optJSONObject(i) ?: continue
+                if (obj.optString("id").isNotEmpty()) {
+                    parsedFolders.add(obj)
+                }
+            }
+            parsedFolders.sortBy { it.optInt("depth", 0) }
+
+            val validFolderIds = dao.getAllActiveFolders().map { it.id }.toMutableSet()
+            var foldersImported = 0
+            for (f in parsedFolders) {
+                val id = f.getString("id")
+                val rawParentId = f.optString("parent_id", "").takeIf { it.isNotEmpty() && it != "null" }
+                val parentId = rawParentId?.takeIf { validFolderIds.contains(it) }
+                val name = f.optString("name", context.getString(R.string.folder_default_name))
+                val depth = if (parentId == null) 0 else f.optInt("depth", 1).coerceAtLeast(1)
+                val createdAt = f.optLong("created_at", now)
+                val updatedAt = f.optLong("updated_at", now)
+                val existing = dao.getFolderById(id)
+                val nextVersion = (existing?.version ?: 0) + 1
+
+                dao.upsertFolder(
+                    FolderEntity(
+                        id = id,
+                        parentId = parentId,
+                        encryptedName = crypto.encrypt(name),
+                        depth = depth,
+                        createdAt = createdAt,
+                        updatedAt = updatedAt,
+                        deleted = false,
+                        version = nextVersion,
+                        baseVersion = existing?.baseVersion,
+                        dirty = true
+                    )
+                )
+                validFolderIds.add(id)
+                foldersImported += 1
+            }
+
+            // 2. Notes
+            val notesArr = root.optJSONArray("notes") ?: JSONArray()
+            var notesImported = 0
+            for (i in 0 until notesArr.length()) {
+                val n = notesArr.optJSONObject(i) ?: continue
+                val id = n.optString("id")
+                if (id.isEmpty()) continue
+                val rawFolderId = n.optString("folder_id", "").takeIf { it.isNotEmpty() && it != "null" }
+                val folderId = rawFolderId?.takeIf { validFolderIds.contains(it) }
+                val title = n.optString("title", untitled)
+                val content = n.optString("content", "")
+                val createdAt = n.optLong("created_at", now)
+                val updatedAt = n.optLong("updated_at", now)
+                val snapVersion = n.optInt("version", 1).coerceAtLeast(1)
+
+                val existing = dao.getNoteById(id)
+                if (existing != null && !existing.deleted) {
+                    val existingTitle = safeDecrypt(existing.encryptedTitle, untitled)
+                    val existingContent = safeDecrypt(existing.encryptedContent, "")
+                    if (existingTitle != title || existingContent != content) {
+                        createBackupSnapshotIfNeeded(id)
+                    }
+                }
+                val nextVersion = maxOf(existing?.version ?: 0, snapVersion) + if (existing != null) 1 else 0
+
+                dao.upsertNote(
+                    NoteEntity(
+                        id = id,
+                        folderId = folderId,
+                        encryptedTitle = crypto.encrypt(title),
+                        encryptedContent = crypto.encrypt(content),
+                        createdAt = createdAt,
+                        updatedAt = updatedAt,
+                        deleted = false,
+                        version = nextVersion.coerceAtLeast(1),
+                        baseVersion = existing?.baseVersion,
+                        dirty = true
+                    )
+                )
+                notesImported += 1
+            }
+
+            // 3. Backups
+            val backupsArr = root.optJSONArray("backups") ?: JSONArray()
+            val backupEntities = mutableListOf<BackupEntity>()
+            for (i in 0 until backupsArr.length()) {
+                val b = backupsArr.optJSONObject(i) ?: continue
+                val id = b.optString("id")
+                val noteId = b.optString("note_id")
+                if (id.isEmpty() || noteId.isEmpty()) continue
+                backupEntities.add(
+                    BackupEntity(
+                        id = id,
+                        noteId = noteId,
+                        encryptedTitle = crypto.encrypt(b.optString("title", untitled)),
+                        encryptedContent = crypto.encrypt(b.optString("content", "")),
+                        createdAt = b.optLong("created_at", now),
+                        deleted = false,
+                        dirty = true
+                    )
+                )
+            }
+            if (backupEntities.isNotEmpty()) {
+                dao.upsertBackups(backupEntities)
+            }
+
+            // 4. Attachments
+            val attachmentsArr = root.optJSONArray("attachments") ?: JSONArray()
+            val attEntities = mutableListOf<AttachmentEntity>()
+            for (i in 0 until attachmentsArr.length()) {
+                val a = attachmentsArr.optJSONObject(i) ?: continue
+                val id = a.optString("id")
+                val noteId = a.optString("note_id")
+                if (id.isEmpty() || noteId.isEmpty()) continue
+                val dataB64 = a.optString("data_base64", "")
+                if (dataB64.isNotEmpty()) {
+                    val plainBytes = Base64.decode(dataB64, Base64.DEFAULT)
+                    val encBytes = crypto.encryptBytes(plainBytes)
+                    attachmentFile(id).writeBytes(encBytes)
+                }
+                attEntities.add(
+                    AttachmentEntity(
+                        id = id,
+                        noteId = noteId,
+                        mimeType = a.optString("mime_type", "image/jpeg"),
+                        encryptedFileName = crypto.encrypt(a.optString("file_name", "image.jpg")),
+                        createdAt = a.optLong("created_at", now),
+                        deleted = false,
+                        dirty = true
+                    )
+                )
+            }
+            if (attEntities.isNotEmpty()) {
+                dao.upsertAttachments(attEntities)
+            }
+
+            crypto.snapshotNeedsUpload = true
+            scheduleSync()
+
+            ImportSnapshotResult(
+                foldersImported = foldersImported,
+                notesImported = notesImported,
+                backupsImported = backupEntities.size,
+                attachmentsImported = attEntities.size
+            )
+        }
+    }
+
+    private fun hasOpenSslSaltedHeader(bytes: ByteArray): Boolean {
+        if (bytes.size <= 16) return false
+        val header = "Salted__".toByteArray(Charsets.US_ASCII)
+        for (i in header.indices) {
+            if (bytes[i] != header[i]) return false
+        }
+        return true
+    }
+
+    private fun tryParseSnapshotJson(bytes: ByteArray): JSONObject? {
+        return runCatching {
+            val text = String(bytes, Charsets.UTF_8).trim()
+            if (!text.startsWith("{")) return null
+            val obj = JSONObject(text)
+            if (obj.optString("format") == "kapsula-vault-snapshot") obj else null
+        }.getOrNull()
+    }
+
+    private fun decryptSnapshotJson(
+        bytes: ByteArray,
+        masterKey: String,
+        vaultPassword: String?
+    ): JSONObject? {
+        if (!vaultPassword.isNullOrEmpty()) {
+            val outer = runCatching { OpenSslCrypto.decryptBytes(bytes, vaultPassword) }.getOrNull()
+            if (outer != null) {
+                // Legacy v1.1.0 single-layer archive encrypted with vault password only
+                tryParseSnapshotJson(outer)?.let { return it }
+                // Current v1.1.1+ two-layer archive: inner layer encrypted with master key
+                if (hasOpenSslSaltedHeader(outer)) {
+                    val inner = runCatching { OpenSslCrypto.decryptBytes(outer, masterKey) }.getOrNull()
+                    if (inner != null) {
+                        tryParseSnapshotJson(inner)?.let { return it }
+                    }
+                }
+            }
+        }
+        // Legacy v1.1.0 single-layer archive encrypted with master key only
+        val direct = runCatching { OpenSslCrypto.decryptBytes(bytes, masterKey) }.getOrNull()
+        if (direct != null) {
+            tryParseSnapshotJson(direct)?.let { return it }
+        }
+        return null
+    }
 
     fun scheduleSync() {
         if (crypto.syncEnabled && crypto.serverUrl.isNotBlank()) {

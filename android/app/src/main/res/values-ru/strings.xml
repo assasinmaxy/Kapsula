@@ -24,7 +24,7 @@
     <string name="welcome_subtitle">Все заметки шифруются локально ключом AES-256. Сервер синхронизации не получает ваш ключ или пароль и не может прочитать данные.</string>
     <string name="create_new_vault">Создать новое хранилище</string>
     <string name="existing_key_prompt">Уже есть ключ от другого устройства?</string>
-    <string name="paste_key_label">Вставьте ключ (KAPSULA-1-... или зашифрованный)</string>
+    <string name="paste_key_label">Вставьте ключ (KAPSULA-ENC-1-... или KAPSULA-1-...)</string>
     <string name="key_password_optional_label">Пароль на ключ и БД (необязательно, рекомендуется)</string>
     <string name="create_vault_password_title">Задайте пароль шифрования</string>
     <string name="create_vault_password_desc">Этот пароль защищает файл ключа и зашифрованный архив БД. Без этого пароля невозможно расшифровать архив, даже имея ключ.</string>
@@ -48,8 +48,9 @@
     <string name="key_saved_fallback">Ключ сохранён в %1$s</string>
     <string name="key_save_failed">Не удалось сохранить ключ: %1$s</string>
     <string name="key_loaded_from_file">Ключ загружен из файла</string>
-    <string name="key_backup_email_subject">Резервная копия ключа Капсула</string>
-    <string name="key_backup_email_body">Ваш ключ шифрования Капсулы (не передавайте посторонним):\n\n%1$s</string>
+    <string name="key_backup_email_subject">Ключ доступа Капсула</string>
+    <string name="key_backup_email_body">Ключ доступа к приложению «Капсула»\n\nВаш ключ (защищён паролем):\n%1$s\n\nКак использовать:\n1. Скопируйте строку ключа выше целиком (начинается с KAPSULA-ENC-1-).\n2. В «Капсуле» вставьте этот ключ и введите ваш пароль.\n3. Пароль в письме не указан — храните его отдельно.\n\n---\nДля продвинутых пользователей (открыть базу без приложения):\n\nСохраните строку ключа выше в файл kapsula-key.txt и выполните:\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
+    <string name="key_backup_email_body_plain">Ключ доступа к приложению «Капсула»\n\nВаш ключ:\n%1$s\n\n---\nДля продвинутых пользователей (открыть базу без приложения):\n\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"%1$s\" -in kapsula-vault.enc -out kapsula-vault.json</string>
     <string name="email_client_not_found">Почтовый клиент не найден</string>
     <string name="key_saved_continue">Я сохранил ключ, продолжить</string>
     <string name="set_pin_subtitle">Задайте PIN-код (запасной вариант к отпечатку пальца)</string>
@@ -90,6 +91,7 @@
     <string name="export_current_folder">Экспорт текущей директории</string>
     <string name="import_file_menu">Импорт файла (.md / .txt)</string>
     <string name="import_folder_menu">Импорт директории</string>
+    <string name="import_encrypted_db_menu">Загрузить зашифрованную БД (.enc)</string>
     <string name="exported_notes_count">Экспортировано заметок: %1$d</string>
     <string name="imported_note">Импортировано: %1$s</string>
     <string name="imported_files_count">Импортировано файлов: %1$d</string>
@@ -143,6 +145,16 @@
     <string name="server_settings_saved">Настройки сервера сохранены</string>
     <string name="download_encrypted_db_server">Скачать зашифрованную БД с сервера</string>
     <string name="export_encrypted_db_local">Выгрузить зашифрованную БД (.enc)</string>
+    <string name="import_encrypted_db_local">Загрузить зашифрованную БД (.enc)</string>
+    <string name="importing_db">Загрузка зашифрованной БД...</string>
+    <string name="encrypted_db_imported">База загружена: папок — %1$d, заметок — %2$d</string>
+    <string name="import_db_password_dialog_title">Пароль от файла БД (.enc)</string>
+    <string name="import_db_password_dialog_desc">Введите пароль, которым зашифрован этот файл базы данных (расшифровка выполняется вместе с вашим текущим ключом).</string>
+    <string name="import_db_password_label">Пароль базы данных</string>
+    <string name="import_action">Загрузить</string>
+    <string name="err_invalid_encrypted_db_file">Файл не является зашифрованной базой Капсулы (.enc)</string>
+    <string name="err_import_db_password_required">Для расшифровки этой базы требуется пароль</string>
+    <string name="err_import_db_decrypt_failed">Не удалось расшифровать базу. Проверьте ключ и пароль.</string>
     <string name="encrypted_db_saved">Зашифрованная БД сохранена (расшифровывается через OpenSSL)</string>
     <string name="encrypted_db_saved_fallback">Зашифрованная БД сохранена в %1$s</string>
     <string name="security_backups_section">Безопасность и бэкапы</string>

@@ -180,6 +180,12 @@ fun SettingsScreen(
         }
     }
 
+    val launchEncryptedDbImport = rememberEncryptedDbImporter(
+        repo = repo,
+        onStatusMessage = { connectionStatus = it },
+        onBusyChange = { busy = it }
+    )
+
     val exportAllLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -365,6 +371,14 @@ fun SettingsScreen(
                 Text(stringResource(R.string.export_encrypted_db_local))
             }
 
+            OutlinedButton(
+                enabled = !busy,
+                onClick = launchEncryptedDbImport,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(R.string.import_encrypted_db_local))
+            }
+
             Text(
                 stringResource(R.string.openssl_decrypt_hint),
                 style = MaterialTheme.typography.bodySmall,
@@ -496,7 +510,7 @@ fun SettingsScreen(
                     scope.launch {
                         val pass = crypto.getVaultPassword()
                         val content = withContext(Dispatchers.Default) {
-                            crypto.buildKeyBackupFileContent(pass)
+                            crypto.buildKeyBackupFileContent(pass, displayedKey.ifEmpty { null })
                         }
                         busy = false
                         if (content == null) {
@@ -523,15 +537,19 @@ fun SettingsScreen(
                 onClick = {
                     busy = true
                     scope.launch {
-                        val content = withContext(Dispatchers.Default) {
-                            crypto.buildKeyBackupFileContent(crypto.getVaultPassword())
+                        val emailBody = withContext(Dispatchers.Default) {
+                            crypto.buildKeyBackupEmailBody(
+                                context,
+                                crypto.getVaultPassword(),
+                                displayedKey.ifEmpty { null }
+                            )
                         }
                         busy = false
-                        if (content == null) return@launch
+                        if (emailBody == null) return@launch
                         val intent = Intent(Intent.ACTION_SENDTO).apply {
                             data = Uri.parse("mailto:")
                             putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.key_backup_email_subject))
-                            putExtra(Intent.EXTRA_TEXT, context.getString(R.string.key_backup_email_body, content))
+                            putExtra(Intent.EXTRA_TEXT, emailBody)
                         }
                         runCatching { context.startActivity(intent) }
                             .onFailure {

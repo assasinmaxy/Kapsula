@@ -494,17 +494,15 @@ private fun OnboardingFlow(
                         busy = true
                         scope.launch {
                             val pass = crypto.getVaultPassword() ?: vaultPassword1.trim()
-                            val payload = withContext(Dispatchers.Default) {
-                                crypto.buildKeyBackupFileContent(pass) ?: protectedKeyDisplay
+                            val emailBody = withContext(Dispatchers.Default) {
+                                crypto.buildKeyBackupEmailBody(context, pass, protectedKeyDisplay)
+                                    ?: context.getString(R.string.key_backup_email_body, protectedKeyDisplay)
                             }
                             busy = false
                             val intent = Intent(Intent.ACTION_SENDTO).apply {
                                 data = Uri.parse("mailto:")
                                 putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.key_backup_email_subject))
-                                putExtra(
-                                    Intent.EXTRA_TEXT,
-                                    context.getString(R.string.key_backup_email_body, payload)
-                                )
+                                putExtra(Intent.EXTRA_TEXT, emailBody)
                             }
                             runCatching { context.startActivity(intent) }
                                 .onFailure {
@@ -528,8 +526,8 @@ private fun OnboardingFlow(
                         scope.launch {
                             val pass = crypto.getVaultPassword() ?: vaultPassword1.trim()
                             val content = withContext(Dispatchers.Default) {
-                                crypto.buildKeyBackupFileContent(pass)
-                                    ?: "# Kapsula Encrypted Master Key\n$protectedKeyDisplay\n"
+                                crypto.buildKeyBackupFileContent(pass, protectedKeyDisplay)
+                                    ?: "$protectedKeyDisplay\n"
                             }
                             pendingKeyFileContent = content
                             busy = false

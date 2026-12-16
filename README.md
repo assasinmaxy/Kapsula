@@ -2,6 +2,16 @@
 
 Offline-first encrypted Android notebook with folder hierarchy, versioned backups, image attachments, Markdown tables, and optional self-hosted Docker sync server.
 
+## What's New in v1.1.2
+
+- **Clear, concise key backup email & consistent `KAPSULA-ENC-1-...` format:**
+  - Removed technical comment noise from the key email so non-technical users immediately see their password-protected key (`KAPSULA-ENC-1-...`) and 3 short steps to use it.
+  - Moved the standalone OpenSSL decryption commands into a separate **For advanced users** section at the bottom of the email.
+  - Unified the key format across UI, email, and saved key file (`KAPSULA-ENC-1-...`).
+- **Import local encrypted database (`.enc`) directly in the app:**
+  - Added **Import encrypted DB (.enc)** right on the empty home screen (immediately visible after restoring a vault by key & password on a new device), in the top-right overflow menu (`⋮`), and in **Settings**.
+  - Decrypts using your active key and password (with an interactive password prompt if the `.enc` file uses a different password), restoring folders, notes, backups, and encrypted image attachments. Supports both two-layer `v1.1.1+` archives and legacy `v1.1.0` archives.
+
 ## What's New in v1.1.1
 
 - **Fixed image attachment error (`Can only use lower 16 bits for requestCode`):** upgraded `androidx.fragment` via `androidx.fragment:fragment-ktx:1.8.5` (eliminating the legacy `fragment:1.2.5` conflict pulled by `biometric:1.1.0` against `activity-compose:1.9.3`) and added `OpenDocument` fallback for image selection.
@@ -43,7 +53,7 @@ Vault archives (`v1.1.1`, `schema_version = 2`) use **two-factor layered OpenSSL
 ### 1. Decrypt the password-protected master key (`kapsula-key.enc.txt`)
 
 ```bash
-KEY=$(grep '^U2FsdGVkX1' kapsula-key.enc.txt | base64 -d | \
+KEY=$(grep -m1 '^KAPSULA-ENC-1-' kapsula-key.enc.txt | sed 's/^KAPSULA-ENC-1-//' | base64 -d | \
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)
 ```
 
@@ -90,4 +100,4 @@ KAPSULA_SIGNING_PROPS=~/.config/kapsula/signing.properties \
   gradle testDebugUnitTest assembleRelease --no-daemon
 ```
 
-Signed release APK output: `android/app/build/outputs/apk/release/kapsula-v1.1.1.apk`.
+Signed release APK output: `android/app/build/outputs/apk/release/kapsula-v1.1.2.apk`.
