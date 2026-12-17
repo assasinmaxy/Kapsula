@@ -87,6 +87,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -1087,70 +1088,82 @@ private fun MarkdownBlocksView(
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.onBackground
                 )
-                BlockKind.BULLET -> Row {
-                    Box(modifier = Modifier.width(20.dp).padding(top = 10.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(colors.onSurfaceVariant)
-                        )
-                    }
-                    Text(
-                        text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.onBackground,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                BlockKind.NUMBERED -> Row {
-                    Text(
-                        text = "${block.number}.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.width(24.dp)
-                    )
-                    Text(
-                        text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.onBackground,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                BlockKind.CHECKLIST -> Row(verticalAlignment = Alignment.Top) {
-                    Box(
-                        modifier = Modifier
-                            .padding(top = 4.dp)
-                            .size(18.dp)
-                            .border(
-                                1.5.dp,
-                                if (block.checked) colors.primary else colors.outline,
-                                RoundedCornerShape(4.dp)
-                            )
-                            .background(
-                                if (block.checked) colors.primary else Color.Transparent,
-                                RoundedCornerShape(4.dp)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (block.checked) {
-                            Icon(
-                                Icons.Default.Check,
-                                contentDescription = null,
-                                tint = colors.onPrimary,
-                                modifier = Modifier.size(12.dp)
+                BlockKind.BULLET -> Column(verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space1)) {
+                    block.listItems().forEach { item ->
+                        Row {
+                            Box(modifier = Modifier.width(20.dp).padding(top = 10.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(5.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(colors.onSurfaceVariant)
+                                )
+                            }
+                            Text(
+                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.onBackground,
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
-                    Spacer(Modifier.width(KapsulaDimens.space2))
-                    Text(
-                        text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick),
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            textDecoration = if (block.checked) TextDecoration.LineThrough else null
-                        ),
-                        color = if (block.checked) colors.onSurfaceVariant else colors.onBackground,
-                        modifier = Modifier.weight(1f)
-                    )
+                }
+                BlockKind.NUMBERED -> Column(verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space1)) {
+                    block.listItems().forEachIndexed { idx, item ->
+                        Row {
+                            Text(
+                                text = "${block.number + idx}.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.onSurfaceVariant,
+                                modifier = Modifier.width(24.dp)
+                            )
+                            Text(
+                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.onBackground,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                BlockKind.CHECKLIST -> Column(verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space1)) {
+                    block.listItems().forEach { item ->
+                        Row(verticalAlignment = Alignment.Top) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 4.dp)
+                                    .size(18.dp)
+                                    .border(
+                                        1.5.dp,
+                                        if (item.checked) colors.primary else colors.outline,
+                                        RoundedCornerShape(4.dp)
+                                    )
+                                    .background(
+                                        if (item.checked) colors.primary else Color.Transparent,
+                                        RoundedCornerShape(4.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (item.checked) {
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = colors.onPrimary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(KapsulaDimens.space2))
+                            Text(
+                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick),
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    textDecoration = if (item.checked) TextDecoration.LineThrough else null
+                                ),
+                                color = if (item.checked) colors.onSurfaceVariant else colors.onBackground,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
                 BlockKind.QUOTE -> Row(modifier = Modifier.padding(vertical = KapsulaDimens.space1)) {
                     Box(
@@ -1338,10 +1351,10 @@ private fun EditContent(
     var activeIndex by remember { mutableStateOf(-1) }
     var toolbarMenuIndex by remember { mutableStateOf<Int?>(null) }
     var focusedIndex by remember { mutableStateOf(-1) }
-    // Per-block focus requesters; used to move the cursor into a new list item
-    // right after an Enter split.
-    val fieldFocusRequesters = remember { mutableStateMapOf<Int, FocusRequester>() }
-    var pendingFocusIndex by remember { mutableStateOf<Int?>(null) }
+    // Focus requesters keyed by list item id (or block uid for non-list blocks).
+    val fieldFocusRequesters = remember { mutableStateMapOf<String, FocusRequester>() }
+    var pendingFocusKey by remember { mutableStateOf<String?>(null) }
+    var pendingFocusBlockIndex by remember { mutableStateOf<Int?>(null) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState(
         initialFirstVisibleItemIndex = initialScrollIndex.coerceAtLeast(0)
     )
@@ -1360,14 +1373,28 @@ private fun EditContent(
         }
     }
 
-    // After an Enter split, move focus and cursor into the newly inserted item.
-    LaunchedEffect(blocks.size, pendingFocusIndex) {
-        val target = pendingFocusIndex ?: return@LaunchedEffect
-        pendingFocusIndex = null
-        if (target >= blocks.size) return@LaunchedEffect
-        listState.animateScrollToItem(target)
-        kotlinx.coroutines.delay(64)
-        runCatching { fieldFocusRequesters[target]?.requestFocus() }
+    // After an Enter split or block insertion, scroll to the block and move
+    // focus into the newly created item or paragraph.
+    LaunchedEffect(blocks, pendingFocusKey) {
+        val targetKey = pendingFocusKey ?: return@LaunchedEffect
+        val blockTarget = pendingFocusBlockIndex
+        if (blockTarget != null && blockTarget in blocks.indices) {
+            listState.animateScrollToItem(blockTarget)
+        }
+        repeat(6) {
+            val requester = fieldFocusRequesters[targetKey]
+            if (requester != null) {
+                val ok = runCatching { requester.requestFocus() }.isSuccess
+                if (ok) {
+                    pendingFocusKey = null
+                    pendingFocusBlockIndex = null
+                    return@LaunchedEffect
+                }
+            }
+            kotlinx.coroutines.delay(24)
+        }
+        pendingFocusKey = null
+        pendingFocusBlockIndex = null
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1416,7 +1443,7 @@ private fun EditContent(
             ),
             verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
         ) {
-            items(blocks.size, key = { index -> "block_$epoch$index" }) { index ->
+            items(blocks.size, key = { index -> blocks.getOrNull(index)?.uid ?: "block_$epoch$index" }) { index ->
                 val block = blocks.getOrNull(index) ?: return@items
                 val locked = readOnly || MarkdownDocument.blockKey(block) in lockedBlockKeys
                 BlockEditorItem(
@@ -1434,16 +1461,26 @@ private fun EditContent(
                     onToggleLock = { onToggleBlockLock(index) },
                     onDelete = { onDeleteBlock(index) },
                     onConvert = { newKind ->
+                        val itemsText = if (block.isList) {
+                            block.listItems().joinToString("\n") { it.text }
+                        } else {
+                            block.text.ifEmpty { block.code }
+                        }
+                        val convertedListItems = if (block.isList) {
+                            block.listItems()
+                        } else {
+                            itemsText.split("\n").map { MdListItem(text = it) }
+                        }
                         val converted = when (newKind) {
-                            BlockKind.HEADING_1 -> block.copy(kind = newKind)
-                            BlockKind.HEADING_2 -> block.copy(kind = newKind)
-                            BlockKind.HEADING_3 -> block.copy(kind = newKind)
-                            BlockKind.PARAGRAPH -> MdBlock(BlockKind.PARAGRAPH, text = block.text.ifEmpty { block.code })
-                            BlockKind.BULLET -> MdBlock(BlockKind.BULLET, text = block.text)
-                            BlockKind.NUMBERED -> MdBlock(BlockKind.NUMBERED, number = 1, text = block.text)
-                            BlockKind.CHECKLIST -> MdBlock(BlockKind.CHECKLIST, text = block.text)
-                            BlockKind.QUOTE -> MdBlock(BlockKind.QUOTE, text = block.text)
-                            BlockKind.CODE -> MdBlock(BlockKind.CODE, code = block.text.ifEmpty { block.code })
+                            BlockKind.HEADING_1 -> block.copy(kind = newKind, text = itemsText, items = emptyList())
+                            BlockKind.HEADING_2 -> block.copy(kind = newKind, text = itemsText, items = emptyList())
+                            BlockKind.HEADING_3 -> block.copy(kind = newKind, text = itemsText, items = emptyList())
+                            BlockKind.PARAGRAPH -> MdBlock(BlockKind.PARAGRAPH, text = itemsText)
+                            BlockKind.BULLET -> MdBlock(BlockKind.BULLET).withListItems(convertedListItems)
+                            BlockKind.NUMBERED -> MdBlock(BlockKind.NUMBERED, number = 1).withListItems(convertedListItems)
+                            BlockKind.CHECKLIST -> MdBlock(BlockKind.CHECKLIST).withListItems(convertedListItems)
+                            BlockKind.QUOTE -> MdBlock(BlockKind.QUOTE, text = itemsText)
+                            BlockKind.CODE -> MdBlock(BlockKind.CODE, code = itemsText)
                             else -> block
                         }
                         onUpdateBlock(index) { converted }
@@ -1455,15 +1492,20 @@ private fun EditContent(
                         focusedIndex = index
                         onFocusedBlockChange(index)
                     },
-                    focusRequester = fieldFocusRequesters[index],
-                    registerFocusRequester = { requester ->
-                        if (requester == null) fieldFocusRequesters.remove(index) else fieldFocusRequesters[index] = requester
+                    registerFocusKey = { focusKey, requester ->
+                        if (requester == null) fieldFocusRequesters.remove(focusKey)
+                        else fieldFocusRequesters[focusKey] = requester
                     },
-                    onEnterSplit = { newText ->
-                        val split = MarkdownDocument.splitOnEnter(blocks, index, newText)
+                    onEnterSplitItem = { itemIndex, newText ->
+                        val split = MarkdownDocument.splitListItemOnEnter(blocks, index, itemIndex, newText)
                         if (split != null) {
-                            pendingFocusIndex = index + 1
-                            onBlocksChanged(split)
+                            pendingFocusKey = split.focusItemId ?: split.focusBlockUid
+                            pendingFocusBlockIndex = if (split.focusBlockUid != null) {
+                                split.blocks.indexOfFirst { it.uid == split.focusBlockUid }.takeIf { it >= 0 } ?: index
+                            } else {
+                                index
+                            }
+                            onBlocksChanged(split.blocks)
                             true
                         } else {
                             false
@@ -1482,7 +1524,10 @@ private fun EditContent(
             onInsert = { newBlock ->
                 val position = if (focusedIndex in blocks.indices) focusedIndex else blocks.size
                 val updated = blocks.toMutableList()
-                updated.add(position.coerceIn(0, updated.size), newBlock)
+                val clamped = position.coerceIn(0, updated.size)
+                updated.add(clamped, newBlock)
+                pendingFocusBlockIndex = clamped
+                pendingFocusKey = if (newBlock.isList) newBlock.listItems().firstOrNull()?.id else newBlock.uid
                 onBlocksChanged(updated)
             },
             onInsertTable = onInsertTable,
@@ -1510,13 +1555,13 @@ private fun BlockEditorItem(
     onOpenImage: (String) -> Unit,
     onOpenAudio: (String) -> Unit,
     onFocused: () -> Unit,
-    focusRequester: FocusRequester?,
-    registerFocusRequester: (FocusRequester?) -> Unit,
-    onEnterSplit: (String) -> Boolean
+    registerFocusKey: (String, FocusRequester?) -> Unit,
+    onEnterSplitItem: (Int, String) -> Boolean
 ) {
     val colors = MaterialTheme.colorScheme
     val inlineCodeBg = colors.surfaceContainerHigh
     val linkColor = colors.primary
+    val blockRequester = remember(block.uid) { FocusRequester() }
 
     Column(
         modifier = Modifier
@@ -1525,14 +1570,14 @@ private fun BlockEditorItem(
             .background(if (locked) colors.surfaceContainerLow else Color.Transparent)
             .padding(vertical = 2.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.Top) {
             if (locked) {
                 Icon(
                     Icons.Default.Lock,
                     contentDescription = stringResource(R.string.block_locked),
                     tint = colors.onSurfaceVariant,
                     modifier = Modifier
-                        .padding(start = 4.dp)
+                        .padding(start = 4.dp, top = 12.dp)
                         .size(14.dp)
                 )
                 Spacer(Modifier.width(KapsulaDimens.space1))
@@ -1545,7 +1590,10 @@ private fun BlockEditorItem(
                         textStyle = MaterialTheme.typography.headlineSmall.copy(color = colors.onBackground),
                         placeholder = stringResource(R.string.heading_placeholder),
                         onRawChange = { value -> onUpdate { it.copy(text = value) } },
-                        onFocused = onFocused
+                        onFocused = onFocused,
+                        fieldKey = block.uid,
+                        focusRequester = blockRequester,
+                        registerFocusRequester = { req -> registerFocusKey(block.uid, req) }
                     )
                     BlockKind.HEADING_2 -> InlineFormattedField(
                         raw = block.text,
@@ -1553,7 +1601,10 @@ private fun BlockEditorItem(
                         textStyle = MaterialTheme.typography.titleLarge.copy(color = colors.onBackground),
                         placeholder = stringResource(R.string.heading_placeholder),
                         onRawChange = { value -> onUpdate { it.copy(text = value) } },
-                        onFocused = onFocused
+                        onFocused = onFocused,
+                        fieldKey = block.uid,
+                        focusRequester = blockRequester,
+                        registerFocusRequester = { req -> registerFocusKey(block.uid, req) }
                     )
                     BlockKind.HEADING_3 -> InlineFormattedField(
                         raw = block.text,
@@ -1561,7 +1612,10 @@ private fun BlockEditorItem(
                         textStyle = MaterialTheme.typography.titleMedium.copy(color = colors.onBackground),
                         placeholder = stringResource(R.string.heading_placeholder),
                         onRawChange = { value -> onUpdate { it.copy(text = value) } },
-                        onFocused = onFocused
+                        onFocused = onFocused,
+                        fieldKey = block.uid,
+                        focusRequester = blockRequester,
+                        registerFocusRequester = { req -> registerFocusKey(block.uid, req) }
                     )
                     BlockKind.PARAGRAPH -> InlineFormattedField(
                         raw = block.text,
@@ -1569,71 +1623,133 @@ private fun BlockEditorItem(
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
                         placeholder = stringResource(R.string.paragraph_placeholder),
                         onRawChange = { value -> onUpdate { it.copy(text = value) } },
-                        onFocused = onFocused
+                        onFocused = onFocused,
+                        fieldKey = block.uid,
+                        focusRequester = blockRequester,
+                        registerFocusRequester = { req -> registerFocusKey(block.uid, req) }
                     )
-                    BlockKind.BULLET -> Row(verticalAlignment = Alignment.Top) {
-                        Box(modifier = Modifier.width(20.dp).padding(top = 12.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(colors.onSurfaceVariant)
-                            )
+                    BlockKind.BULLET -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val listItems = block.listItems()
+                        listItems.forEachIndexed { itemIdx, item ->
+                            key(item.id) {
+                                val itemRequester = remember(item.id) { FocusRequester() }
+                                Row(verticalAlignment = Alignment.Top) {
+                                    Box(modifier = Modifier.width(20.dp).padding(top = 12.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(colors.onSurfaceVariant)
+                                        )
+                                    }
+                                    InlineFormattedField(
+                                        raw = item.text,
+                                        enabled = !locked,
+                                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
+                                        placeholder = stringResource(R.string.list_item_placeholder),
+                                        onRawChange = { value ->
+                                            onUpdate { cur ->
+                                                val updated = cur.listItems().toMutableList()
+                                                if (itemIdx in updated.indices) {
+                                                    updated[itemIdx] = updated[itemIdx].copy(text = value)
+                                                }
+                                                cur.withListItems(updated)
+                                            }
+                                        },
+                                        onFocused = onFocused,
+                                        fieldKey = item.id,
+                                        focusRequester = itemRequester,
+                                        registerFocusRequester = { req -> registerFocusKey(item.id, req) },
+                                        onEnterSplit = { nextText -> onEnterSplitItem(itemIdx, nextText) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
-                        InlineFormattedField(
-                            raw = block.text,
-                            enabled = !locked,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
-                            placeholder = stringResource(R.string.list_item_placeholder),
-                            onRawChange = { value -> onUpdate { it.copy(text = value) } },
-                            onFocused = onFocused,
-                            focusRequester = focusRequester,
-                            registerFocusRequester = registerFocusRequester,
-                            onEnterSplit = onEnterSplit,
-                            modifier = Modifier.weight(1f)
-                        )
                     }
-                    BlockKind.NUMBERED -> Row(verticalAlignment = Alignment.Top) {
-                        Text(
-                            text = "${block.number}.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 2.dp).width(26.dp)
-                        )
-                        InlineFormattedField(
-                            raw = block.text,
-                            enabled = !locked,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
-                            placeholder = stringResource(R.string.list_item_placeholder),
-                            onRawChange = { value -> onUpdate { it.copy(text = value) } },
-                            onFocused = onFocused,
-                            focusRequester = focusRequester,
-                            registerFocusRequester = registerFocusRequester,
-                            onEnterSplit = onEnterSplit,
-                            modifier = Modifier.weight(1f)
-                        )
+                    BlockKind.NUMBERED -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val listItems = block.listItems()
+                        listItems.forEachIndexed { itemIdx, item ->
+                            key(item.id) {
+                                val itemRequester = remember(item.id) { FocusRequester() }
+                                Row(verticalAlignment = Alignment.Top) {
+                                    Text(
+                                        text = "${block.number + itemIdx}.",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = colors.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 4.dp).width(26.dp)
+                                    )
+                                    InlineFormattedField(
+                                        raw = item.text,
+                                        enabled = !locked,
+                                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
+                                        placeholder = stringResource(R.string.list_item_placeholder),
+                                        onRawChange = { value ->
+                                            onUpdate { cur ->
+                                                val updated = cur.listItems().toMutableList()
+                                                if (itemIdx in updated.indices) {
+                                                    updated[itemIdx] = updated[itemIdx].copy(text = value)
+                                                }
+                                                cur.withListItems(updated)
+                                            }
+                                        },
+                                        onFocused = onFocused,
+                                        fieldKey = item.id,
+                                        focusRequester = itemRequester,
+                                        registerFocusRequester = { req -> registerFocusKey(item.id, req) },
+                                        onEnterSplit = { nextText -> onEnterSplitItem(itemIdx, nextText) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
                     }
-                    BlockKind.CHECKLIST -> Row(verticalAlignment = Alignment.Top) {
-                        CheckboxControl(
-                            checked = block.checked,
-                            enabled = !locked,
-                            onCheckedChange = { value -> onUpdate { it.copy(checked = value) } }
-                        )
-                        InlineFormattedField(
-                            raw = block.text,
-                            enabled = !locked,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = colors.onBackground,
-                                textDecoration = if (block.checked) TextDecoration.LineThrough else null
-                            ),
-                            placeholder = stringResource(R.string.checklist_item_placeholder),
-                            onRawChange = { value -> onUpdate { it.copy(text = value) } },
-                            onFocused = onFocused,
-                            focusRequester = focusRequester,
-                            registerFocusRequester = registerFocusRequester,
-                            onEnterSplit = onEnterSplit,
-                            modifier = Modifier.weight(1f)
-                        )
+                    BlockKind.CHECKLIST -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val listItems = block.listItems()
+                        listItems.forEachIndexed { itemIdx, item ->
+                            key(item.id) {
+                                val itemRequester = remember(item.id) { FocusRequester() }
+                                Row(verticalAlignment = Alignment.Top) {
+                                    CheckboxControl(
+                                        checked = item.checked,
+                                        enabled = !locked,
+                                        onCheckedChange = { value ->
+                                            onUpdate { cur ->
+                                                val updated = cur.listItems().toMutableList()
+                                                if (itemIdx in updated.indices) {
+                                                    updated[itemIdx] = updated[itemIdx].copy(checked = value)
+                                                }
+                                                cur.withListItems(updated)
+                                            }
+                                        }
+                                    )
+                                    InlineFormattedField(
+                                        raw = item.text,
+                                        enabled = !locked,
+                                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                            color = colors.onBackground,
+                                            textDecoration = if (item.checked) TextDecoration.LineThrough else null
+                                        ),
+                                        placeholder = stringResource(R.string.checklist_item_placeholder),
+                                        onRawChange = { value ->
+                                            onUpdate { cur ->
+                                                val updated = cur.listItems().toMutableList()
+                                                if (itemIdx in updated.indices) {
+                                                    updated[itemIdx] = updated[itemIdx].copy(text = value)
+                                                }
+                                                cur.withListItems(updated)
+                                            }
+                                        },
+                                        onFocused = onFocused,
+                                        fieldKey = item.id,
+                                        focusRequester = itemRequester,
+                                        registerFocusRequester = { req -> registerFocusKey(item.id, req) },
+                                        onEnterSplit = { nextText -> onEnterSplitItem(itemIdx, nextText) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
                     }
                     BlockKind.QUOTE -> Row {
                         Box(
@@ -1835,6 +1951,7 @@ private fun InlineFormattedField(
     onRawChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     onFocused: () -> Unit = {},
+    fieldKey: Any? = null,
     focusRequester: FocusRequester? = null,
     registerFocusRequester: ((FocusRequester?) -> Unit)? = null,
     onEnterSplit: ((String) -> Boolean)? = null
@@ -1843,15 +1960,15 @@ private fun InlineFormattedField(
     val transformation = remember(colors.primary, colors.surfaceContainerHigh) {
         MarkdownInlineVisualTransformation(colors.primary, colors.surfaceContainerHigh)
     }
-    var focused by remember { mutableStateOf(false) }
-    var field by remember { mutableStateOf(TextFieldValue(raw, TextRange(raw.length))) }
-    var fieldFocused by remember { mutableStateOf(false) }
+    var focused by remember(fieldKey) { mutableStateOf(false) }
+    var field by remember(fieldKey) { mutableStateOf(TextFieldValue(raw, TextRange(raw.length))) }
+    var fieldFocused by remember(fieldKey) { mutableStateOf(false) }
     if (!fieldFocused && field.text != raw) {
         field = TextFieldValue(raw, TextRange(0))
     }
     // Register this field's requester so an Enter split can move focus into
     // the newly created list item. Registration happens after composition.
-    DisposableEffect(focusRequester) {
+    DisposableEffect(fieldKey, focusRequester) {
         if (focusRequester != null) registerFocusRequester?.invoke(focusRequester)
         onDispose {
             if (focusRequester != null) registerFocusRequester?.invoke(null)
@@ -2145,21 +2262,21 @@ private fun InsertBlockBar(
                 InsertIconButton(
                     icon = Icons.AutoMirrored.Filled.FormatListBulleted,
                     label = stringResource(R.string.fmt_bullet_list),
-                    onClick = { onInsert(MdBlock(BlockKind.BULLET)) },
+                    onClick = { onInsert(MdBlock(BlockKind.BULLET, items = listOf(MdListItem()))) },
                 )
             }
             item {
                 InsertIconButton(
                     icon = Icons.Default.FormatListNumbered,
                     label = stringResource(R.string.fmt_numbered_list),
-                    onClick = { onInsert(MdBlock(BlockKind.NUMBERED, number = 1)) },
+                    onClick = { onInsert(MdBlock(BlockKind.NUMBERED, number = 1, items = listOf(MdListItem()))) },
                 )
             }
             item {
                 InsertIconButton(
                     icon = Icons.Default.CheckBox,
                     label = stringResource(R.string.style_checklist),
-                    onClick = { onInsert(MdBlock(BlockKind.CHECKLIST)) },
+                    onClick = { onInsert(MdBlock(BlockKind.CHECKLIST, items = listOf(MdListItem()))) },
                 )
             }
             item {

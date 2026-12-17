@@ -44,12 +44,15 @@ class MarkdownDocumentTest {
         assertTrue(BlockKind.TABLE in kinds)
         assertTrue(BlockKind.CODE in kinds)
 
-        val checklist = blocks.filter { it.kind == BlockKind.CHECKLIST }
+        val checklist = blocks.first { it.kind == BlockKind.CHECKLIST }.listItems()
         assertEquals(2, checklist.size)
         assertFalse(checklist[0].checked)
         assertEquals("Test UI", checklist[0].text)
         assertTrue(checklist[1].checked)
         assertEquals("Configure sync", checklist[1].text)
+
+        val numbered = blocks.first { it.kind == BlockKind.NUMBERED }.listItems()
+        assertEquals(listOf("First step", "Second step"), numbered.map { it.text })
 
         val table = blocks.first { it.kind == BlockKind.TABLE }.table!!
         assertEquals(listOf("Module", "Status"), table.header)
@@ -67,8 +70,7 @@ class MarkdownDocumentTest {
         val out = MarkdownDocument.serialize(blocks)
         assertTrue(out.contains("# Title"))
         assertTrue(out.contains("- item"))
-        assertTrue(out.contains("- [ ] todo"))
-        assertTrue(out.contains("- [x] done"))
+        assertTrue(out.contains("- [ ] todo\n- [x] done"))
         assertTrue(out.contains("1. one"))
         assertTrue(out.contains("> quote"))
         assertTrue(out.contains("| A | B |"))
@@ -76,6 +78,8 @@ class MarkdownDocumentTest {
         assertFalse(out.contains("•"))
         assertFalse(out.contains("☐"))
         assertFalse(out.contains("☑"))
+        // Distinct blocks are separated by a blank line.
+        assertTrue(out.contains("# Title\n\nParagraph"))
         // Round-trip must be stable.
         assertEquals(out, MarkdownDocument.serialize(MarkdownDocument.parse(out)))
     }
@@ -84,9 +88,12 @@ class MarkdownDocumentTest {
     fun legacyPictogramMarkersAreAcceptedAndNormalizedToStandardMarkdown() {
         val legacy = "• First\n☐ Task\n☑ Done\n- [ ] Standard\n- [x] Standard done"
         val blocks = MarkdownDocument.parse(legacy)
-        assertEquals(5, blocks.size)
+        assertEquals(2, blocks.size)
+        assertEquals(BlockKind.BULLET, blocks[0].kind)
+        assertEquals(BlockKind.CHECKLIST, blocks[1].kind)
+        assertEquals(4, blocks[1].listItems().size)
         val out = MarkdownDocument.serialize(blocks)
-        assertEquals("- First\n- [ ] Task\n- [x] Done\n- [ ] Standard\n- [x] Standard done", out)
+        assertEquals("- First\n\n- [ ] Task\n- [x] Done\n- [ ] Standard\n- [x] Standard done", out)
         assertFalse(out.contains("•"))
         assertFalse(out.contains("☐"))
         assertFalse(out.contains("☑"))
@@ -100,7 +107,7 @@ class MarkdownDocumentTest {
         assertEquals("photo.jpg", image.imageAlt)
         assertEquals("abc-123", image.imageId)
         val out = MarkdownDocument.serialize(blocks)
-        assertEquals("Before\n![photo.jpg](kapsula-attachment://abc-123)\nAfter", out)
+        assertEquals(md, out)
     }
 
     @Test

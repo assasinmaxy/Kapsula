@@ -7,6 +7,7 @@ import android.provider.MediaStore
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -74,6 +75,7 @@ class KapsulaUiTest {
 
     @After
     fun tearDown() {
+        runCatching { composeRule.waitForIdle() }
         db.close()
     }
 
@@ -242,6 +244,46 @@ class KapsulaUiTest {
         composeRule.onAllNodesWithText("View Markdown source").assertCountEquals(0)
         composeRule.onAllNodesWithText("Make read-only").assertCountEquals(1)
         composeRule.waitForIdle()
+    }
+
+    @Test
+    fun listRendersAsSingleBlockAndEnterAddsSecondItemInSameList() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(null, "Lists", "1. First").id
+        }
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // One list block has a single block menu, and the item text is editable.
+        composeRule.onAllNodesWithContentDescription("Block actions").assertCountEquals(1)
+        composeRule.onNodeWithText("First").assertIsDisplayed()
+        composeRule.onNodeWithText("1.").assertIsDisplayed()
+
+        // Pressing Enter inside the item adds a second item to the same list block.
+        composeRule.onNodeWithText("First").performClick()
+        composeRule.onNodeWithText("First").performTextInput("\n")
+        composeRule.waitForIdle()
+
+        composeRule.onAllNodesWithContentDescription("Block actions").assertCountEquals(1)
+        composeRule.onNodeWithText("2.").assertIsDisplayed()
+        // Focus moved into the new second item, so typing lands there.
+        composeRule.onAllNodesWithText("To-do").assertCountEquals(0)
+        composeRule.onNodeWithText("List item").assertIsFocused()
+        composeRule.onNodeWithText("List item").performTextInput("Second")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Second").assertIsDisplayed()
+        composeRule.onNodeWithText("First").assertIsDisplayed()
     }
 
     @Test

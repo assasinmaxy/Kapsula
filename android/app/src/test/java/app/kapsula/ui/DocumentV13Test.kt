@@ -49,67 +49,95 @@ class DocumentV13Test {
     fun checklistRoundTripsWithoutBecomingNumberedList() {
         val md = "- [ ] First task\n- [x] Done task\n- [ ] Third"
         val blocks = MarkdownDocument.parse(md)
-        assertEquals(3, blocks.size)
-        assertTrue(blocks.all { it.kind == BlockKind.CHECKLIST })
-        assertTrue(blocks[1].checked)
+        assertEquals(1, blocks.size)
+        assertEquals(BlockKind.CHECKLIST, blocks[0].kind)
+        val items = blocks[0].listItems()
+        assertEquals(3, items.size)
+        assertTrue(items[1].checked)
         val out = MarkdownDocument.serialize(blocks)
         assertEquals(md, out)
 
-        // Re-parsing the serialized output yields the same checklist blocks.
+        // Re-parsing the serialized output yields a single checklist block with the same items.
         val reparsed = MarkdownDocument.parse(out)
-        assertTrue(reparsed.all { it.kind == BlockKind.CHECKLIST })
-        assertEquals(listOf(false, true, false), reparsed.map { it.checked })
-        assertTrue(reparsed.none { it.text.contains("[ ]") || it.text.contains("[x]") })
+        assertEquals(1, reparsed.size)
+        assertEquals(BlockKind.CHECKLIST, reparsed[0].kind)
+        assertEquals(listOf(false, true, false), reparsed[0].listItems().map { it.checked })
+        assertTrue(reparsed[0].listItems().none { it.text.contains("[ ]") || it.text.contains("[x]") })
     }
 
     @Test
     fun legacyCorruptedNumberedChecklistIsRecoveredAsChecklist() {
         val corrupted = "1. [] Task A\n2. [x] Task B"
         val blocks = MarkdownDocument.parse(corrupted)
-        assertEquals(2, blocks.size)
-        assertTrue(blocks.all { it.kind == BlockKind.CHECKLIST })
-        assertEquals("Task A", blocks[0].text)
-        assertFalse(blocks[0].checked)
-        assertEquals("Task B", blocks[1].text)
-        assertTrue(blocks[1].checked)
+        assertEquals(1, blocks.size)
+        assertEquals(BlockKind.CHECKLIST, blocks[0].kind)
+        val items = blocks[0].listItems()
+        assertEquals(2, items.size)
+        assertEquals("Task A", items[0].text)
+        assertFalse(items[0].checked)
+        assertEquals("Task B", items[1].text)
+        assertTrue(items[1].checked)
         assertEquals("- [ ] Task A\n- [x] Task B", MarkdownDocument.serialize(blocks))
     }
 
     @Test
-    fun enterSplitsNumberedItemAndIncrementsNumber() {
+    fun enterSplitsNumberedItemInsideSameListBlock() {
         val blocks = listOf(
-            MdBlock(BlockKind.NUMBERED, number = 1, text = "First"),
-            MdBlock(BlockKind.NUMBERED, number = 2, text = "Second")
+            MdBlock(
+                kind = BlockKind.NUMBERED,
+                number = 1,
+                items = listOf(MdListItem(text = "First"), MdListItem(text = "Second"))
+            )
         )
-        val split = MarkdownDocument.splitOnEnter(blocks, 0, "First\ncontinued")!!
-        assertEquals(3, split.size)
-        assertEquals("First", split[0].text)
-        assertEquals(BlockKind.NUMBERED, split[1].kind)
-        assertEquals(2, split[1].number)
-        assertEquals("continued", split[1].text)
-        // Existing following item is preserved.
-        assertEquals("Second", split[2].text)
+        val res = MarkdownDocument.splitListItemOnEnter(blocks, 0, 0, "First\ncontinued")!!
+        assertEquals(1, res.blocks.size)
+        val items = res.blocks[0].listItems()
+        assertEquals(3, items.size)
+        assertEquals(listOf("First", "continued", "Second"), items.map { it.text })
+        assertEquals(items[1].id, res.focusItemId)
+        assertEquals("1. First\n2. continued\n3. Second", MarkdownDocument.serialize(res.blocks))
     }
 
     @Test
     fun enterSplitsChecklistAndAddsUncheckedItem() {
         val blocks = listOf(MdBlock(BlockKind.CHECKLIST, text = "Done", checked = true))
-        val split = MarkdownDocument.splitOnEnter(blocks, 0, "Done\nnext")!!
-        assertEquals(2, split.size)
-        assertEquals("Done", split[0].text)
-        assertTrue(split[0].checked)
-        assertEquals(BlockKind.CHECKLIST, split[1].kind)
-        assertEquals("next", split[1].text)
-        assertFalse(split[1].checked)
+        val res = MarkdownDocument.splitListItemOnEnter(blocks, 0, 0, "Done\nnext")!!
+        assertEquals(1, res.blocks.size)
+        val items = res.blocks[0].listItems()
+        assertEquals(2, items.size)
+        assertEquals("Done", items[0].text)
+        assertTrue(items[0].checked)
+        assertEquals("next", items[1].text)
+        assertFalse(items[1].checked)
+        assertEquals(items[1].id, res.focusItemId)
     }
 
     @Test
     fun enterOnEmptyListItemConvertsToParagraph() {
         val blocks = listOf(MdBlock(BlockKind.BULLET, text = ""))
-        val split = MarkdownDocument.splitOnEnter(blocks, 0, "\n")!!
-        assertEquals(1, split.size)
-        assertEquals(BlockKind.PARAGRAPH, split[0].kind)
-        assertEquals("", split[0].text)
+        val res = MarkdownDocument.splitListItemOnEnter(blocks, 0, 0, "\n")!!
+        assertEquals(1, res.blocks.size)
+        assertEquals(BlockKind.PARAGRAPH, res.blocks[0].kind)
+        assertEquals("", res.blocks[0].text)
+        assertEquals(res.blocks[0].uid, res.focusBlockUid)
+    }
+
+    @Test
+    fun enterOnEmptyTrailingItemExitsMultiItemListIntoParagraph() {
+        val blocks = listOf(
+            MdBlock(
+                kind = BlockKind.NUMBERED,
+                number = 1,
+                items = listOf(MdListItem(text = "First"), MdListItem(text = ""))
+            )
+        )
+        val res = MarkdownDocument.splitListItemOnEnter(blocks, 0, 1, "\n")!!
+        assertEquals(2, res.blocks.size)
+        assertEquals(BlockKind.NUMBERED, res.blocks[0].kind)
+        assertEquals(listOf("First"), res.blocks[0].listItems().map { it.text })
+        assertEquals(BlockKind.PARAGRAPH, res.blocks[1].kind)
+        assertEquals(res.blocks[1].uid, res.focusBlockUid)
+        assertEquals("1. First", MarkdownDocument.serialize(res.blocks))
     }
 
     @Test
@@ -120,12 +148,12 @@ class DocumentV13Test {
 
     @Test
     fun creatingListBlocksProducesSerializableKinds() {
-        val bullet = MdBlock(BlockKind.BULLET, text = "")
-        val numbered = MdBlock(BlockKind.NUMBERED, number = 1, text = "")
-        val checklist = MdBlock(BlockKind.CHECKLIST, text = "")
+        val bullet = MdBlock(BlockKind.BULLET, items = listOf(MdListItem(text = "")))
+        val numbered = MdBlock(BlockKind.NUMBERED, number = 1, items = listOf(MdListItem(text = "")))
+        val checklist = MdBlock(BlockKind.CHECKLIST, items = listOf(MdListItem(text = "")))
         assertEquals(BlockKind.BULLET, bullet.kind)
         assertEquals(1, numbered.number)
-        assertFalse(checklist.checked)
+        assertFalse(checklist.listItems().first().checked)
         // Each list kind must survive serialize/parse unchanged.
         for (block in listOf(bullet, numbered, checklist)) {
             val parsed = MarkdownDocument.parse(MarkdownDocument.serialize(listOf(block)))
@@ -137,55 +165,69 @@ class DocumentV13Test {
     @Test
     fun enterSplitsBulletItemAndKeepsCursorTextPlacement() {
         val blocks = listOf(MdBlock(BlockKind.BULLET, text = "First"))
-        val split = MarkdownDocument.splitOnEnter(blocks, 0, "First\nsecond")!!
-        assertEquals(2, split.size)
-        assertEquals("First", split[0].text)
-        assertEquals(BlockKind.BULLET, split[1].kind)
-        assertEquals("second", split[1].text)
+        val res = MarkdownDocument.splitListItemOnEnter(blocks, 0, 0, "First\nsecond")!!
+        assertEquals(1, res.blocks.size)
+        assertEquals(listOf("First", "second"), res.blocks[0].listItems().map { it.text })
+        assertEquals("- First\n- second", MarkdownDocument.serialize(res.blocks))
     }
 
     @Test
     fun enterSplitChecklistKeepsOriginalCheckedState() {
         val blocks = listOf(MdBlock(BlockKind.CHECKLIST, text = "Done item", checked = true))
-        val split = MarkdownDocument.splitOnEnter(blocks, 0, "Done item\n")!!
-        assertEquals(2, split.size)
-        assertTrue(split[0].checked)
-        assertFalse(split[1].checked)
-        assertEquals("", split[1].text)
+        val res = MarkdownDocument.splitListItemOnEnter(blocks, 0, 0, "Done item\n")!!
+        assertEquals(1, res.blocks.size)
+        val items = res.blocks[0].listItems()
+        assertEquals(2, items.size)
+        assertTrue(items[0].checked)
+        assertFalse(items[1].checked)
+        assertEquals("", items[1].text)
     }
 
     @Test
-    fun enterSplitInsertsNewItemRightAfterOriginal() {
+    fun separateBlocksAndListsAreSeparatedByBlankLineAndStayDistinct() {
+        val listA = MdBlock(BlockKind.NUMBERED, number = 1, items = listOf(MdListItem(text = "A1"), MdListItem(text = "A2")))
+        val listB = MdBlock(BlockKind.NUMBERED, number = 1, items = listOf(MdListItem(text = "B1")))
+        val serialized = MarkdownDocument.serialize(listOf(listA, listB))
+        assertEquals("1. A1\n2. A2\n\n1. B1", serialized)
+        val reparsed = MarkdownDocument.parse(serialized)
+        assertEquals(2, reparsed.size)
+        assertEquals(listOf("A1", "A2"), reparsed[0].listItems().map { it.text })
+        assertEquals(listOf("B1"), reparsed[1].listItems().map { it.text })
+    }
+
+    @Test
+    fun enterSplitInsertsNewItemRightAfterOriginalWithinSameList() {
         val blocks = listOf(
             MdBlock(BlockKind.BULLET, text = "one"),
             MdBlock(BlockKind.PARAGRAPH, text = "after")
         )
-        val split = MarkdownDocument.splitOnEnter(blocks, 0, "one\ntwo")!!
-        assertEquals(3, split.size)
-        assertEquals(BlockKind.BULLET, split[1].kind)
-        assertEquals("two", split[1].text)
-        assertEquals(BlockKind.PARAGRAPH, split[2].kind)
-        assertEquals("after", split[2].text)
+        val res = MarkdownDocument.splitListItemOnEnter(blocks, 0, 0, "one\ntwo")!!
+        assertEquals(2, res.blocks.size)
+        assertEquals(BlockKind.BULLET, res.blocks[0].kind)
+        assertEquals(listOf("one", "two"), res.blocks[0].listItems().map { it.text })
+        assertEquals(BlockKind.PARAGRAPH, res.blocks[1].kind)
+        assertEquals("after", res.blocks[1].text)
+        assertEquals("- one\n- two\n\nafter", MarkdownDocument.serialize(res.blocks))
     }
 
     @Test
-    fun numberedSplitRenumbersFollowingSiblings() {
+    fun numberedSplitRenumbersItemsInMarkdown() {
         val blocks = listOf(
-            MdBlock(BlockKind.NUMBERED, number = 1, text = "one"),
-            MdBlock(BlockKind.NUMBERED, number = 2, text = "two")
+            MdBlock(
+                BlockKind.NUMBERED,
+                number = 1,
+                items = listOf(MdListItem(text = "one"), MdListItem(text = "two"))
+            )
         )
-        val split = MarkdownDocument.splitOnEnter(blocks, 0, "one\nmiddle")!!
-        assertEquals(3, split.size)
-        assertEquals(1, split[0].number)
-        assertEquals(2, split[1].number)
-        assertEquals("middle", split[1].text)
-        assertEquals(3, split[2].number)
-        assertEquals("two", split[2].text)
+        val res = MarkdownDocument.splitListItemOnEnter(blocks, 0, 0, "one\nmiddle")!!
+        assertEquals(1, res.blocks.size)
+        assertEquals(listOf("one", "middle", "two"), res.blocks[0].listItems().map { it.text })
+        assertEquals("1. one\n2. middle\n3. two", MarkdownDocument.serialize(res.blocks))
     }
 
     @Test
     fun audioBlocksParseAndSerializeRoundTrip() {
-        val md = "Intro\n!audio[voice.m4a](kapsula-attachment://aud-42)"
+        val md = "Intro\n\n!audio[voice.m4a](kapsula-attachment://aud-42)"
         val blocks = MarkdownDocument.parse(md)
         assertEquals(2, blocks.size)
         val audio = blocks[1]
