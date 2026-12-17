@@ -66,7 +66,6 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.TableChart
-import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
@@ -101,6 +100,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -228,15 +232,16 @@ fun EditorScreen(
     }
 
     fun onBlocksChanged(updated: List<MdBlock>) {
-        blocks = updated
-        sourceText = MarkdownDocument.serialize(updated)
+        val normalized = MarkdownDocument.ensureTextBlocks(updated)
+        blocks = normalized
+        sourceText = MarkdownDocument.serialize(normalized)
         titleHolder[0] = title
         saver.schedule(sourceText)
     }
 
     fun onSourceChanged(value: String) {
         sourceText = value
-        blocks = MarkdownDocument.parse(value)
+        blocks = MarkdownDocument.ensureTextBlocks(MarkdownDocument.parse(value))
         titleHolder[0] = title
         saver.schedule(value)
     }
@@ -259,10 +264,12 @@ fun EditorScreen(
             titleHolder[0] = loaded.title
             readOnly = loaded.readOnly
             var parsed = MarkdownDocument.parse(loaded.content)
+            // Empty notes stay empty on disk: an empty paragraph serializes to "".
+            // The in-editor placeholder block only gives the user a cursor to type into.
             if (parsed.isEmpty() && (startInEdit || loaded.content.isEmpty())) {
                 parsed = listOf(MdBlock(kind = BlockKind.PARAGRAPH, text = ""))
             }
-            blocks = parsed
+            blocks = MarkdownDocument.ensureTextBlocks(parsed)
             sourceText = loaded.content
             lockedBlockKeys = repo.getBlockLockKeys(noteId)
             documentEpoch += 1
@@ -301,7 +308,29 @@ fun EditorScreen(
 
     fun insertBlock(block: MdBlock, afterIndex: Int = blocks.lastIndex) {
         val updated = blocks.toMutableList()
-        updated.add((afterIndex + 1).coerceIn(0, updated.size), block)
+        val at = (afterIndex + 1).coerceIn(0, updated.size)
+        updated.add(at, block)
+        if (block.kind != BlockKind.PARAGRAPH) {
+            val next = updated.getOrNull(at + 1)
+            if (next == null || next.kind != BlockKind.PARAGRAPH) {
+                updated.add(at + 1, MdBlock(BlockKind.PARAGRAPH))
+            }
+        }
+        onBlocksChanged(updated)
+    }
+
+    /**
+     * Inserts a non-text block at [index] and guarantees an editable text block
+     * follows it, so text can always be entered between any blocks.
+     */
+    fun insertStructuredBlock(block: MdBlock, index: Int) {
+        val updated = blocks.toMutableList()
+        val clamped = index.coerceIn(0, updated.size)
+        updated.add(clamped, block)
+        val next = updated.getOrNull(clamped + 1)
+        if (next == null || next.kind != BlockKind.PARAGRAPH) {
+            updated.add(clamped + 1, MdBlock(BlockKind.PARAGRAPH))
+        }
         onBlocksChanged(updated)
     }
 
@@ -342,7 +371,10 @@ fun EditorScreen(
     // --- Inline formatting for the currently focused block is handled per-field.
 
     fun insertAttachmentTag(att: AttachmentItem, kind: BlockKind = BlockKind.IMAGE) {
-        insertBlockAtCursor(MdBlock(kind = kind, imageAlt = att.fileName, imageId = att.id))
+        insertStructuredBlock(
+            MdBlock(kind = kind, imageAlt = att.fileName, imageId = att.id),
+            blocks.size
+        )
     }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
@@ -1088,7 +1120,7 @@ private fun MarkdownBlocksView(
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.onBackground
                 )
-                BlockKind.BULLET -> Column(verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space1)) {
+                BlockKind.BULLET -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     block.listItems().forEach { item ->
                         Row {
                             Box(modifier = Modifier.width(20.dp).padding(top = 10.dp)) {
@@ -1108,7 +1140,7 @@ private fun MarkdownBlocksView(
                         }
                     }
                 }
-                BlockKind.NUMBERED -> Column(verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space1)) {
+                BlockKind.NUMBERED -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     block.listItems().forEachIndexed { idx, item ->
                         Row {
                             Text(
@@ -1126,7 +1158,7 @@ private fun MarkdownBlocksView(
                         }
                     }
                 }
-                BlockKind.CHECKLIST -> Column(verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space1)) {
+                BlockKind.CHECKLIST -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     block.listItems().forEach { item ->
                         Row(verticalAlignment = Alignment.Top) {
                             Box(
@@ -1510,6 +1542,17 @@ private fun EditContent(
                         } else {
                             false
                         }
+                    },
+                    onBackspaceEmptyItem = { itemIndex ->
+                        val removed = MarkdownDocument.removeEmptyListItem(blocks, index, itemIndex)
+                        if (removed != null) {
+                            pendingFocusKey = removed.focusItemId
+                            pendingFocusBlockIndex = index
+                            onBlocksChanged(removed.blocks)
+                            true
+                        } else {
+                            false
+                        }
                     }
                 )
             }
@@ -1526,8 +1569,23 @@ private fun EditContent(
                 val updated = blocks.toMutableList()
                 val clamped = position.coerceIn(0, updated.size)
                 updated.add(clamped, newBlock)
-                pendingFocusBlockIndex = clamped
-                pendingFocusKey = if (newBlock.isList) newBlock.listItems().firstOrNull()?.id else newBlock.uid
+                var focusIndex = clamped
+                if (newBlock.kind != BlockKind.PARAGRAPH) {
+                    val next = updated.getOrNull(clamped + 1)
+                    if (next == null || next.kind != BlockKind.PARAGRAPH) {
+                        val paragraph = MdBlock(BlockKind.PARAGRAPH)
+                        updated.add(clamped + 1, paragraph)
+                        focusIndex = clamped + 1
+                    } else {
+                        focusIndex = clamped + 1
+                    }
+                }
+                pendingFocusBlockIndex = focusIndex
+                pendingFocusKey = when {
+                    newBlock.isList -> newBlock.listItems().firstOrNull()?.id
+                    newBlock.kind == BlockKind.PARAGRAPH -> newBlock.uid
+                    else -> updated.getOrNull(focusIndex)?.uid
+                }
                 onBlocksChanged(updated)
             },
             onInsertTable = onInsertTable,
@@ -1556,7 +1614,8 @@ private fun BlockEditorItem(
     onOpenAudio: (String) -> Unit,
     onFocused: () -> Unit,
     registerFocusKey: (String, FocusRequester?) -> Unit,
-    onEnterSplitItem: (Int, String) -> Boolean
+    onEnterSplitItem: (Int, String) -> Boolean,
+    onBackspaceEmptyItem: (Int) -> Boolean
 ) {
     val colors = MaterialTheme.colorScheme
     val inlineCodeBg = colors.surfaceContainerHigh
@@ -1661,6 +1720,7 @@ private fun BlockEditorItem(
                                         focusRequester = itemRequester,
                                         registerFocusRequester = { req -> registerFocusKey(item.id, req) },
                                         onEnterSplit = { nextText -> onEnterSplitItem(itemIdx, nextText) },
+                                        onBackspaceEmpty = { onBackspaceEmptyItem(itemIdx) },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -1698,6 +1758,7 @@ private fun BlockEditorItem(
                                         focusRequester = itemRequester,
                                         registerFocusRequester = { req -> registerFocusKey(item.id, req) },
                                         onEnterSplit = { nextText -> onEnterSplitItem(itemIdx, nextText) },
+                                        onBackspaceEmpty = { onBackspaceEmptyItem(itemIdx) },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -1713,6 +1774,7 @@ private fun BlockEditorItem(
                                     CheckboxControl(
                                         checked = item.checked,
                                         enabled = !locked,
+                                        compact = true,
                                         onCheckedChange = { value ->
                                             onUpdate { cur ->
                                                 val updated = cur.listItems().toMutableList()
@@ -1745,6 +1807,7 @@ private fun BlockEditorItem(
                                         focusRequester = itemRequester,
                                         registerFocusRequester = { req -> registerFocusKey(item.id, req) },
                                         onEnterSplit = { nextText -> onEnterSplitItem(itemIdx, nextText) },
+                                        onBackspaceEmpty = { onBackspaceEmptyItem(itemIdx) },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -1909,19 +1972,20 @@ private fun BlockEditorItem(
 private fun CheckboxControl(
     checked: Boolean,
     enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    compact: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
-            .size(KapsulaDimens.touchTarget)
+            .size(if (compact) 32.dp else KapsulaDimens.touchTarget)
             .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .semantics { contentDescription = if (checked) "Checked" else "Unchecked" },
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .size(20.dp)
+                .size(if (compact) 18.dp else 20.dp)
                 .border(
                     1.5.dp,
                     if (checked) colors.primary else colors.outline,
@@ -1935,7 +1999,7 @@ private fun CheckboxControl(
                     Icons.Default.Check,
                     contentDescription = null,
                     tint = colors.onPrimary,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(if (compact) 12.dp else 13.dp)
                 )
             }
         }
@@ -1954,7 +2018,8 @@ private fun InlineFormattedField(
     fieldKey: Any? = null,
     focusRequester: FocusRequester? = null,
     registerFocusRequester: ((FocusRequester?) -> Unit)? = null,
-    onEnterSplit: ((String) -> Boolean)? = null
+    onEnterSplit: ((String) -> Boolean)? = null,
+    onBackspaceEmpty: (() -> Boolean)? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val transformation = remember(colors.primary, colors.surfaceContainerHigh) {
@@ -2006,6 +2071,14 @@ private fun InlineFormattedField(
                         return@BasicTextField
                     }
                 }
+                // Soft keyboards report Backspace in an empty field as an IME
+                // edit command that leaves the value unchanged (empty, caret 0).
+                if (onBackspaceEmpty != null && enabled && fieldFocused &&
+                    raw.isEmpty() && field.text.isEmpty() &&
+                    next.text.isEmpty() && next.selection.start == 0 && next.selection.end == 0
+                ) {
+                    if (onBackspaceEmpty()) return@BasicTextField
+                }
                 field = next
                 if (next.text != raw) onRawChange(next.text)
             },
@@ -2018,6 +2091,16 @@ private fun InlineFormattedField(
                 .fillMaxWidth()
                 .padding(vertical = 4.dp)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown &&
+                        (event.key == Key.Backspace || event.key == Key.Delete) &&
+                        field.text.isEmpty() && field.selection.start == 0 && field.selection.end == 0
+                    ) {
+                        onBackspaceEmpty?.invoke() == true
+                    } else {
+                        false
+                    }
+                }
                 .onFocusChanged { state ->
                     fieldFocused = state.isFocused
                     if (state.isFocused) onFocused()
@@ -2251,13 +2334,6 @@ private fun InsertBlockBar(
             horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space1),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            item {
-                InsertIconButton(
-                    icon = Icons.Default.TextFields,
-                    label = stringResource(R.string.style_paragraph),
-                    onClick = { onInsert(MdBlock(BlockKind.PARAGRAPH)) },
-                )
-            }
             item {
                 InsertIconButton(
                     icon = Icons.AutoMirrored.Filled.FormatListBulleted,

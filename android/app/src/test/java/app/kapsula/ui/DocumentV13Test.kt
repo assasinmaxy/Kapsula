@@ -226,6 +226,80 @@ class DocumentV13Test {
     }
 
     @Test
+    fun backspaceRemovesEmptyNonFirstListItem() {
+        val blocks = listOf(
+            MdBlock(
+                kind = BlockKind.NUMBERED,
+                number = 1,
+                items = listOf(
+                    MdListItem(text = "First"),
+                    MdListItem(text = ""),
+                    MdListItem(text = "Third")
+                )
+            )
+        )
+        val res = MarkdownDocument.removeEmptyListItem(blocks, 0, 1)!!
+        assertEquals(1, res.blocks.size)
+        val items = res.blocks[0].listItems()
+        assertEquals(listOf("First", "Third"), items.map { it.text })
+        assertEquals(items[0].id, res.focusItemId)
+        assertEquals("1. First\n2. Third", MarkdownDocument.serialize(res.blocks))
+    }
+
+    @Test
+    fun backspaceDoesNotRemoveFirstOrOnlyEmptyItem() {
+        val single = listOf(MdBlock(BlockKind.BULLET, items = listOf(MdListItem(text = ""))))
+        assertNull(MarkdownDocument.removeEmptyListItem(single, 0, 0))
+
+        val multi = listOf(
+            MdBlock(
+                kind = BlockKind.BULLET,
+                items = listOf(MdListItem(text = ""), MdListItem(text = "second"))
+            )
+        )
+        // First item is protected even when empty.
+        assertNull(MarkdownDocument.removeEmptyListItem(multi, 0, 0))
+        // Non-empty item is never removed by Backspace.
+        assertNull(MarkdownDocument.removeEmptyListItem(multi, 0, 1))
+    }
+
+    @Test
+    fun emptyNoteHasNoBlocksAndSerializesToEmpty() {
+        assertTrue(MarkdownDocument.parse("").isEmpty())
+        val uiBlocks = MarkdownDocument.ensureTextBlocks(emptyList())
+        assertEquals(1, uiBlocks.size)
+        assertEquals(BlockKind.PARAGRAPH, uiBlocks[0].kind)
+        assertTrue(uiBlocks[0].text.isEmpty())
+        assertEquals("", MarkdownDocument.serialize(uiBlocks))
+    }
+
+    @Test
+    fun structuredBlocksAlwaysGetSurroundingTextBlocks() {
+        val table = MdBlock(BlockKind.TABLE, table = MdTable(listOf("A", "B"), emptyList()))
+        val image = MdBlock(BlockKind.IMAGE, imageAlt = "photo.jpg", imageId = "att-1")
+        val normalized = MarkdownDocument.ensureTextBlocks(listOf(table, image))
+        assertEquals(5, normalized.size)
+        assertEquals(
+            listOf(BlockKind.PARAGRAPH, BlockKind.TABLE, BlockKind.PARAGRAPH, BlockKind.IMAGE, BlockKind.PARAGRAPH),
+            normalized.map { it.kind }
+        )
+        // Text typed before the table stays between blocks and round-trips.
+        val typed = listOf(
+            MdBlock(BlockKind.PARAGRAPH, text = "Before"),
+            table.copy(uid = normalized[1].uid),
+            MdBlock(BlockKind.PARAGRAPH, text = "After")
+        )
+        val markdown = MarkdownDocument.serialize(MarkdownDocument.ensureTextBlocks(typed))
+        assertTrue(markdown.startsWith("Before\n\n| "))
+        assertTrue(markdown.endsWith("\n\nAfter"))
+        val reparsed = MarkdownDocument.ensureTextBlocks(MarkdownDocument.parse(markdown))
+        assertEquals(
+            listOf(BlockKind.PARAGRAPH, BlockKind.TABLE, BlockKind.PARAGRAPH),
+            reparsed.map { it.kind }
+        )
+    }
+
+    @Test
     fun audioBlocksParseAndSerializeRoundTrip() {
         val md = "Intro\n\n!audio[voice.m4a](kapsula-attachment://aud-42)"
         val blocks = MarkdownDocument.parse(md)

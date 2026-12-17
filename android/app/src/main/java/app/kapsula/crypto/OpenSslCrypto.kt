@@ -27,6 +27,13 @@ object OpenSslCrypto {
 
     private val MAGIC_HEADER = "Salted__".toByteArray(Charsets.US_ASCII)
     const val DEFAULT_ITERATIONS = 600_000
+
+    /**
+     * Iteration count used by default. Production stays at [DEFAULT_ITERATIONS];
+     * unit tests may lower it temporarily to speed up snapshot round-trips.
+     */
+    @Volatile
+    var activeIterations: Int = DEFAULT_ITERATIONS
     private const val SALT_LEN = 8
     private const val KEY_LEN = 32
     private const val IV_LEN = 16
@@ -37,7 +44,7 @@ object OpenSslCrypto {
     fun encryptBytes(
         plaintext: ByteArray,
         password: String,
-        iterations: Int = DEFAULT_ITERATIONS
+        iterations: Int = activeIterations
     ): ByteArray {
         require(password.isNotEmpty()) { "Password must not be empty" }
         val salt = ByteArray(SALT_LEN)
@@ -64,7 +71,7 @@ object OpenSslCrypto {
     fun decryptBytes(
         ciphertext: ByteArray,
         password: String,
-        iterations: Int = DEFAULT_ITERATIONS
+        iterations: Int = activeIterations
     ): ByteArray {
         require(password.isNotEmpty()) { "Password must not be empty" }
         require(ciphertext.size > MAGIC_HEADER.size + SALT_LEN) { "Ciphertext is too short" }
@@ -90,7 +97,7 @@ object OpenSslCrypto {
     fun encryptToBase64(
         plaintext: String,
         password: String,
-        iterations: Int = DEFAULT_ITERATIONS
+        iterations: Int = activeIterations
     ): String {
         val raw = encryptBytes(plaintext.toByteArray(Charsets.UTF_8), password, iterations)
         return Base64.encodeToString(raw, Base64.NO_WRAP)
@@ -99,7 +106,7 @@ object OpenSslCrypto {
     fun decryptFromBase64(
         base64Ciphertext: String,
         password: String,
-        iterations: Int = DEFAULT_ITERATIONS
+        iterations: Int = activeIterations
     ): String {
         val cleaned = base64Ciphertext
             .trim()

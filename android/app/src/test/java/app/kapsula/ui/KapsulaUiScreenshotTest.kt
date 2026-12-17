@@ -26,6 +26,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assume.assumeTrue
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -62,7 +63,7 @@ class KapsulaUiScreenshotTest {
         crypto = CryptoManager(context, useKeyStore = false)
         repo = VaultRepository(context, crypto, db)
         importExport = ImportExportManager(context, repo)
-        outDir = File("/home/mikhail/projects/kapsula/android/app/build/screenshots").apply { mkdirs() }
+        outDir = File("build/screenshots").apply { mkdirs() }
         rootViewRef = null
     }
 
@@ -72,6 +73,7 @@ class KapsulaUiScreenshotTest {
     }
 
     private fun saveScreenshot(name: String) {
+        if (System.getProperty("kapsula.screenshots") != "1") return
         composeRule.waitForIdle()
         composeRule.runOnIdle {
             ShadowLooper.idleMainLooper()
@@ -106,8 +108,14 @@ class KapsulaUiScreenshotTest {
         }
     }
 
+    private fun requireScreenshots() = assumeTrue(
+        "Screenshot tests run only with -Dkapsula.screenshots=1",
+        System.getProperty("kapsula.screenshots") == "1"
+    )
+
     @Test
     fun renderLockOnboardingLight() {
+        requireScreenshots()
         val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
         composeRule.setContent {
             rootViewRef = LocalView.current.rootView
@@ -122,6 +130,7 @@ class KapsulaUiScreenshotTest {
 
     @Test
     fun renderLockPinLight() {
+        requireScreenshots()
         crypto.generateAndSaveNewMasterKey()
         crypto.setPin("1234")
         val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
@@ -137,6 +146,7 @@ class KapsulaUiScreenshotTest {
 
     @Test
     fun renderMainLight() {
+        requireScreenshots()
         seedVault()
         composeRule.setContent {
             rootViewRef = LocalView.current.rootView
@@ -159,6 +169,7 @@ class KapsulaUiScreenshotTest {
 
     @Test
     fun renderEditorEditLight() {
+        requireScreenshots()
         val noteId = seedVault()
         composeRule.setContent {
             rootViewRef = LocalView.current.rootView
@@ -180,6 +191,7 @@ class KapsulaUiScreenshotTest {
 
     @Test
     fun renderEditorPreviewLight() {
+        requireScreenshots()
         val noteId = seedVault()
         composeRule.setContent {
             rootViewRef = LocalView.current.rootView
@@ -200,6 +212,7 @@ class KapsulaUiScreenshotTest {
 
     @Test
     fun renderSettingsLight() {
+        requireScreenshots()
         seedVault()
         composeRule.setContent {
             rootViewRef = LocalView.current.rootView
@@ -219,6 +232,7 @@ class KapsulaUiScreenshotTest {
 
     @Test
     fun renderSettingsDark() {
+        requireScreenshots()
         seedVault()
         composeRule.setContent {
             rootViewRef = LocalView.current.rootView

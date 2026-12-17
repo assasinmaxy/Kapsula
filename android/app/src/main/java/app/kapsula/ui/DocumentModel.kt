@@ -499,6 +499,53 @@ object MarkdownDocument {
     }
 
     /**
+     * Inserts an empty editable paragraph around structured blocks (tables,
+     * images, audio, dividers) so text can always be typed before and after
+     * them. Empty paragraphs serialize to nothing, leaving the stored Markdown
+     * unchanged.
+     */
+    fun ensureTextBlocks(blocks: List<MdBlock>): List<MdBlock> {
+        fun isStructured(kind: BlockKind): Boolean = kind == BlockKind.TABLE ||
+            kind == BlockKind.IMAGE || kind == BlockKind.AUDIO || kind == BlockKind.DIVIDER
+        if (blocks.isEmpty()) return listOf(MdBlock(BlockKind.PARAGRAPH))
+        val out = mutableListOf<MdBlock>()
+        for ((i, block) in blocks.withIndex()) {
+            if (isStructured(block.kind) && (out.isEmpty() || isStructured(out.last().kind))) {
+                out.add(MdBlock(BlockKind.PARAGRAPH))
+            }
+            out.add(block)
+            if (isStructured(block.kind)) {
+                val next = blocks.getOrNull(i + 1)
+                if (next == null || isStructured(next.kind)) {
+                    out.add(MdBlock(BlockKind.PARAGRAPH))
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * Removes an empty list item when Backspace is pressed inside it.
+     * The first item and the only item of a list are never removed.
+     */
+    fun removeEmptyListItem(
+        blocks: List<MdBlock>,
+        blockIndex: Int,
+        itemIndex: Int
+    ): EnterSplitResult? {
+        val block = blocks.getOrNull(blockIndex) ?: return null
+        if (!block.isList) return null
+        val items = block.listItems()
+        if (itemIndex <= 0 || itemIndex >= items.size) return null
+        if (items[itemIndex].text.isNotEmpty()) return null
+        if (items.size <= 1) return null
+        val updatedItems = items.toMutableList().apply { removeAt(itemIndex) }
+        val updated = blocks.toMutableList()
+        updated[blockIndex] = block.withListItems(updatedItems)
+        return EnterSplitResult(blocks = updated, focusItemId = updatedItems[itemIndex - 1].id)
+    }
+
+    /**
      * Convenience wrapper for single-item or index-0 Enter splits.
      */
     fun splitOnEnter(blocks: List<MdBlock>, index: Int, newText: String): List<MdBlock>? =

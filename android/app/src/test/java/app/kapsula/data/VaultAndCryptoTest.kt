@@ -33,6 +33,10 @@ import java.io.File
 @Config(sdk = [34])
 class VaultAndCryptoTest {
 
+    private companion object {
+        const val TEST_ITERATIONS = 10_000
+    }
+
     private lateinit var context: Context
     private lateinit var db: KapsulaDatabase
     private lateinit var crypto: CryptoManager
@@ -40,6 +44,7 @@ class VaultAndCryptoTest {
 
     @Before
     fun setUp() {
+        OpenSslCrypto.activeIterations = TEST_ITERATIONS
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
@@ -53,6 +58,7 @@ class VaultAndCryptoTest {
 
     @After
     fun tearDown() {
+        OpenSslCrypto.activeIterations = OpenSslCrypto.DEFAULT_ITERATIONS
         db.close()
     }
 
@@ -99,7 +105,7 @@ class VaultAndCryptoTest {
             encFile.writeBytes(encryptedBytes)
             val proc = ProcessBuilder(
                 "openssl", "enc", "-d",
-                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
+                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.activeIterations.toString(),
                 "-md", "sha256",
                 "-pass", "pass:$password",
                 "-in", encFile.absolutePath,
@@ -116,7 +122,7 @@ class VaultAndCryptoTest {
                 plainFile.writeText(secretText, Charsets.UTF_8)
                 val encProc = ProcessBuilder(
                     "openssl", "enc",
-                    "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
+                    "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.activeIterations.toString(),
                     "-md", "sha256", "-salt",
                     "-pass", "pass:$password",
                     "-in", plainFile.absolutePath,
@@ -276,7 +282,7 @@ class VaultAndCryptoTest {
             // 0. Decrypt key file with OpenSSL CLI using password
             val keyProc = ProcessBuilder(
                 "openssl", "enc", "-d",
-                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
+                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.activeIterations.toString(),
                 "-md", "sha256",
                 "-pass", "pass:$password",
                 "-in", encKeyBin.absolutePath,
@@ -290,7 +296,7 @@ class VaultAndCryptoTest {
             // 1. Attempting to decrypt the archive with ONLY the master key (without password) MUST FAIL
             val keyOnlyProc = ProcessBuilder(
                 "openssl", "enc", "-d",
-                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
+                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.activeIterations.toString(),
                 "-md", "sha256",
                 "-pass", "pass:$recoveredMasterKey",
                 "-in", encFile.absolutePath,
@@ -301,7 +307,7 @@ class VaultAndCryptoTest {
             // 2. Attempting to decrypt outer layer with wrong password MUST FAIL
             val wrongPassProc = ProcessBuilder(
                 "openssl", "enc", "-d",
-                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
+                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.activeIterations.toString(),
                 "-md", "sha256",
                 "-pass", "pass:WrongPassword123",
                 "-in", encFile.absolutePath,
@@ -312,7 +318,7 @@ class VaultAndCryptoTest {
             // 3. Decrypting outer layer with password ONLY yields inner Salted__ ciphertext (NOT plaintext JSON)
             val outerProc = ProcessBuilder(
                 "openssl", "enc", "-d",
-                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
+                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.activeIterations.toString(),
                 "-md", "sha256",
                 "-pass", "pass:$password",
                 "-in", encFile.absolutePath,
@@ -328,7 +334,7 @@ class VaultAndCryptoTest {
             // 4. Decrypting inner layer with master key yields the full JSON vault snapshot
             val innerProc = ProcessBuilder(
                 "openssl", "enc", "-d",
-                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.DEFAULT_ITERATIONS.toString(),
+                "-aes-256-cbc", "-pbkdf2", "-iter", OpenSslCrypto.activeIterations.toString(),
                 "-md", "sha256",
                 "-pass", "pass:$recoveredMasterKey",
                 "-in", innerFile.absolutePath,
@@ -432,6 +438,7 @@ class VaultAndCryptoTest {
 
     @Test
     fun keyBackupEmailIsConciseClearAndDecryptableWithOpenSsl() {
+        OpenSslCrypto.activeIterations = OpenSslCrypto.DEFAULT_ITERATIONS
         val password = "EmailKeyPassword!2026"
         val masterKey = crypto.generateAndSaveNewMasterKey()
         crypto.setVaultPassword(password)

@@ -7,12 +7,16 @@ import android.provider.MediaStore
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -498,6 +502,50 @@ class KapsulaUiTest {
         }
         composeRule.onNodeWithText("Editor").assertIsDisplayed()
         composeRule.onNodeWithText("Write something...").assertIsDisplayed()
+        // The insert strip no longer offers a text-block button.
+        val addBlockBar = hasScrollToNodeAction() and hasContentDescription("Add block bar")
+        composeRule.onAllNodesWithContentDescription("Paragraph").assertCountEquals(0)
+        // Note remains empty on disk until the user types.
+        assertEquals("", runBlocking { repo.getNote(noteId)!!.content })
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun editorBackspaceRemovesEmptyNonFirstListItem() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(null, "Backspace", "1. First\n2. \n3. Third").id
+        }
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("First").assertIsDisplayed()
+        composeRule.onNodeWithText("Third").assertIsDisplayed()
+
+        // Put the cursor into the empty second item and press Backspace.
+        val second = composeRule.onNodeWithText("List item")
+        second.performClick()
+        second.performKeyInput { pressKey(Key.Backspace) }
+        composeRule.waitForIdle()
+
+        // The empty second item is removed; first and third remain.
+        composeRule.onAllNodesWithText("List item").assertCountEquals(0)
+        composeRule.onNodeWithText("First").assertIsDisplayed()
+        composeRule.onNodeWithText("Third").assertIsDisplayed()
+        composeRule.onNodeWithText("2.").assertIsDisplayed()
+        // Wait for the debounced autosave to persist the trimmed list.
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runBlocking { repo.getNote(noteId)?.content == "1. First\n2. Third" }
+        }
     }
 
     @Test
