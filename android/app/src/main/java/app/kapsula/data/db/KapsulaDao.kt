@@ -36,11 +36,75 @@ interface KapsulaDao {
     @Query("SELECT * FROM attachments WHERE deleted = 0")
     suspend fun getAllActiveAttachments(): List<AttachmentEntity>
 
+    // Trash
+    /** Top-level trash entries: trashed rows whose parent folder is not itself in the trash. */
+    @Query(
+        """
+        SELECT * FROM folders
+        WHERE deleted = 1 AND deletedAt IS NOT NULL
+          AND (parentId IS NULL OR parentId NOT IN (SELECT id FROM folders WHERE deleted = 1))
+        ORDER BY deletedAt DESC
+        """
+    )
+    fun observeTrashedFolders(): Flow<List<FolderEntity>>
+
+    @Query(
+        """
+        SELECT * FROM notes
+        WHERE deleted = 1 AND deletedAt IS NOT NULL
+          AND (folderId IS NULL OR folderId NOT IN (SELECT id FROM folders WHERE deleted = 1))
+        ORDER BY deletedAt DESC
+        """
+    )
+    fun observeTrashedNotes(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM folders WHERE deleted = 1 ORDER BY deletedAt DESC")
+    suspend fun getAllTrashedFolders(): List<FolderEntity>
+
+    @Query("SELECT * FROM notes WHERE deleted = 1 ORDER BY deletedAt DESC")
+    suspend fun getAllTrashedNotes(): List<NoteEntity>
+
     @Query("SELECT * FROM folders WHERE id = :id")
     suspend fun getFolderById(id: String): FolderEntity?
 
     @Query("SELECT * FROM notes WHERE id = :id")
     suspend fun getNoteById(id: String): NoteEntity?
+
+    /** Children (folders and notes) of trashed folders, for the flat trash listing. */
+    @Query("SELECT * FROM notes WHERE deleted = 1 AND folderId IN (SELECT id FROM folders WHERE deleted = 1) ORDER BY deletedAt DESC")
+    suspend fun getNotesInsideTrashedFolders(): List<NoteEntity>
+
+    @Query("SELECT * FROM folders WHERE deleted = 1 AND parentId IN (SELECT id FROM folders WHERE deleted = 1) ORDER BY deletedAt DESC")
+    suspend fun getFoldersInsideTrashedFolders(): List<FolderEntity>
+
+    @Query("SELECT * FROM folders WHERE deleted = 1 AND parentId = :folderId ORDER BY deletedAt DESC")
+    fun observeTrashedChildFolders(folderId: String): Flow<List<FolderEntity>>
+
+    @Query("SELECT * FROM notes WHERE deleted = 1 AND folderId = :folderId ORDER BY deletedAt DESC")
+    fun observeTrashedFolderNotesDirect(folderId: String): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM attachments WHERE noteId = :noteId")
+    suspend fun getAllAttachmentsForNote(noteId: String): List<AttachmentEntity>
+
+    /** Marks a note's attachments as deleted (visible in trash until purge). */
+    @Query("UPDATE attachments SET deleted = 1, deletedAt = :deletedAt, dirty = 1 WHERE noteId = :noteId AND deleted = 0")
+    suspend fun markNoteAttachmentsDeleted(noteId: String, deletedAt: Long)
+
+    /** Restores a note's trashed attachments (undo of [markNoteAttachmentsDeleted]). */
+    @Query("UPDATE attachments SET deleted = 0, deletedAt = NULL, dirty = 1 WHERE noteId = :noteId AND deleted = 1 AND deletedAt IS NOT NULL")
+    suspend fun restoreNoteAttachments(noteId: String)
+
+    @Query("DELETE FROM folders WHERE id = :id")
+    suspend fun hardDeleteFolder(id: String)
+
+    @Query("DELETE FROM notes WHERE id = :id")
+    suspend fun hardDeleteNote(id: String)
+
+    @Query("DELETE FROM note_backups WHERE noteId = :noteId")
+    suspend fun hardDeleteBackupsForNote(noteId: String)
+
+    @Query("DELETE FROM attachments WHERE noteId = :noteId")
+    suspend fun hardDeleteAttachmentsForNote(noteId: String)
 
     @Query("SELECT COUNT(*) FROM notes WHERE deleted = 0 AND folderId IS NULL")
     suspend fun countRootNotes(): Int
@@ -92,8 +156,11 @@ interface KapsulaDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAttachments(attachments: List<AttachmentEntity>)
 
-    @Query("UPDATE attachments SET deleted = 1, dirty = 1 WHERE id = :id")
-    suspend fun markAttachmentDeleted(id: String)
+    @Query("UPDATE attachments SET encryptedFileName = :encryptedName, dirty = 1 WHERE id = :id")
+    suspend fun renameAttachment(id: String, encryptedName: String)
+
+    @Query("UPDATE attachments SET deleted = 1, deletedAt = :deletedAt, dirty = 1 WHERE id = :id")
+    suspend fun markAttachmentDeleted(id: String, deletedAt: Long)
 
     // Sync
     @Query("SELECT * FROM folders WHERE dirty = 1")

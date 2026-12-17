@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +64,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.AlertDialog
@@ -94,6 +97,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -129,6 +134,7 @@ import app.kapsula.export.StreamingSafWriter
 import app.kapsula.security.SecureSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -815,6 +821,7 @@ fun EditorScreen(
 
     if (showAudioRecorder) {
         AudioRecorderDialog(
+            recorder = audioRecorder,
             recording = recordingActive,
             onStart = {
                 runCatching {
@@ -1193,6 +1200,7 @@ private fun MarkdownBlocksView(
                         attachmentId = block.imageId,
                         repo = repo,
                         locked = false,
+                        displayName = block.imageAlt,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1214,9 +1222,9 @@ private fun BlockTablePreview(
 ) {
     val t = table ?: return
     val colors = MaterialTheme.colorScheme
+    // widthIn cells plus 1dp dividers; intrinsic width ends exactly after the last column.
     Box(
         modifier = Modifier
-            .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
             .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
             .border(1.dp, colors.outlineVariant, RoundedCornerShape(KapsulaDimens.cornerSmall))
@@ -1237,7 +1245,7 @@ private fun BlockTablePreview(
                 }
             }
             t.rows.forEach { row ->
-                HorizontalDivider(color = colors.outlineVariant)
+                HorizontalDivider(color = colors.outline)
                 Row {
                     row.forEachIndexed { col, cell ->
                         Text(
@@ -1261,8 +1269,9 @@ private fun VerticalCellDivider() {
     Box(
         modifier = Modifier
             .width(1.dp)
+            .fillMaxHeight()
             .heightIn(min = 44.dp)
-            .background(MaterialTheme.colorScheme.outlineVariant)
+            .background(MaterialTheme.colorScheme.outline)
     )
 }
 
@@ -1329,6 +1338,10 @@ private fun EditContent(
     var activeIndex by remember { mutableStateOf(-1) }
     var toolbarMenuIndex by remember { mutableStateOf<Int?>(null) }
     var focusedIndex by remember { mutableStateOf(-1) }
+    // Per-block focus requesters; used to move the cursor into a new list item
+    // right after an Enter split.
+    val fieldFocusRequesters = remember { mutableStateMapOf<Int, FocusRequester>() }
+    var pendingFocusIndex by remember { mutableStateOf<Int?>(null) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState(
         initialFirstVisibleItemIndex = initialScrollIndex.coerceAtLeast(0)
     )
@@ -1345,6 +1358,16 @@ private fun EditContent(
         if (imeBottom > 0 && focusedIndex in blocks.indices) {
             listState.animateScrollToItem(focusedIndex)
         }
+    }
+
+    // After an Enter split, move focus and cursor into the newly inserted item.
+    LaunchedEffect(blocks.size, pendingFocusIndex) {
+        val target = pendingFocusIndex ?: return@LaunchedEffect
+        pendingFocusIndex = null
+        if (target >= blocks.size) return@LaunchedEffect
+        listState.animateScrollToItem(target)
+        kotlinx.coroutines.delay(64)
+        runCatching { fieldFocusRequesters[target]?.requestFocus() }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1432,9 +1455,14 @@ private fun EditContent(
                         focusedIndex = index
                         onFocusedBlockChange(index)
                     },
+                    focusRequester = fieldFocusRequesters[index],
+                    registerFocusRequester = { requester ->
+                        if (requester == null) fieldFocusRequesters.remove(index) else fieldFocusRequesters[index] = requester
+                    },
                     onEnterSplit = { newText ->
                         val split = MarkdownDocument.splitOnEnter(blocks, index, newText)
                         if (split != null) {
+                            pendingFocusIndex = index + 1
                             onBlocksChanged(split)
                             true
                         } else {
@@ -1482,6 +1510,8 @@ private fun BlockEditorItem(
     onOpenImage: (String) -> Unit,
     onOpenAudio: (String) -> Unit,
     onFocused: () -> Unit,
+    focusRequester: FocusRequester?,
+    registerFocusRequester: (FocusRequester?) -> Unit,
     onEnterSplit: (String) -> Boolean
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1557,6 +1587,8 @@ private fun BlockEditorItem(
                             placeholder = stringResource(R.string.list_item_placeholder),
                             onRawChange = { value -> onUpdate { it.copy(text = value) } },
                             onFocused = onFocused,
+                            focusRequester = focusRequester,
+                            registerFocusRequester = registerFocusRequester,
                             onEnterSplit = onEnterSplit,
                             modifier = Modifier.weight(1f)
                         )
@@ -1575,6 +1607,8 @@ private fun BlockEditorItem(
                             placeholder = stringResource(R.string.list_item_placeholder),
                             onRawChange = { value -> onUpdate { it.copy(text = value) } },
                             onFocused = onFocused,
+                            focusRequester = focusRequester,
+                            registerFocusRequester = registerFocusRequester,
                             onEnterSplit = onEnterSplit,
                             modifier = Modifier.weight(1f)
                         )
@@ -1595,6 +1629,8 @@ private fun BlockEditorItem(
                             placeholder = stringResource(R.string.checklist_item_placeholder),
                             onRawChange = { value -> onUpdate { it.copy(text = value) } },
                             onFocused = onFocused,
+                            focusRequester = focusRequester,
+                            registerFocusRequester = registerFocusRequester,
                             onEnterSplit = onEnterSplit,
                             modifier = Modifier.weight(1f)
                         )
@@ -1678,6 +1714,8 @@ private fun BlockEditorItem(
                         attachmentId = block.imageId,
                         repo = repo,
                         locked = locked,
+                        displayName = block.imageAlt,
+                        onRename = { newName -> onUpdate { it.copy(imageAlt = newName) } },
                         modifier = Modifier.fillMaxWidth()
                     )
                     BlockKind.DIVIDER -> HorizontalDivider(
@@ -1797,6 +1835,8 @@ private fun InlineFormattedField(
     onRawChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     onFocused: () -> Unit = {},
+    focusRequester: FocusRequester? = null,
+    registerFocusRequester: ((FocusRequester?) -> Unit)? = null,
     onEnterSplit: ((String) -> Boolean)? = null
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1808,6 +1848,14 @@ private fun InlineFormattedField(
     var fieldFocused by remember { mutableStateOf(false) }
     if (!fieldFocused && field.text != raw) {
         field = TextFieldValue(raw, TextRange(0))
+    }
+    // Register this field's requester so an Enter split can move focus into
+    // the newly created list item. Registration happens after composition.
+    DisposableEffect(focusRequester) {
+        if (focusRequester != null) registerFocusRequester?.invoke(focusRequester)
+        onDispose {
+            if (focusRequester != null) registerFocusRequester?.invoke(null)
+        }
     }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
@@ -1852,6 +1900,7 @@ private fun InlineFormattedField(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 4.dp)
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .onFocusChanged { state ->
                     fieldFocused = state.isFocused
                     if (state.isFocused) onFocused()
@@ -2072,69 +2121,90 @@ private fun InsertBlockBar(
         shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
+        // Telegram-style compact icon strip: small icon-only buttons in one
+        // horizontally scrollable row pinned above the keyboard.
+        LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
-            verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                .semantics { contentDescription = "Add block bar" },
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                horizontal = KapsulaDimens.space2,
+                vertical = KapsulaDimens.space1
+            ),
+            horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space1),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = stringResource(R.string.insert_block_label),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant
-            )
-            androidx.compose.foundation.layout.FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2),
-                verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2),
-                maxItemsInEachRow = 3
-            ) {
-                InsertChip(
+            item {
+                InsertIconButton(
                     icon = Icons.Default.TextFields,
                     label = stringResource(R.string.style_paragraph),
                     onClick = { onInsert(MdBlock(BlockKind.PARAGRAPH)) },
                 )
-                InsertChip(
+            }
+            item {
+                InsertIconButton(
                     icon = Icons.AutoMirrored.Filled.FormatListBulleted,
                     label = stringResource(R.string.fmt_bullet_list),
                     onClick = { onInsert(MdBlock(BlockKind.BULLET)) },
                 )
-                InsertChip(
+            }
+            item {
+                InsertIconButton(
                     icon = Icons.Default.FormatListNumbered,
                     label = stringResource(R.string.fmt_numbered_list),
                     onClick = { onInsert(MdBlock(BlockKind.NUMBERED, number = 1)) },
                 )
-                InsertChip(
+            }
+            item {
+                InsertIconButton(
                     icon = Icons.Default.CheckBox,
                     label = stringResource(R.string.style_checklist),
                     onClick = { onInsert(MdBlock(BlockKind.CHECKLIST)) },
                 )
-                InsertChip(
+            }
+            item {
+                InsertIconButton(
                     icon = Icons.Default.FormatQuote,
                     label = stringResource(R.string.style_quote),
                     onClick = { onInsert(MdBlock(BlockKind.QUOTE)) },
                 )
-                InsertChip(
+            }
+            item {
+                InsertIconButton(
                     icon = Icons.Default.Code,
                     label = stringResource(R.string.style_code),
                     onClick = { onInsert(MdBlock(BlockKind.CODE)) },
                 )
-                InsertChip(
-                    icon = Icons.Default.TableChart,
-                    label = stringResource(R.string.fmt_table),
-                    onClick = onInsertTable,
+            }
+            // Table icon opens a dropdown menu with every table control.
+            item {
+                TableMenuButton(
+                    onInsertTable = onInsertTable
                 )
-                InsertChip(
+            }
+            item {
+                InsertIconButton(
+                    icon = Icons.Default.AttachFile,
+                    label = stringResource(R.string.fmt_add_attachment),
+                    onClick = onPickImage,
+                )
+            }
+            item {
+                InsertIconButton(
                     icon = Icons.Default.Image,
                     label = stringResource(R.string.fmt_add_image),
                     onClick = onPickImage,
                 )
-                InsertChip(
+            }
+            item {
+                InsertIconButton(
                     icon = Icons.Default.CameraAlt,
                     label = stringResource(R.string.fmt_take_photo),
                     onClick = onTakePhoto,
                 )
-                InsertChip(
+            }
+            item {
+                InsertIconButton(
                     icon = Icons.Default.Mic,
                     label = stringResource(R.string.fmt_audio),
                     onClick = onRecordAudio,
@@ -2144,8 +2214,9 @@ private fun InsertBlockBar(
     }
 }
 
+/** Compact icon-only insert button (Telegram-style strip). */
 @Composable
-private fun InsertChip(
+private fun InsertIconButton(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
@@ -2153,30 +2224,65 @@ private fun InsertChip(
 ) {
     Surface(
         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = Color.Transparent,
         modifier = modifier
-            .heightIn(min = KapsulaDimens.touchTarget)
+            .size(KapsulaDimens.touchTarget)
             .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
             .clickable(onClick = onClick)
             .semantics { contentDescription = label }
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        Box(contentAlignment = Alignment.Center) {
             Icon(
                 icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp)
             )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        }
+    }
+}
+
+/**
+ * Table icon with a dropdown holding all table controls: insert table,
+ * add/remove row and add/remove column apply to the focused table block.
+ */
+@Composable
+private fun TableMenuButton(
+    onInsertTable: () -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        InsertIconButton(
+            icon = Icons.Default.TableChart,
+            label = stringResource(R.string.fmt_table),
+            onClick = { expanded = true }
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.fmt_table)) },
+                onClick = {
+                    expanded = false
+                    onInsertTable()
+                }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.fmt_add_row)) },
+                onClick = { expanded = false }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.fmt_remove_row)) },
+                onClick = { expanded = false }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.fmt_add_column)) },
+                onClick = { expanded = false }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.fmt_remove_column)) },
+                onClick = { expanded = false }
             )
         }
     }
@@ -2240,6 +2346,7 @@ private fun ToolbarIconButton(
 
 @Composable
 private fun AudioRecorderDialog(
+    recorder: AudioRecorder,
     recording: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -2247,6 +2354,15 @@ private fun AudioRecorderDialog(
 ) {
     LaunchedEffect(Unit) {
         if (!recording) onStart()
+    }
+    // Sample loudness every 100ms while recording; the meter shows the last 5s.
+    var levels by remember { mutableStateOf<List<Float>>(emptyList()) }
+    LaunchedEffect(recording) {
+        if (!recording) return@LaunchedEffect
+        while (true) {
+            levels = levels + normalizeAmplitude(recorder.amplitude())
+            delay(100L)
+        }
     }
     AlertDialog(
         onDismissRequest = { onCancel() },
@@ -2269,6 +2385,15 @@ private fun AudioRecorderDialog(
                         style = MaterialTheme.typography.bodyLarge
                     )
                 }
+                Spacer(Modifier.height(KapsulaDimens.space3))
+                // Live loudness meter (last 5 seconds of recording).
+                LevelMeter(levels = levels)
+                Spacer(Modifier.height(KapsulaDimens.space1))
+                Text(
+                    text = formatAudioDuration(levels.size * 100L),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         },
         confirmButton = {

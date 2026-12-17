@@ -18,7 +18,9 @@ data class FolderEntity(
     val deleted: Boolean = false,
     val version: Int = 1,
     val baseVersion: Int? = null,
-    val dirty: Boolean = true
+    val dirty: Boolean = true,
+    /** Local timestamp when the row was moved to trash; null while active. */
+    val deletedAt: Long? = null
 )
 
 @Entity(
@@ -38,7 +40,9 @@ data class NoteEntity(
     val dirty: Boolean = true,
     val pinned: Boolean = false,
     val favorite: Boolean = false,
-    val readOnly: Boolean = false
+    val readOnly: Boolean = false,
+    /** Local timestamp when the row was moved to trash; null while active. */
+    val deletedAt: Long? = null
 )
 
 @Entity(
@@ -76,5 +80,7 @@ data class AttachmentEntity(
     val encryptedFileName: String,
     val createdAt: Long,
     val deleted: Boolean = false,
-    val dirty: Boolean = true
+    val dirty: Boolean = true,
+    /** Local timestamp when the row was moved to trash; null while active. */
+    val deletedAt: Long? = null
 )

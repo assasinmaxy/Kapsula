@@ -3,13 +3,17 @@ package app.kapsula.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,14 +42,18 @@ import kotlinx.coroutines.launch
 /** Warm amber for the "favorite" zone. */
 private val FavoriteZoneColor = Color(0xFFF3D9A4)
 private val FavoriteZoneContent = Color(0xFF5B4210)
-/** Soft brick red for the "delete" zone. */
-private val DeleteZoneColor = Color(0xFFF2C6BE)
-private val DeleteZoneContent = Color(0xFF6B1F17)
+/** Warm errorContainer tones matching the v1.2 delete zone. */
+private val DeleteZoneColor = Color(0xFFF7DDD9)
+private val DeleteZoneColorDark = Color(0xFF5A221C)
+private val DeleteZoneContent = Color(0xFF3E0E0A)
+private val DeleteZoneContentDark = Color(0xFFF8DBD7)
 
 /**
- * Horizontal swipe container. A short left swipe reveals an amber zone that toggles
- * favorite; dragging further reveals a brick-red zone that deletes. The row snaps
- * back after releasing, so an accidental drag never removes anything.
+ * Horizontal swipe container. A short left swipe reveals the amber favorite zone
+ * (toggled on release, as in v1.3); dragging further holds the row open on the warm
+ * red delete zone. The gesture itself never deletes anything: the delete action runs
+ * only when the trash icon is tapped ([SwipeAction.DELETE]). Tapping the card or
+ * swiping back closes the row.
  */
 @Composable
 fun SwipeRevealRow(
@@ -53,18 +61,29 @@ fun SwipeRevealRow(
     isFavorite: Boolean,
     onAction: (SwipeAction) -> Unit,
     modifier: Modifier = Modifier,
+    // Changing this key resets the reveal state when a row is recycled for another item.
+    resetKey: Any? = null,
     content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var rowSize by remember { mutableStateOf(IntSize.Zero) }
-    val offset = remember { Animatable(0f) }
+    var rowSize by remember(resetKey) { mutableStateOf(IntSize.Zero) }
+    val offset = remember(resetKey) { Animatable(0f) }
+    var revealed by remember(resetKey) { mutableStateOf(false) }
+    val isDark = isSystemInDarkTheme()
+    val deleteZoneColor = if (isDark) DeleteZoneColorDark else DeleteZoneColor
+    val deleteZoneContent = if (isDark) DeleteZoneContentDark else DeleteZoneContent
+
+    fun closeRow() {
+        revealed = false
+        scope.launch { offset.animateTo(0f, tween(durationMillis = 180)) }
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { rowSize = it }
     ) {
-        // Revealed zone strip, drawn behind the sliding card.
+        // Revealed zone strip, drawn behind the sliding card. Zones are buttons.
         Row(
             modifier = Modifier
                 .matchParentSize()
@@ -76,13 +95,17 @@ fun SwipeRevealRow(
                     modifier = Modifier
                         .weight(SwipeMetrics.DELETE_ZONE_FRACTION)
                         .fillMaxHeight()
-                        .background(DeleteZoneColor),
+                        .background(deleteZoneColor)
+                        .clickable {
+                            closeRow()
+                            onAction(SwipeAction.DELETE)
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Default.Delete,
                         contentDescription = null,
-                        tint = DeleteZoneContent,
+                        tint = deleteZoneContent,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -90,7 +113,11 @@ fun SwipeRevealRow(
                     modifier = Modifier
                         .weight(SwipeMetrics.FAVORITE_ZONE_FRACTION)
                         .fillMaxHeight()
-                        .background(FavoriteZoneColor),
+                        .background(FavoriteZoneColor)
+                        .clickable {
+                            closeRow()
+                            onAction(SwipeAction.FAVORITE)
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -104,23 +131,31 @@ fun SwipeRevealRow(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(DeleteZoneColor),
+                        .background(deleteZoneColor)
+                        .clickable {
+                            closeRow()
+                            onAction(SwipeAction.DELETE)
+                        },
                     contentAlignment = Alignment.CenterEnd
                 ) {
                     Icon(
                         Icons.Default.Delete,
                         contentDescription = null,
-                        tint = DeleteZoneContent,
-                        modifier = Modifier.size(20.dp)
+                        tint = deleteZoneContent,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .padding(end = KapsulaDimens.space3)
                     )
                 }
             }
         }
 
+        // Sliding card. The row is held open past the reveal threshold; the card
+        // never disappears and no action fires from the gesture itself.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .pointerInput(allowFavorite, rowSize.width) {
+                .pointerInput(allowFavorite, rowSize.width, resetKey) {
                     detectHorizontalDragGestures(
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
@@ -129,11 +164,26 @@ fun SwipeRevealRow(
                             scope.launch { offset.snapTo(next) }
                         },
                         onDragEnd = {
-                            val action = SwipeMetrics.resolveAction(offset.value, size.width.toFloat(), allowFavorite)
-                            scope.launch {
-                                offset.animateTo(0f, tween(durationMillis = 180))
+                            val width = size.width.toFloat()
+                            val action = SwipeMetrics.resolveAction(offset.value, width, allowFavorite)
+                            when (action) {
+                                SwipeAction.FAVORITE -> {
+                                    // Favorite keeps the v1.3 behavior: fires on release.
+                                    revealed = false
+                                    scope.launch { offset.animateTo(0f, tween(durationMillis = 180)) }
+                                    onAction(SwipeAction.FAVORITE)
+                                }
+                                SwipeAction.DELETE -> {
+                                    // Hold open: deletion only happens on trash icon tap.
+                                    revealed = true
+                                    val limit = SwipeMetrics.maxSwipePx(width, allowFavorite)
+                                    scope.launch { offset.animateTo(-limit, tween(durationMillis = 120)) }
+                                }
+                                SwipeAction.NONE -> {
+                                    revealed = false
+                                    scope.launch { offset.animateTo(0f, tween(durationMillis = 180)) }
+                                }
                             }
-                            if (action != SwipeAction.NONE) onAction(action)
                         },
                         onDragCancel = {
                             scope.launch { offset.animateTo(0f, tween(durationMillis = 180)) }
@@ -143,6 +193,17 @@ fun SwipeRevealRow(
                 .graphicsLayer { translationX = offset.value }
         ) {
             content()
+            // While held open, taps on the card only close the reveal instead of
+            // activating the content underneath.
+            if (revealed) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .pointerInput(resetKey) {
+                            detectTapGestures { closeRow() }
+                        }
+                )
+            }
         }
     }
 }

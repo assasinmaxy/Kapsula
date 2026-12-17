@@ -77,6 +77,7 @@ fun SettingsScreen(
 
     var syncEnabled by remember { mutableStateOf(crypto.syncEnabled) }
     var serverUrl by remember { mutableStateOf(crypto.serverUrl) }
+    var serverToken by remember { mutableStateOf(crypto.serverToken) }
     var biometricEnabled by remember { mutableStateOf(crypto.biometricEnabled) }
     var backupLimit by remember { mutableStateOf(crypto.backupLimit.toString()) }
     var hasVaultPassword by remember { mutableStateOf(crypto.hasVaultPassword()) }
@@ -292,6 +293,16 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(KapsulaDimens.space2))
+                OutlinedTextField(
+                    value = serverToken,
+                    onValueChange = { serverToken = it },
+                    label = { Text(stringResource(R.string.server_token_label)) },
+                    placeholder = { Text(stringResource(R.string.server_token_placeholder)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(KapsulaDimens.space2))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
@@ -303,7 +314,7 @@ fun SettingsScreen(
                         onClick = {
                             scope.launch {
                                 connectionStatus = context.getString(R.string.testing_connection)
-                                repo.testConnection(serverUrl)
+                                repo.testConnection(serverUrl, serverToken)
                                     .onSuccess { connectionStatus = it }
                                     .onFailure {
                                         connectionStatus = context.getString(R.string.error_prefix, it.message ?: "")
@@ -318,8 +329,14 @@ fun SettingsScreen(
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                         modifier = Modifier.weight(1f).height(KapsulaDimens.touchTarget),
                         onClick = {
+                            val policyError = repo.serverUrlPolicyError(serverUrl)
+                            if (policyError != null) {
+                                connectionStatus = context.getString(R.string.error_prefix, policyError)
+                                return@Button
+                            }
                             crypto.syncEnabled = syncEnabled
                             crypto.serverUrl = serverUrl
+                            crypto.serverToken = serverToken
                             if (syncEnabled && serverUrl.isNotBlank()) {
                                 SyncWorker.schedulePeriodic(context)
                                 repo.scheduleSync()
@@ -340,10 +357,16 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                     modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
                     onClick = {
+                        val policyError = repo.serverUrlPolicyError(serverUrl)
+                        if (policyError != null) {
+                            connectionStatus = context.getString(R.string.error_prefix, policyError)
+                            return@OutlinedButton
+                        }
                         busy = true
                         crypto.syncEnabled = true
                         syncEnabled = true
                         crypto.serverUrl = serverUrl
+                        crypto.serverToken = serverToken
                         scope.launch {
                             repo.syncNow()
                                 .onSuccess {
@@ -371,7 +394,7 @@ fun SettingsScreen(
                         busy = true
                         connectionStatus = context.getString(R.string.downloading_db)
                         scope.launch {
-                            repo.downloadEncryptedDbFromServer(serverUrl)
+                            repo.downloadEncryptedDbFromServer(serverUrl, serverToken)
                                 .onSuccess { bytes ->
                                     pendingDbBytes = bytes
                                     connectionStatus = null

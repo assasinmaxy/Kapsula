@@ -21,6 +21,13 @@ SERVER_TOKEN = os.environ.get("KAPSULA_SERVER_TOKEN", "").strip()
 WRITE_LOCK = threading.Lock()
 VAULT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 
+# Payload limits (bytes). Snapshots are OpenSSL-encrypted vault exports;
+# attachments travel base64-encoded inside push payloads. Overridable via env
+# so deployments (and tests) can tune them.
+MAX_SNAPSHOT_BYTES = int(os.environ.get("KAPSULA_MAX_SNAPSHOT_BYTES", str(64 * 1024 * 1024)))
+MAX_PUSH_BODY_BYTES = int(os.environ.get("KAPSULA_MAX_PUSH_BODY_BYTES", str(96 * 1024 * 1024)))
+MAX_ATTACHMENT_B64_LEN = int(os.environ.get("KAPSULA_MAX_ATTACHMENT_B64_LEN", str(32 * 1024 * 1024)))
+
 app = FastAPI(title="Kapsula Sync Server", version="1.1.1")
 
 
@@ -119,6 +126,30 @@ def init_db() -> None:
             ON attachments (vault_id, server_updated_at);
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS server_meta (
+                key TEXT PRIMARY KEY,
+                value INTEGER NOT NULL
+            );
+            """
+        )
+        # Seed the monotonic clock from any existing rows so new writes always
+        # sort strictly after previously served data.
+        existing = conn.execute(
+            "SELECT value FROM server_meta WHERE key = 'server_clock'"
+        ).fetchone()
+        if existing is None:
+            max_seen = 0
+            for table in ("folders", "notes", "note_backups", "attachments"):
+                row = conn.execute(
+                    f"SELECT COALESCE(MAX(server_updated_at), 0) AS m FROM {table}"
+                ).fetchone()
+                max_seen = max(max_seen, row[0] if row else 0)
+            conn.execute(
+                "INSERT INTO server_meta (key, value) VALUES ('server_clock', ?)",
+                (max_seen,),
+            )
         conn.commit()
 
 
@@ -146,6 +177,26 @@ def get_db(write: bool = False):
 @app.on_event("startup")
 def on_startup() -> None:
     init_db()
+
+
+def next_server_ms(conn) -> int:
+    """Strictly monotonic millisecond timestamp shared by all writes.
+
+    Two writes in the same millisecond would otherwise collide on
+    `server_updated_at`, and a pull cursor could skip one of them.
+    """
+    now_ms = int(time.time() * 1000)
+    row = conn.execute(
+        "SELECT value FROM server_meta WHERE key = 'server_clock'"
+    ).fetchone()
+    last = row["value"] if row else 0
+    nxt = now_ms if now_ms > last else last + 1
+    conn.execute(
+        "INSERT INTO server_meta (key, value) VALUES ('server_clock', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (nxt,),
+    )
+    return nxt
 
 
 def sanitize_vault_id(raw_vault_id: Optional[str]) -> str:
@@ -180,6 +231,27 @@ def verify_auth(
                 detail="Invalid server token",
             )
     return sanitize_vault_id(x_vault_id)
+
+
+def verify_auth_optional(
+    authorization: Optional[str] = Header(default=None),
+) -> None:
+    """Guards download/index pages: when a server token is configured, the
+    same Bearer credential is required; with no token the endpoints stay
+    public for self-hosted installs that opted out of authentication."""
+    if not SERVER_TOKEN:
+        return
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing Bearer token",
+        )
+    token = authorization.removeprefix("Bearer ").strip()
+    if token != SERVER_TOKEN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid server token",
+        )
 
 
 def snapshot_path(vault_id: str) -> str:
@@ -232,6 +304,7 @@ class AttachmentItem(BaseModel):
 
 class SyncPullResponse(BaseModel):
     server_time: int
+    sync_cursor: int
     folders: List[FolderItem]
     notes: List[NoteItem]
     backups: List[BackupItem]
@@ -250,6 +323,11 @@ class NoteConflict(BaseModel):
     server_note: NoteItem
 
 
+class FolderConflict(BaseModel):
+    folder_id: str
+    server_folder: FolderItem
+
+
 class SyncPushResponse(BaseModel):
     server_time: int
     applied_folders: List[dict]
@@ -257,6 +335,7 @@ class SyncPushResponse(BaseModel):
     applied_backups: List[str]
     applied_attachments: List[str] = Field(default_factory=list)
     conflicts: List[NoteConflict]
+    folder_conflicts: List[FolderConflict] = Field(default_factory=list)
 
 
 @app.get("/health")
@@ -265,7 +344,7 @@ def health():
 
 
 @app.get("/", response_class=HTMLResponse)
-def index_page():
+def index_page(_: None = Depends(verify_auth_optional)):
     """Simple zero-knowledge download page so server owners can easily download the encrypted DB."""
     os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
     snapshots = sorted(
@@ -317,7 +396,7 @@ def index_page():
 
 
 @app.get("/download/kapsula.db")
-def download_raw_db():
+def download_raw_db(_: None = Depends(verify_auth_optional)):
     if not os.path.isfile(DB_PATH):
         raise HTTPException(status_code=404, detail="Database file not found")
     # Create a consistent snapshot copy via sqlite backup API so WAL state is included safely
@@ -344,7 +423,7 @@ def download_raw_db():
 
 
 @app.get("/download/snapshots/{filename}")
-def download_snapshot_by_name(filename: str):
+def download_snapshot_by_name(filename: str, _: None = Depends(verify_auth_optional)):
     if not filename.endswith(".enc"):
         raise HTTPException(status_code=400, detail="Invalid snapshot name")
     vault_id = filename[:-4]
@@ -363,7 +442,18 @@ async def upload_vault_snapshot(
     request: Request,
     vault_id: str = Depends(verify_auth),
 ):
+    content_length = request.headers.get("content-length")
+    if content_length and int(content_length) > MAX_SNAPSHOT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Snapshot exceeds the {MAX_SNAPSHOT_BYTES}-byte limit",
+        )
     body = await request.body()
+    if len(body) > MAX_SNAPSHOT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Snapshot exceeds the {MAX_SNAPSHOT_BYTES}-byte limit",
+        )
     if len(body) < 16 or body[:8] != b"Salted__":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -402,7 +492,10 @@ def sync_pull(
     vault_id: str = Depends(verify_auth),
 ):
     now_ms = int(time.time() * 1000)
-    with get_db() as conn:
+    # Holding WRITE_LOCK makes the read and the cursor watermark a single
+    # consistent snapshot: every row with server_updated_at <= sync_cursor is
+    # in this response, and later writes get strictly larger stamps.
+    with WRITE_LOCK, get_db() as conn:
         folders_rows = conn.execute(
             """
             SELECT id, parent_id, encrypted_name, depth, created_at, updated_at, deleted, version
@@ -443,8 +536,16 @@ def sync_pull(
             (vault_id, since),
         ).fetchall()
 
+        clock_row = conn.execute(
+            "SELECT value FROM server_meta WHERE key = 'server_clock'"
+        ).fetchone()
+        # Every row returned above has server_updated_at <= clock, and the next
+        # write always gets last+1 or later, so the clock is a safe cursor.
+        sync_cursor = clock_row["value"] if clock_row else 0
+
     return SyncPullResponse(
         server_time=now_ms,
+        sync_cursor=sync_cursor,
         folders=[
             FolderItem(
                 id=r["id"],
@@ -500,19 +601,27 @@ def sync_pull(
 @app.post("/api/v1/sync/push", response_model=SyncPushResponse)
 def sync_push(
     payload: SyncPushRequest,
+    request: Request,
     vault_id: str = Depends(verify_auth),
 ):
-    now_ms = int(time.time() * 1000)
+    content_length = request.headers.get("content-length")
+    if content_length and int(content_length) > MAX_PUSH_BODY_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Push payload exceeds the {MAX_PUSH_BODY_BYTES}-byte limit",
+        )
     applied_folders = []
     applied_notes = []
     applied_backups = []
     applied_attachments = []
     conflicts = []
+    folder_conflicts = []
 
     with WRITE_LOCK, get_db(write=True) as conn:
+        now_ms = next_server_ms(conn)
         for f in payload.folders:
             existing = conn.execute(
-                "SELECT version, updated_at FROM folders WHERE vault_id = ? AND id = ?",
+                "SELECT id, parent_id, encrypted_name, depth, created_at, updated_at, deleted, version FROM folders WHERE vault_id = ? AND id = ?",
                 (vault_id, f.id),
             ).fetchone()
             if existing is None:
@@ -537,7 +646,7 @@ def sync_push(
                 )
                 applied_folders.append({"id": f.id, "version": new_ver})
             else:
-                if f.updated_at >= existing["updated_at"] or f.base_version == existing["version"]:
+                if f.base_version == existing["version"]:
                     new_ver = existing["version"] + 1
                     conn.execute(
                         """
@@ -558,6 +667,22 @@ def sync_push(
                         ),
                     )
                     applied_folders.append({"id": f.id, "version": new_ver})
+                else:
+                    folder_conflicts.append(
+                        FolderConflict(
+                            folder_id=f.id,
+                            server_folder=FolderItem(
+                                id=existing["id"],
+                                parent_id=existing["parent_id"],
+                                encrypted_name=existing["encrypted_name"],
+                                depth=existing["depth"],
+                                created_at=existing["created_at"],
+                                updated_at=existing["updated_at"],
+                                deleted=bool(existing["deleted"]),
+                                version=existing["version"],
+                            ),
+                        )
+                    )
 
         for n in payload.notes:
             existing = conn.execute(
@@ -651,6 +776,11 @@ def sync_push(
             applied_backups.append(b.id)
 
         for a in payload.attachments:
+            if len(a.encrypted_data_b64) > MAX_ATTACHMENT_B64_LEN:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=f"Attachment {a.id} exceeds the {MAX_ATTACHMENT_B64_LEN}-byte base64 limit",
+                )
             conn.execute(
                 """
                 INSERT INTO attachments (vault_id, id, note_id, mime_type, encrypted_file_name, encrypted_data_b64, created_at, server_updated_at, deleted)
@@ -681,4 +811,5 @@ def sync_push(
         applied_backups=applied_backups,
         applied_attachments=applied_attachments,
         conflicts=conflicts,
+        folder_conflicts=folder_conflicts,
     )

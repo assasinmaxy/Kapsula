@@ -101,7 +101,7 @@ object MarkdownDocument {
 
     private val IMAGE_LINE = Regex("^!\\[([^\\]]*)]\\(kapsula-attachment://([A-Za-z0-9_-]+)\\)$")
     private val AUDIO_LINE = Regex("^!audio\\[([^\\]]*)]\\(kapsula-attachment://([A-Za-z0-9_-]+)\\)$")
-    private val NUMBERED_LINE = Regex("^(\\d+)\\.\\s+(.*)$")
+    private val NUMBERED_LINE = Regex("^(\\d+)\\.\\s*(.*)$")
     private val CHECK_OPEN = Regex("^(?:[-*+]\\s+\\[\\s]\\s+|•\\s+\\[\\s]\\s+|\\[\\s]\\s+|☐\\s+)(.*)$")
     private val CHECK_DONE = Regex("^(?:[-*+]\\s+\\[[xX]]\\s+|•\\s+\\[[xX]]\\s+|\\[[xX]]\\s+|☑\\s+)(.*)$")
     // Tolerant variants also accept a checkbox with no trailing space (empty item)
@@ -257,15 +257,17 @@ object MarkdownDocument {
                 continue
             }
 
-            // Bullet list
-            if (trimmed.startsWith("- ") || trimmed.startsWith("* ") ||
+            // Bullet list (keep empty items as list items, not paragraphs)
+            if (trimmed == "-" || trimmed == "*" || trimmed == "+" || trimmed == "•" ||
+                trimmed.startsWith("- ") || trimmed.startsWith("* ") ||
                 trimmed.startsWith("+ ") || trimmed.startsWith("• ")
             ) {
                 val text = when {
                     trimmed.startsWith("• ") -> trimmed.removePrefix("• ")
                     trimmed.startsWith("- ") -> trimmed.removePrefix("- ")
                     trimmed.startsWith("* ") -> trimmed.removePrefix("* ")
-                    else -> trimmed.removePrefix("+ ")
+                    trimmed.startsWith("+ ") -> trimmed.removePrefix("+ ")
+                    else -> ""
                 }
                 blocks.add(MdBlock(BlockKind.BULLET, text = text))
                 i++
@@ -286,8 +288,8 @@ object MarkdownDocument {
                 continue
             }
 
-            // Numbered list
-            val numbered = NUMBERED_LINE.matchEntire(trimmed)
+            // Numbered list (keep empty items as list items, not paragraphs)
+            val numbered = Regex("^(\\d+)\\.\\s*(.*)$").matchEntire(trimmed)
             if (numbered != null) {
                 val n = numbered.groupValues[1].toIntOrNull() ?: 1
                 blocks.add(MdBlock(BlockKind.NUMBERED, number = n, text = numbered.groupValues[2]))
@@ -323,7 +325,8 @@ object MarkdownDocument {
             trimmed.startsWith("+ ") || trimmed.startsWith("• ")
         ) return true
         if (trimmed.startsWith("☐ ") || trimmed.startsWith("☑ ")) return true
-        if (NUMBERED_LINE.matches(trimmed)) return true
+        if (trimmed == "-" || trimmed == "*" || trimmed == "+" || trimmed == "•") return true
+        if (Regex("^\\d+\\.\\s*").matches(trimmed)) return true
         if (IMAGE_LINE.matches(trimmed)) return true
         if (AUDIO_LINE.matches(trimmed)) return true
         return false
@@ -388,6 +391,17 @@ object MarkdownDocument {
             else -> MdBlock(kind = BlockKind.BULLET, text = after)
         }
         updated.add(index + 1, next)
+        // Renumber the contiguous numbered run that follows so that no
+        // duplicate item numbers remain after the insertion.
+        if (block.kind == BlockKind.NUMBERED) {
+            var n = next.number
+            for (j in index + 2 until updated.size) {
+                val existing = updated[j]
+                if (existing.kind != BlockKind.NUMBERED) break
+                n += 1
+                updated[j] = existing.copy(number = n)
+            }
+        }
         return updated
     }
 

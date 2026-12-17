@@ -7,6 +7,7 @@ import android.provider.MediaStore
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
@@ -262,19 +263,26 @@ class KapsulaUiTest {
         composeRule.onNodeWithContentDescription("Edit note").performClick()
         composeRule.onNodeWithText("Editor").assertIsDisplayed()
 
-        // All add-block actions are visible at once in the persistent panel.
-        composeRule.onNodeWithText("Insert table").assertIsDisplayed()
-        composeRule.onNodeWithText("Voice note").assertIsDisplayed()
+        // Add-block panel: icon-only buttons expose content descriptions and
+        // sit in a horizontally scrollable strip pinned above the keyboard.
+        val addBlockBar = hasScrollToNodeAction() and hasContentDescription("Add block bar")
+        composeRule.onNode(addBlockBar).performScrollToNode(hasContentDescription("Insert table"))
+        composeRule.onNodeWithContentDescription("Insert table").assertIsDisplayed()
+        composeRule.onNode(addBlockBar).performScrollToNode(hasContentDescription("Voice note"))
+        composeRule.onNodeWithContentDescription("Voice note").assertIsDisplayed()
+
+        // Table icon opens the dropdown; inserting a table from the menu.
+        composeRule.onNode(addBlockBar).performScrollToNode(hasContentDescription("Insert table"))
+        composeRule.onNodeWithContentDescription("Insert table").performClick()
         composeRule.onNodeWithText("Insert table").performClick()
         composeRule.waitForIdle()
 
         // Table is rendered as visual cells with editable content, not pipe syntax.
-        composeRule.onNode(hasScrollToNodeAction())
-            .performScrollToNode(hasText("Column 1"))
+        val blockList = hasScrollToNodeAction() and hasContentDescription("Add block bar").not()
+        composeRule.onNode(blockList).performScrollToNode(hasText("Column 1"))
         composeRule.onAllNodesWithText("Column 1").assertCountEquals(1)
         composeRule.onAllNodesWithText("Column 2").assertCountEquals(1)
-        composeRule.onNode(hasScrollToNodeAction())
-            .performScrollToNode(hasText("Add row"))
+        composeRule.onNode(blockList).performScrollToNode(hasText("Add row"))
         composeRule.onAllNodesWithText("Add row").assertCountEquals(1)
         composeRule.onAllNodesWithText("Add column").assertCountEquals(1)
 
@@ -451,7 +459,7 @@ class KapsulaUiTest {
     }
 
     @Test
-    fun settingsScreenHasNoServerTokenFieldAndOffersEncryptedDbDownload() {
+    fun settingsScreenOffersServerTokenFieldAndEncryptedDbDownload() {
         crypto.generateAndSaveNewMasterKey()
         composeRule.setContent {
             MaterialTheme {
@@ -473,9 +481,9 @@ class KapsulaUiTest {
         composeRule.onNodeWithText("Security & backups").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Save key to file").performScrollTo().assertIsDisplayed()
 
-        // Must NOT ask for a server access token / key
-        composeRule.onAllNodesWithText("Ключ доступа сервера", substring = true).assertCountEquals(0)
-        composeRule.onAllNodesWithText("Server token", substring = true).assertCountEquals(0)
+        // Server token field is offered (optional) for servers that require Bearer auth
+        composeRule.onNodeWithText("Server token (optional)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Server URL or IP").performScrollTo().assertIsDisplayed()
 
         // Password validation: mismatch shows error; matching valid password updates crypto and schedules re-upload
         composeRule.onNodeWithText("New vault password (min. 6 characters)")

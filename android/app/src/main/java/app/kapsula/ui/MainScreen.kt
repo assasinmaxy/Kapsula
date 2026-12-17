@@ -105,7 +105,8 @@ fun MainScreen(
     onOpenFolder: (String?) -> Unit,
     onOpenNote: (String) -> Unit,
     onOpenNewNote: (String) -> Unit = onOpenNote,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenTrash: () -> Unit = {}
 ) {
     SecureWindowEffect()
     val context = LocalContext.current
@@ -243,10 +244,17 @@ fun MainScreen(
 
     fun requestDeleteNote(note: NoteItem) {
         scope.launch {
-            repo.deleteNote(note.id)
+            val favoritesRemoved = repo.deleteNote(note.id)
             noteToDelete = null
+            val message = buildString {
+                append(context.getString(R.string.trash_moved_to_trash, note.title))
+                if (favoritesRemoved > 0) {
+                    append(" ")
+                    append(context.getString(R.string.trash_favorite_removed))
+                }
+            }
             val result = snackbarHostState.showSnackbar(
-                message = context.getString(R.string.note_deleted, note.title),
+                message = message,
                 actionLabel = context.getString(R.string.undo),
                 duration = SnackbarDuration.Short
             )
@@ -260,7 +268,7 @@ fun MainScreen(
         scope.launch {
             repo.deleteFolderRecursive(folder.id)
             val result = snackbarHostState.showSnackbar(
-                message = context.getString(R.string.folder_deleted, folder.name),
+                message = context.getString(R.string.trash_moved_to_trash, folder.name),
                 actionLabel = context.getString(R.string.undo),
                 duration = SnackbarDuration.Short
             )
@@ -359,6 +367,9 @@ fun MainScreen(
                         }
                         IconButton(onClick = { searchActive = true }) {
                             Icon(Icons.Default.Search, contentDescription = stringResource(R.string.search))
+                        }
+                        IconButton(onClick = onOpenTrash) {
+                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.trash_title))
                         }
                         IconButton(onClick = onOpenSettings) {
                             Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings))
@@ -487,6 +498,7 @@ fun MainScreen(
                         SwipeRevealRow(
                             allowFavorite = true,
                             isFavorite = note.favorite,
+                            resetKey = note.id,
                             onAction = { action ->
                                 when (action) {
                                     SwipeAction.FAVORITE -> toggleFavorite(note)
@@ -539,6 +551,7 @@ fun MainScreen(
                         SwipeRevealRow(
                             allowFavorite = false,
                             isFavorite = false,
+                            resetKey = folder.id,
                             onAction = { action ->
                                 if (action == SwipeAction.DELETE) requestDeleteFolder(folder)
                             }
@@ -563,6 +576,7 @@ fun MainScreen(
                         SwipeRevealRow(
                             allowFavorite = true,
                             isFavorite = note.favorite,
+                            resetKey = note.id,
                             onAction = { action ->
                                 when (action) {
                                     SwipeAction.FAVORITE -> toggleFavorite(note)

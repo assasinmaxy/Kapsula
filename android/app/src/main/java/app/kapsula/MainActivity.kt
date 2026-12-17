@@ -29,6 +29,7 @@ import app.kapsula.ui.KapsulaTheme
 import app.kapsula.ui.LockScreen
 import app.kapsula.ui.MainScreen
 import app.kapsula.ui.SettingsScreen
+import app.kapsula.ui.TrashScreen
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,11 +64,21 @@ class MainActivity : FragmentActivity() {
                     var returnFolderId by rememberSaveable { mutableStateOf<String?>(null) }
                     var openNoteInEdit by rememberSaveable { mutableStateOf(false) }
                     var editorScrollIndex by rememberSaveable { mutableStateOf(0) }
+                    var trashFolderId by rememberSaveable { mutableStateOf<String?>(null) }
                     // Screen to return to after a re-lock, so unlocking restores context.
                     var resumeScreen by rememberSaveable { mutableStateOf("browser") }
 
                     var lockSignal by remember { mutableIntStateOf(vaultLockedSignal) }
                     val lifecycleOwner = LocalLifecycleOwner.current
+                    // After a process recreation the key is no longer in memory, so
+                    // restore the lock screen instead of resuming a working screen
+                    // from rememberSaveable without a fresh unlock.
+                    LaunchedEffect(Unit) {
+                        if (app.crypto.isInitialized() && !app.crypto.isKeyLoaded()) {
+                            resumeScreen = "browser"
+                            screenType = "lock"
+                        }
+                    }
                     DisposableEffect(lifecycleOwner) {
                         val observer = LifecycleEventObserver { _, event ->
                             if (event == Lifecycle.Event.ON_START) {
@@ -108,6 +119,7 @@ class MainActivity : FragmentActivity() {
                                     screenType = when (target) {
                                         "editor" -> if (activeNoteId != null) "editor" else "browser"
                                         "settings" -> "settings"
+                                        "trash" -> "trash"
                                         else -> "browser"
                                     }
                                 }
@@ -137,6 +149,21 @@ class MainActivity : FragmentActivity() {
                                 onOpenSettings = {
                                     returnFolderId = currentFolderId
                                     screenType = "settings"
+                                },
+                                onOpenTrash = {
+                                    trashFolderId = null
+                                    screenType = "trash"
+                                }
+                            )
+                        }
+                        "trash" -> {
+                            TrashScreen(
+                                repo = app.repository,
+                                currentTrashFolderId = trashFolderId,
+                                onOpenTrashFolder = { trashFolderId = it },
+                                onBack = {
+                                    trashFolderId = null
+                                    screenType = "browser"
                                 }
                             )
                         }

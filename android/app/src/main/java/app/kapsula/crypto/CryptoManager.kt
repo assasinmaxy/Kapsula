@@ -32,6 +32,9 @@ class CryptoManager(
 
     fun hasMasterKey(): Boolean = prefs.contains(KEY_WRAPPED_MASTER) || cachedMasterKey != null
 
+    /** True when the unwrapped master key is currently held in memory. */
+    fun isKeyLoaded(): Boolean = cachedMasterKey != null
+
     fun generateAndSaveNewMasterKey(): String {
         val rawKey = ByteArray(32)
         random.nextBytes(rawKey)
@@ -358,12 +361,18 @@ class CryptoManager(
                 !trimmed.startsWith("http://", ignoreCase = true) &&
                 !trimmed.startsWith("https://", ignoreCase = true)
             ) {
-                "http://$trimmed"
+                val host = trimmed.substringBefore('/').substringBefore(':').lowercase()
+                val scheme = if (app.kapsula.data.ServerUrlPolicy.isLocalHostName(host)) "http" else "https"
+                "$scheme://$trimmed"
             } else {
                 trimmed
             }
             prefs.edit().putString(KEY_SERVER_URL, normalized).apply()
         }
+
+    var serverToken: String
+        get() = prefs.getString(KEY_SERVER_TOKEN, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_SERVER_TOKEN, value.trim()).apply()
 
     var lastSyncTime: Long
         get() = prefs.getLong(KEY_LAST_SYNC, 0L)
@@ -492,6 +501,7 @@ class CryptoManager(
         private const val KEY_BACKUP_LIMIT = "backup_limit"
         private const val KEY_SYNC_ENABLED = "sync_enabled"
         private const val KEY_SERVER_URL = "server_url"
+        private const val KEY_SERVER_TOKEN = "server_token"
         private const val KEY_LAST_SYNC = "last_sync"
         private const val KEY_SNAPSHOT_NEEDS_UPLOAD = "snapshot_needs_upload"
 
