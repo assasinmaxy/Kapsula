@@ -104,6 +104,7 @@ fun MainScreen(
     currentFolderId: String?,
     onOpenFolder: (String?) -> Unit,
     onOpenNote: (String) -> Unit,
+    onOpenNewNote: (String) -> Unit = onOpenNote,
     onOpenSettings: () -> Unit
 ) {
     SecureWindowEffect()
@@ -129,11 +130,18 @@ fun MainScreen(
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<NoteItem>>(emptyList()) }
     val searchFocusRequester = remember { FocusRequester() }
+    val newNoteFocusRequester = remember { FocusRequester() }
     var newFolderName by remember { mutableStateOf("") }
     var newNoteTitle by remember { mutableStateOf("") }
 
     LaunchedEffect(searchActive) {
         if (searchActive) searchFocusRequester.requestFocus()
+    }
+
+    LaunchedEffect(showCreateNote) {
+        if (showCreateNote) {
+            runCatching { newNoteFocusRequester.requestFocus() }
+        }
     }
 
     LaunchedEffect(searchActive, searchQuery) {
@@ -245,6 +253,32 @@ fun MainScreen(
             if (result == SnackbarResult.ActionPerformed) {
                 repo.restoreNote(note.id)
             }
+        }
+    }
+
+    fun requestDeleteFolder(folder: FolderItem) {
+        scope.launch {
+            repo.deleteFolderRecursive(folder.id)
+            val result = snackbarHostState.showSnackbar(
+                message = context.getString(R.string.folder_deleted, folder.name),
+                actionLabel = context.getString(R.string.undo),
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                repo.restoreDeletedFolder(folder.id)
+            }
+        }
+    }
+
+    fun toggleFavorite(note: NoteItem) {
+        scope.launch {
+            repo.setFavorite(note.id, !note.favorite)
+            val message = if (note.favorite) {
+                context.getString(R.string.removed_from_favorites, note.title)
+            } else {
+                context.getString(R.string.added_to_favorites, note.title)
+            }
+            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
         }
     }
 
@@ -450,11 +484,19 @@ fun MainScreen(
                     verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
                 ) {
                     items(favorites, key = { "fav_${it.id}" }) { note ->
-                        NoteCard(
-                            note = note,
-                            onClick = { onOpenNote(note.id) },
-                            onToggleFavorite = { scope.launch { repo.setFavorite(note.id, !note.favorite) } }
-                        )
+                        SwipeRevealRow(
+                            allowFavorite = true,
+                            isFavorite = note.favorite,
+                            onAction = { action ->
+                                when (action) {
+                                    SwipeAction.FAVORITE -> toggleFavorite(note)
+                                    SwipeAction.DELETE -> requestDeleteNote(note)
+                                    SwipeAction.NONE -> Unit
+                                }
+                            }
+                        ) {
+                            NoteCard(note = note, onClick = { onOpenNote(note.id) })
+                        }
                     }
                 }
             }
@@ -494,11 +536,18 @@ fun MainScreen(
                         )
                     }
                     items(folders, key = { "f_${it.id}" }) { folder ->
-                        FolderCard(
-                            folder = folder,
-                            onClick = { onOpenFolder(folder.id) },
-                            onDelete = { folderToDelete = folder }
-                        )
+                        SwipeRevealRow(
+                            allowFavorite = false,
+                            isFavorite = false,
+                            onAction = { action ->
+                                if (action == SwipeAction.DELETE) requestDeleteFolder(folder)
+                            }
+                        ) {
+                            FolderCard(
+                                folder = folder,
+                                onClick = { onOpenFolder(folder.id) }
+                            )
+                        }
                     }
                 }
                 if (notes.isNotEmpty()) {
@@ -511,13 +560,19 @@ fun MainScreen(
                         )
                     }
                     items(notes, key = { "n_${it.id}" }) { note ->
-                        SwipeableNoteCard(
-                            note = note,
-                            onClick = { onOpenNote(note.id) },
-                            onDeleteRequest = { requestDeleteNote(it) },
-                            onToggleFavorite = { scope.launch { repo.setFavorite(note.id, !note.favorite) } },
-                            onTogglePin = { scope.launch { repo.setPinned(note.id, !note.pinned) } }
-                        )
+                        SwipeRevealRow(
+                            allowFavorite = true,
+                            isFavorite = note.favorite,
+                            onAction = { action ->
+                                when (action) {
+                                    SwipeAction.FAVORITE -> toggleFavorite(note)
+                                    SwipeAction.DELETE -> requestDeleteNote(note)
+                                    SwipeAction.NONE -> Unit
+                                }
+                            }
+                        ) {
+                            NoteCard(note = note, onClick = { onOpenNote(note.id) })
+                        }
                     }
                 }
             }
@@ -564,7 +619,9 @@ fun MainScreen(
                     onValueChange = { newNoteTitle = it },
                     label = { Text(stringResource(R.string.note_title_label)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(newNoteFocusRequester)
                 )
             },
             confirmButton = {
@@ -574,7 +631,7 @@ fun MainScreen(
                     showCreateNote = false
                     scope.launch {
                         runCatching { repo.createNote(currentFolderId, title, "") }
-                            .onSuccess { created -> onOpenNote(created.id) }
+                            .onSuccess { created -> onOpenNewNote(created.id) }
                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                     }
                 }) { Text(stringResource(R.string.create)) }
@@ -620,15 +677,14 @@ fun MainScreen(
 @Composable
 private fun FolderCard(
     folder: FolderItem,
-    onClick: () -> Unit,
-    onDelete: () -> Unit
+    onClick: () -> Unit
 ) {
     KapsulaCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp)
-                .padding(start = KapsulaDimens.space3, end = KapsulaDimens.space1, top = KapsulaDimens.space2, bottom = KapsulaDimens.space2),
+                .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -654,19 +710,6 @@ private fun FolderCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier
-                    .size(KapsulaDimens.touchTarget)
-                    .semantics { contentDescription = "Delete folder" }
-            ) {
-                Icon(
-                    Icons.Default.Delete,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
         }
     }
 }
@@ -675,7 +718,6 @@ private fun FolderCard(
 private fun NoteCard(
     note: NoteItem,
     onClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
@@ -715,6 +757,10 @@ private fun NoteCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (note.favorite) {
+                        Spacer(Modifier.width(KapsulaDimens.space1))
+                        MetaPill(text = stringResource(R.string.favorite_label), icon = Icons.Default.Star)
+                    }
                     if (note.pinned) {
                         Spacer(Modifier.width(KapsulaDimens.space1))
                         MetaPill(text = stringResource(R.string.pinned_label), icon = Icons.Default.PushPin)
@@ -739,65 +785,7 @@ private fun NoteCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            IconButton(
-                onClick = onToggleFavorite,
-                modifier = Modifier
-                    .size(KapsulaDimens.touchTarget)
-                    .semantics { contentDescription = "Favorite" }
-            ) {
-                Icon(
-                    if (note.favorite) Icons.Default.Star else Icons.Default.StarBorder,
-                    contentDescription = null,
-                    tint = if (note.favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SwipeableNoteCard(
-    note: NoteItem,
-    onClick: () -> Unit,
-    onDeleteRequest: (NoteItem) -> Unit,
-    onToggleFavorite: () -> Unit,
-    onTogglePin: () -> Unit
-) {
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) {
-                onDeleteRequest(note)
-            }
-            false
-        }
-    )
-    SwipeToDismissBox(
-        state = dismissState,
-        enableDismissFromStartToEnd = false,
-        backgroundContent = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(KapsulaDimens.cornerMedium))
-                    .background(MaterialTheme.colorScheme.errorContainer)
-                    .padding(horizontal = KapsulaDimens.space4),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Icon(
-                    Icons.Default.Delete,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer
-                )
-            }
-        }
-    ) {
-        NoteCard(
-            note = note,
-            onClick = onClick,
-            onToggleFavorite = onToggleFavorite
-        )
     }
 }
 

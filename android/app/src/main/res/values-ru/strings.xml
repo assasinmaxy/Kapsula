@@ -246,4 +246,22 @@
     <string name="image_unavailable">Изображение недоступно</string>
     <string name="loading">Загрузка...</string>
     <string name="viewer_zoom_hint">Сведите пальцы или дважды коснитесь для масштаба</string>
+    <string name="folder_deleted">Папка «%1$s» удалена</string>
+    <string name="removed_from_favorites">«%1$s» убрана из избранного</string>
+    <string name="added_to_favorites">«%1$s» добавлена в избранное</string>
+    <string name="favorite_label">Избранное</string>
+    <string name="fmt_audio">Аудиозапись</string>
+    <string name="audio_attach_failed">Не удалось прикрепить аудио: %1$s</string>
+    <string name="audio_record_permission">Для записи аудио нужно разрешение на микрофон</string>
+    <string name="audio_recording_title">Запись аудио</string>
+    <string name="audio_stop">Остановить</string>
+    <string name="audio_cancel">Отмена</string>
+    <string name="audio_play">Воспроизвести</string>
+    <string name="audio_pause">Пауза</string>
+    <string name="audio_attached">Аудио прикреплено</string>
+    <string name="audio_missing">Аудио недоступно</string>
+    <string name="table_delete_row">Удалить строку</string>
+    <string name="table_delete_column">Удалить колонку</string>
+    <string name="insert_before_block">Добавить перед этим блоком</string>
+    <string name="enter_on_empty_list_item_hint">Enter на пустом пункте возвращает обычный абзац</string>
 </resources>

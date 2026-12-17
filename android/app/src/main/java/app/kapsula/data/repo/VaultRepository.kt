@@ -260,6 +260,9 @@ class VaultRepository(
         }
         collect(folderId)
 
+        val notesToDelete = allNotes.filter { it.folderId in toDeleteFolders }.map { it.id }.toSet()
+        pendingDeletedFolders[folderId] = DeletedFolderSnapshot(toDeleteFolders, notesToDelete)
+
         val updatedFolders = allFolders.filter { it.id in toDeleteFolders }.map {
             it.copy(
                 deleted = true,
@@ -282,6 +285,43 @@ class VaultRepository(
         dao.upsertNotes(updatedNotes)
         scheduleSync()
     }
+
+    /** Restores a folder subtree deleted by the most recent [deleteFolderRecursive] call. */
+    suspend fun restoreDeletedFolder(folderId: String) = withContext(Dispatchers.IO) {
+        val snapshot = pendingDeletedFolders.remove(folderId) ?: return@withContext
+        val now = System.currentTimeMillis()
+        val allFolders = dao.getAllActiveFolders()
+        val allNotes = dao.getAllActiveNotes()
+        // getAllActive* excludes deleted rows, so fetch deleted rows directly for restore.
+        val foldersToRestore = snapshot.folderIds.mapNotNull { dao.getFolderById(it) }
+            .filter { it.deleted }
+            .map {
+                it.copy(
+                    deleted = false,
+                    updatedAt = now,
+                    baseVersion = it.baseVersion ?: it.version,
+                    version = it.version + 1,
+                    dirty = true
+                )
+            }
+        val notesToRestore = snapshot.noteIds.mapNotNull { dao.getNoteById(it) }
+            .filter { it.deleted }
+            .map {
+                it.copy(
+                    deleted = false,
+                    updatedAt = now,
+                    baseVersion = it.baseVersion ?: it.version,
+                    version = it.version + 1,
+                    dirty = true
+                )
+            }
+        dao.upsertFolders(foldersToRestore)
+        dao.upsertNotes(notesToRestore)
+        scheduleSync()
+    }
+
+    private data class DeletedFolderSnapshot(val folderIds: Set<String>, val noteIds: Set<String>)
+    private val pendingDeletedFolders = java.util.concurrent.ConcurrentHashMap<String, DeletedFolderSnapshot>()
 
     suspend fun createNote(folderId: String?, title: String, content: String): NoteItem = withContext(Dispatchers.IO) {
         val count = if (folderId == null) dao.countRootNotes() else dao.countNotesInFolder(folderId)
@@ -472,9 +512,24 @@ class VaultRepository(
         rawBytes: ByteArray,
         fileName: String = "image.jpg",
         mimeType: String = "image/jpeg"
+    ): AttachmentItem = addAttachment(noteId, rawBytes, fileName, mimeType, normalizeImage = true)
+
+    suspend fun addAudioAttachment(
+        noteId: String,
+        rawBytes: ByteArray,
+        fileName: String = "audio.m4a",
+        mimeType: String = "audio/mp4"
+    ): AttachmentItem = addAttachment(noteId, rawBytes, fileName, mimeType, normalizeImage = false)
+
+    private suspend fun addAttachment(
+        noteId: String,
+        rawBytes: ByteArray,
+        fileName: String,
+        mimeType: String,
+        normalizeImage: Boolean
     ): AttachmentItem = withContext(Dispatchers.IO) {
-        val processed = normalizeImageBytes(rawBytes)
-        val finalMime = if (processed.wasRecompressed) "image/jpeg" else mimeType
+        val processed = if (normalizeImage) normalizeImageBytes(rawBytes) else ProcessedImage(rawBytes, false)
+        val finalMime = if (normalizeImage && processed.wasRecompressed) "image/jpeg" else mimeType
         val id = UUID.randomUUID().toString()
         val encryptedBytes = crypto.encryptBytes(processed.bytes)
         attachmentFile(id).writeBytes(encryptedBytes)

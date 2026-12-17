@@ -124,4 +124,42 @@ class NoteFlagsAndTrashTest {
         assertTrue(found[0].pinned)
         assertTrue(found[0].favorite)
     }
+
+    @Test
+    fun deletingFolderCanBeUndoneRestoringFolderAndItsNotes() = runBlocking {
+        val folder = repo.createFolder(null, "Projects")
+        val note = repo.createNote(folder.id, "Plan", "body")
+        repo.deleteFolderRecursive(folder.id)
+        assertTrue(repo.observeFolders(null).first().isEmpty())
+        assertTrue(repo.observeNotes(folder.id).first().isEmpty())
+
+        repo.restoreDeletedFolder(folder.id)
+        val folders = repo.observeFolders(null).first()
+        assertEquals(listOf("Projects"), folders.map { it.name })
+        val notes = repo.observeNotes(folder.id).first()
+        assertEquals(listOf(note.id), notes.map { it.id })
+        assertEquals("body", notes[0].content)
+    }
+
+    @Test
+    fun audioAttachmentIsEncryptedOnDiskAndLoadsBack() = runBlocking {
+        val note = repo.createNote(null, "Voice", "")
+        val audio = byteArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
+        val att = repo.addAudioAttachment(note.id, audio, "voice.m4a", "audio/mp4")
+        assertEquals("audio/mp4", att.mimeType)
+        val loaded = repo.loadAttachmentBytes(att.id)
+        assertTrue(loaded != null && loaded.contentEquals(audio))
+        // Stored ciphertext must differ from plaintext bytes.
+        val onDisk = java.io.File(context.filesDir, "attachments/${att.id}.enc").readBytes()
+        assertFalse(onDisk.contentEquals(audio))
+        assertTrue(onDisk.size > audio.size)
+    }
+
+    @Test
+    fun newNoteCanStartWithEmptyParagraphContent() = runBlocking {
+        val note = repo.createNote(null, "Fresh", "")
+        assertEquals("", note.content)
+        val parsed = app.kapsula.ui.MarkdownDocument.parse(note.content)
+        assertTrue(parsed.isEmpty())
+    }
 }

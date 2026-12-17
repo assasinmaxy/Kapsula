@@ -17,12 +17,15 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,6 +60,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.TextFields
@@ -106,6 +110,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -121,6 +126,7 @@ import app.kapsula.data.repo.VaultRepository
 import app.kapsula.export.ImportExportManager
 import app.kapsula.export.SafeFileSaver
 import app.kapsula.export.StreamingSafWriter
+import app.kapsula.security.SecureSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
@@ -147,7 +153,10 @@ fun EditorScreen(
     repo: VaultRepository,
     importExport: ImportExportManager,
     noteId: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    startInEdit: Boolean = false,
+    initialScrollIndex: Int = 0,
+    onScrollIndexChanged: (Int) -> Unit = {}
 ) {
     SecureWindowEffect()
     val context = LocalContext.current
@@ -158,7 +167,7 @@ fun EditorScreen(
     var title by remember { mutableStateOf("") }
     var blocks by remember { mutableStateOf<List<MdBlock>>(emptyList()) }
     var sourceText by remember { mutableStateOf("") }
-    var mode by rememberSaveable { mutableStateOf(EditorMode.PREVIEW) }
+    var mode by rememberSaveable { mutableStateOf(if (startInEdit) EditorMode.EDIT else EditorMode.PREVIEW) }
     var showSource by rememberSaveable { mutableStateOf(false) }
     var documentEpoch by remember { mutableIntStateOf(0) }
     var readOnly by remember { mutableStateOf(false) }
@@ -176,7 +185,9 @@ fun EditorScreen(
     var viewerInitialId by remember { mutableStateOf<String?>(null) }
     var pendingPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingExportNote by remember { mutableStateOf<NoteItem?>(null) }
-
+    var showAudioRecorder by remember { mutableStateOf(false) }
+    var recordingActive by remember { mutableStateOf(false) }
+    val audioRecorder = remember { AudioRecorder(context) }
     // Debounced, serialized autosave (400 ms). New input cancels only the timer.
     val titleHolder = remember { arrayOf("") }
     val saver = remember(noteId) {
@@ -240,7 +251,10 @@ fun EditorScreen(
             title = loaded.title
             titleHolder[0] = loaded.title
             readOnly = loaded.readOnly
-            val parsed = MarkdownDocument.parse(loaded.content)
+            var parsed = MarkdownDocument.parse(loaded.content)
+            if (parsed.isEmpty() && (startInEdit || loaded.content.isEmpty())) {
+                parsed = listOf(MdBlock(kind = BlockKind.PARAGRAPH, text = ""))
+            }
             blocks = parsed
             sourceText = loaded.content
             lockedBlockKeys = repo.getBlockLockKeys(noteId)
@@ -259,12 +273,24 @@ fun EditorScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            audioRecorder.cancel()
             scope.launch { saver.flush() }
         }
     }
 
     // Migrate legacy attachment tags into block model on first edit.
     val currentMarkdown = MarkdownDocument.serialize(blocks)
+
+    /**
+     * Inserts a block before the block the cursor is currently in (or at the end
+     * when no block is focused).
+     */
+    fun insertBlockAtCursor(block: MdBlock, cursorIndex: Int = activeBlockIndex) {
+        val updated = blocks.toMutableList()
+        val position = if (cursorIndex in updated.indices) cursorIndex else updated.size
+        updated.add(position.coerceIn(0, updated.size), block)
+        onBlocksChanged(updated)
+    }
 
     fun insertBlock(block: MdBlock, afterIndex: Int = blocks.lastIndex) {
         val updated = blocks.toMutableList()
@@ -308,10 +334,64 @@ fun EditorScreen(
 
     // --- Inline formatting for the currently focused block is handled per-field.
 
-    fun insertAttachmentTag(att: AttachmentItem) {
-        val updated = blocks.toMutableList()
-        updated.add(MdBlock(kind = BlockKind.IMAGE, imageAlt = att.fileName, imageId = att.id))
-        onBlocksChanged(updated)
+    fun insertAttachmentTag(att: AttachmentItem, kind: BlockKind = BlockKind.IMAGE) {
+        insertBlockAtCursor(MdBlock(kind = kind, imageAlt = att.fileName, imageId = att.id))
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            showAudioRecorder = true
+        } else {
+            Toast.makeText(context, context.getString(R.string.audio_record_permission), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun startRecordingFlow() {
+        SecureSession.beginHandoff()
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.RECORD_AUDIO
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            SecureSession.endHandoff()
+            showAudioRecorder = true
+        } else {
+            audioPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    fun stopRecordingAndAttach() {
+        val file = audioRecorder.stop()
+        recordingActive = false
+        showAudioRecorder = false
+        if (file == null) return
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching { file.readBytes() }.also { file.delete() }.getOrNull()
+            }
+            if (bytes != null && bytes.isNotEmpty()) {
+                runCatching {
+                    repo.addAudioAttachment(noteId, bytes, "audio_${System.currentTimeMillis()}.m4a", "audio/mp4")
+                }.onSuccess { att ->
+                    insertAttachmentTag(att, BlockKind.AUDIO)
+                    reloadAttachments()
+                    Toast.makeText(context, context.getString(R.string.audio_attached), Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.audio_attach_failed, err.message ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    fun cancelRecording() {
+        audioRecorder.cancel()
+        recordingActive = false
+        showAudioRecorder = false
     }
 
     fun attachImageBytes(rawBytes: ByteArray, fileName: String, mimeType: String) {
@@ -357,15 +437,22 @@ fun EditorScreen(
 
     val pickImageLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
-    ) { uri -> handlePickedImageUri(uri) }
+    ) { uri ->
+        SecureSession.endHandoff()
+        handlePickedImageUri(uri)
+    }
 
     val openImageDocLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
-    ) { uri -> handlePickedImageUri(uri) }
+    ) { uri ->
+        SecureSession.endHandoff()
+        handlePickedImageUri(uri)
+    }
 
     val takePhotoLauncher = rememberLauncherForActivityResult(
         TakePictureWithPermissionsContract()
     ) { success ->
+        SecureSession.endHandoff()
         val photoFile = pendingPhotoPath?.let { File(it) }
         pendingPhotoPath = null
         if (!success || photoFile == null || !photoFile.exists()) {
@@ -398,6 +485,7 @@ fun EditorScreen(
     val exportNoteLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/markdown")
     ) { uri ->
+        SecureSession.endHandoff()
         val pending = pendingExportNote
         pendingExportNote = null
         if (uri == null) {
@@ -424,8 +512,12 @@ fun EditorScreen(
             .copy(title = currentTitle, content = markdownNow)
         val safe = currentTitle.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "note" }
         pendingExportNote = current
+        SecureSession.beginHandoff()
         runCatching { exportNoteLauncher.launch("$safe.md") }
-            .onFailure { performFallbackNoteExport(context, current) }
+            .onFailure {
+                SecureSession.endHandoff()
+                performFallbackNoteExport(context, current)
+            }
     }
 
     fun saveAndExit() {
@@ -614,7 +706,8 @@ fun EditorScreen(
                         },
                         onLinkClick = { url ->
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                        }
+                        },
+                        repo = repo
                     )
                 }
                 else -> {
@@ -626,7 +719,6 @@ fun EditorScreen(
                         readOnly = readOnly,
                         lockedBlockKeys = lockedBlockKeys,
                         bitmaps = decodedBitmaps,
-                        attachments = attachments,
                         onUpdateBlock = { index, transform -> updateBlock(index, transform) },
                         onDeleteBlock = { index -> deleteBlock(index) },
                         onToggleBlockLock = { index -> toggleBlockLock(index) },
@@ -644,8 +736,10 @@ fun EditorScreen(
                             )
                         },
                         onPickImage = {
+                            SecureSession.beginHandoff()
                             runCatching { pickImageLauncher.launch("image/*") }
                                 .onFailure { firstErr ->
+                                    SecureSession.endHandoff()
                                     if (firstErr is ActivityNotFoundException) {
                                         runCatching { openImageDocLauncher.launch(arrayOf("image/*")) }
                                             .onFailure { err ->
@@ -674,8 +768,10 @@ fun EditorScreen(
                                     photoFile
                                 )
                                 pendingPhotoPath = photoFile.absolutePath
+                                SecureSession.beginHandoff()
                                 takePhotoLauncher.launch(uri)
                             }.onFailure { err ->
+                                SecureSession.endHandoff()
                                 pendingPhotoPath?.let { File(it).delete() }
                                 pendingPhotoPath = null
                                 val msg = if (err is ActivityNotFoundException) {
@@ -686,7 +782,12 @@ fun EditorScreen(
                                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                             }
                         },
+                        onRecordAudio = { startRecordingFlow() },
                         onOpenImage = { id ->
+                            viewerAttachments = attachments
+                            viewerInitialId = id
+                        },
+                        onOpenAudio = { id ->
                             viewerAttachments = attachments
                             viewerInitialId = id
                         },
@@ -700,11 +801,38 @@ fun EditorScreen(
                                 onBlocksChanged(cleaned)
                                 reloadAttachments()
                             }
-                        }
+                        },
+                        onFocusedBlockChange = { index -> activeBlockIndex = index },
+                        repo = repo,
+                        attachments = attachments,
+                        initialScrollIndex = initialScrollIndex,
+                        onScrollIndexChanged = onScrollIndexChanged
                     )
                 }
             }
         }
+    }
+
+    if (showAudioRecorder) {
+        AudioRecorderDialog(
+            recording = recordingActive,
+            onStart = {
+                runCatching {
+                    audioRecorder.start()
+                    recordingActive = true
+                }.onFailure { err ->
+                    recordingActive = false
+                    showAudioRecorder = false
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.audio_attach_failed, err.message ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            },
+            onStop = { stopRecordingAndAttach() },
+            onCancel = { cancelRecording() }
+        )
     }
 
     if (showProperties) {
@@ -822,9 +950,11 @@ private fun PreviewContent(
     bitmaps: Map<String, ImageBitmap>,
     attachments: List<AttachmentItem>,
     onImageClick: (String) -> Unit,
-    onLinkClick: (String) -> Unit
+    onLinkClick: (String) -> Unit,
+    repo: VaultRepository
 ) {
-    val referencedIds = blocks.filter { it.kind == BlockKind.IMAGE }.map { it.imageId }.toSet()
+    val referencedIds = blocks.filter { it.kind == BlockKind.IMAGE || it.kind == BlockKind.AUDIO }
+        .map { it.imageId }.toSet()
     val unreferenced = attachments.filter { it.id !in referencedIds }
     Column(
         modifier = Modifier
@@ -863,8 +993,10 @@ private fun PreviewContent(
             MarkdownBlocksView(
                 blocks = blocks,
                 bitmaps = bitmaps,
+                attachments = attachments,
                 onImageClick = onImageClick,
-                onLinkClick = onLinkClick
+                onLinkClick = onLinkClick,
+                repo = repo
             )
         }
         if (unreferenced.isNotEmpty()) {
@@ -913,8 +1045,10 @@ private fun decodedBitmapImage(
 private fun MarkdownBlocksView(
     blocks: List<MdBlock>,
     bitmaps: Map<String, ImageBitmap>,
+    attachments: List<AttachmentItem>,
     onImageClick: (String) -> Unit,
-    onLinkClick: (String) -> Unit
+    onLinkClick: (String) -> Unit,
+    repo: VaultRepository
 ) {
     val linkColor = MaterialTheme.colorScheme.primary
     val codeBg = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -1052,6 +1186,16 @@ private fun MarkdownBlocksView(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+                BlockKind.AUDIO -> {
+                    val att = attachments.firstOrNull { it.id == block.imageId }
+                    AudioBlockPlayer(
+                        attachment = att,
+                        attachmentId = block.imageId,
+                        repo = repo,
+                        locked = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 BlockKind.DIVIDER -> HorizontalDivider(
                     color = colors.outlineVariant,
                     modifier = Modifier.padding(vertical = KapsulaDimens.space2)
@@ -1163,7 +1307,6 @@ private fun EditContent(
     readOnly: Boolean,
     lockedBlockKeys: Set<String>,
     bitmaps: Map<String, ImageBitmap>,
-    attachments: List<AttachmentItem>,
     onUpdateBlock: (Int, (MdBlock) -> MdBlock) -> Unit,
     onDeleteBlock: (Int) -> Unit,
     onToggleBlockLock: (Int) -> Unit,
@@ -1172,12 +1315,37 @@ private fun EditContent(
     onInsertTable: () -> Unit,
     onPickImage: () -> Unit,
     onTakePhoto: () -> Unit,
+    onRecordAudio: () -> Unit,
     onOpenImage: (String) -> Unit,
-    onDeleteAttachment: (AttachmentItem) -> Unit
+    onOpenAudio: (String) -> Unit,
+    onDeleteAttachment: (AttachmentItem) -> Unit,
+    onFocusedBlockChange: (Int) -> Unit,
+    repo: VaultRepository,
+    attachments: List<AttachmentItem>,
+    initialScrollIndex: Int = 0,
+    onScrollIndexChanged: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     var activeIndex by remember { mutableStateOf(-1) }
     var toolbarMenuIndex by remember { mutableStateOf<Int?>(null) }
+    var focusedIndex by remember { mutableStateOf(-1) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState(
+        initialFirstVisibleItemIndex = initialScrollIndex.coerceAtLeast(0)
+    )
+    LaunchedEffect(listState.firstVisibleItemIndex) {
+        onScrollIndexChanged(listState.firstVisibleItemIndex)
+    }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+
+    // When the keyboard opens, bring the focused block into view above it.
+    val imeBottom = with(androidx.compose.ui.platform.LocalDensity.current) {
+        androidx.compose.foundation.layout.WindowInsets.ime.getBottom(this)
+    }
+    LaunchedEffect(imeBottom) {
+        if (imeBottom > 0 && focusedIndex in blocks.indices) {
+            listState.animateScrollToItem(focusedIndex)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Title field: editable plain text with strong typographic hierarchy.
@@ -1215,6 +1383,7 @@ private fun EditContent(
         HairlineDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -1231,6 +1400,8 @@ private fun EditContent(
                     block = block,
                     locked = locked,
                     bitmaps = bitmaps,
+                    attachments = attachments,
+                    repo = repo,
                     menuExpanded = activeIndex == index && toolbarMenuIndex == null,
                     onMenuClick = {
                         activeIndex = index
@@ -1255,24 +1426,42 @@ private fun EditContent(
                         onUpdateBlock(index) { converted }
                     },
                     onUpdate = { transform -> onUpdateBlock(index, transform) },
-                    onOpenImage = onOpenImage
-                )
-            }
-            item(key = "insert_row_$epoch") {
-                InsertBlockBar(
-                    enabled = !readOnly,
-                    onInsert = { newBlock ->
-                        onBlocksChanged(blocks + newBlock)
+                    onOpenImage = onOpenImage,
+                    onOpenAudio = onOpenAudio,
+                    onFocused = {
+                        focusedIndex = index
+                        onFocusedBlockChange(index)
                     },
-                    onInsertTable = onInsertTable,
-                    onPickImage = onPickImage,
-                    onTakePhoto = onTakePhoto
+                    onEnterSplit = { newText ->
+                        val split = MarkdownDocument.splitOnEnter(blocks, index, newText)
+                        if (split != null) {
+                            onBlocksChanged(split)
+                            true
+                        } else {
+                            false
+                        }
+                    }
                 )
             }
             item(key = "bottom_spacer_$epoch") {
-                Spacer(Modifier.height(96.dp))
+                Spacer(Modifier.height(120.dp))
             }
         }
+
+        // Persistent add-block panel, kept above the keyboard.
+        InsertBlockBar(
+            enabled = !readOnly,
+            onInsert = { newBlock ->
+                val position = if (focusedIndex in blocks.indices) focusedIndex else blocks.size
+                val updated = blocks.toMutableList()
+                updated.add(position.coerceIn(0, updated.size), newBlock)
+                onBlocksChanged(updated)
+            },
+            onInsertTable = onInsertTable,
+            onPickImage = onPickImage,
+            onTakePhoto = onTakePhoto,
+            onRecordAudio = onRecordAudio
+        )
     }
 }
 
@@ -1281,6 +1470,8 @@ private fun BlockEditorItem(
     block: MdBlock,
     locked: Boolean,
     bitmaps: Map<String, ImageBitmap>,
+    attachments: List<AttachmentItem>,
+    repo: VaultRepository,
     menuExpanded: Boolean,
     onMenuClick: () -> Unit,
     onMenuDismiss: () -> Unit,
@@ -1288,7 +1479,10 @@ private fun BlockEditorItem(
     onDelete: () -> Unit,
     onConvert: (BlockKind) -> Unit,
     onUpdate: ((MdBlock) -> MdBlock) -> Unit,
-    onOpenImage: (String) -> Unit
+    onOpenImage: (String) -> Unit,
+    onOpenAudio: (String) -> Unit,
+    onFocused: () -> Unit,
+    onEnterSplit: (String) -> Boolean
 ) {
     val colors = MaterialTheme.colorScheme
     val inlineCodeBg = colors.surfaceContainerHigh
@@ -1320,28 +1514,32 @@ private fun BlockEditorItem(
                         enabled = !locked,
                         textStyle = MaterialTheme.typography.headlineSmall.copy(color = colors.onBackground),
                         placeholder = stringResource(R.string.heading_placeholder),
-                        onRawChange = { value -> onUpdate { it.copy(text = value) } }
+                        onRawChange = { value -> onUpdate { it.copy(text = value) } },
+                        onFocused = onFocused
                     )
                     BlockKind.HEADING_2 -> InlineFormattedField(
                         raw = block.text,
                         enabled = !locked,
                         textStyle = MaterialTheme.typography.titleLarge.copy(color = colors.onBackground),
                         placeholder = stringResource(R.string.heading_placeholder),
-                        onRawChange = { value -> onUpdate { it.copy(text = value) } }
+                        onRawChange = { value -> onUpdate { it.copy(text = value) } },
+                        onFocused = onFocused
                     )
                     BlockKind.HEADING_3 -> InlineFormattedField(
                         raw = block.text,
                         enabled = !locked,
                         textStyle = MaterialTheme.typography.titleMedium.copy(color = colors.onBackground),
                         placeholder = stringResource(R.string.heading_placeholder),
-                        onRawChange = { value -> onUpdate { it.copy(text = value) } }
+                        onRawChange = { value -> onUpdate { it.copy(text = value) } },
+                        onFocused = onFocused
                     )
                     BlockKind.PARAGRAPH -> InlineFormattedField(
                         raw = block.text,
                         enabled = !locked,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
                         placeholder = stringResource(R.string.paragraph_placeholder),
-                        onRawChange = { value -> onUpdate { it.copy(text = value) } }
+                        onRawChange = { value -> onUpdate { it.copy(text = value) } },
+                        onFocused = onFocused
                     )
                     BlockKind.BULLET -> Row(verticalAlignment = Alignment.Top) {
                         Box(modifier = Modifier.width(20.dp).padding(top = 12.dp)) {
@@ -1358,6 +1556,8 @@ private fun BlockEditorItem(
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
                             placeholder = stringResource(R.string.list_item_placeholder),
                             onRawChange = { value -> onUpdate { it.copy(text = value) } },
+                            onFocused = onFocused,
+                            onEnterSplit = onEnterSplit,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -1374,6 +1574,8 @@ private fun BlockEditorItem(
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
                             placeholder = stringResource(R.string.list_item_placeholder),
                             onRawChange = { value -> onUpdate { it.copy(text = value) } },
+                            onFocused = onFocused,
+                            onEnterSplit = onEnterSplit,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -1392,6 +1594,8 @@ private fun BlockEditorItem(
                             ),
                             placeholder = stringResource(R.string.checklist_item_placeholder),
                             onRawChange = { value -> onUpdate { it.copy(text = value) } },
+                            onFocused = onFocused,
+                            onEnterSplit = onEnterSplit,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -1412,6 +1616,7 @@ private fun BlockEditorItem(
                             ),
                             placeholder = stringResource(R.string.quote_placeholder),
                             onRawChange = { value -> onUpdate { it.copy(text = value) } },
+                            onFocused = onFocused,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -1468,6 +1673,13 @@ private fun BlockEditorItem(
                             }
                         }
                     }
+                    BlockKind.AUDIO -> AudioBlockPlayer(
+                        attachment = attachments.firstOrNull { it.id == block.imageId },
+                        attachmentId = block.imageId,
+                        repo = repo,
+                        locked = locked,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     BlockKind.DIVIDER -> HorizontalDivider(
                         color = colors.outlineVariant,
                         modifier = Modifier.padding(vertical = KapsulaDimens.space2)
@@ -1583,7 +1795,9 @@ private fun InlineFormattedField(
     textStyle: androidx.compose.ui.text.TextStyle,
     placeholder: String,
     onRawChange: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onFocused: () -> Unit = {},
+    onEnterSplit: ((String) -> Boolean)? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val transformation = remember(colors.primary, colors.surfaceContainerHigh) {
@@ -1619,6 +1833,14 @@ private fun InlineFormattedField(
         BasicTextField(
             value = field,
             onValueChange = { next ->
+                if (onEnterSplit != null && next.text.contains('\n')) {
+                    val handled = onEnterSplit(next.text)
+                    if (handled) {
+                        val before = next.text.substringBefore('\n')
+                        field = TextFieldValue(before, TextRange(before.length))
+                        return@BasicTextField
+                    }
+                }
                 field = next
                 if (next.text != raw) onRawChange(next.text)
             },
@@ -1630,7 +1852,10 @@ private fun InlineFormattedField(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 4.dp)
-                .onFocusChanged { state -> fieldFocused = state.isFocused }
+                .onFocusChanged { state ->
+                    fieldFocused = state.isFocused
+                    if (state.isFocused) onFocused()
+                }
                 .semantics { contentDescription = placeholder },
             decorationBox = { inner ->
                 Box {
@@ -1703,11 +1928,12 @@ private fun BlockTableEditor(
     ) {
         Column {
             for (row in 0 until totalRows) {
-                if (row > 0) HorizontalDivider(color = colors.outlineVariant)
+                if (row > 0) HorizontalDivider(thickness = 1.dp, color = colors.outline)
                 Row(
                     modifier = Modifier.background(
                         if (row == 0) colors.surfaceContainerHigh else Color.Transparent
-                    )
+                    ),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     for (col in 0 until table.columns.coerceAtLeast(1)) {
                         val cellValue = table.cell(row, col)
@@ -1737,6 +1963,51 @@ private fun BlockTableEditor(
                             )
                         }
                         if (col < table.columns - 1) VerticalCellDivider()
+                    }
+                    if (!locked && row > 0 && table.rows.size > 1) {
+                        IconButton(
+                            onClick = { onUpdate(table.removeRow(row)) },
+                            modifier = Modifier
+                                .size(KapsulaDimens.touchTarget)
+                                .semantics { contentDescription = "Delete row" }
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            if (!locked && table.columns > 1) {
+                HorizontalDivider(thickness = 1.dp, color = colors.outline)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space1)
+                ) {
+                    for (col in 0 until table.columns) {
+                        TextButton(
+                            onClick = { onUpdate(table.removeColumn(col)) },
+                            modifier = Modifier.semantics {
+                                contentDescription = "Delete column ${col + 1}"
+                            }
+                        ) {
+                            Text(
+                                text = "${col + 1}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant
+                            )
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1783,78 +2054,92 @@ private fun TableActionButton(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InsertBlockBar(
     enabled: Boolean,
     onInsert: (MdBlock) -> Unit,
     onInsertTable: () -> Unit,
     onPickImage: () -> Unit,
-    onTakePhoto: () -> Unit
+    onTakePhoto: () -> Unit,
+    onRecordAudio: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     if (!enabled) return
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = KapsulaDimens.space2),
-        verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+    Surface(
+        color = colors.surface,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Text(
-            text = stringResource(R.string.insert_block_label),
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.onSurfaceVariant
-        )
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
+            verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
         ) {
-            InsertChip(
-                icon = Icons.Default.TextFields,
-                label = stringResource(R.string.style_paragraph),
-                onClick = { onInsert(MdBlock(BlockKind.PARAGRAPH)) }
+            Text(
+                text = stringResource(R.string.insert_block_label),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant
             )
-            InsertChip(
-                icon = Icons.AutoMirrored.Filled.FormatListBulleted,
-                label = stringResource(R.string.fmt_bullet_list),
-                onClick = { onInsert(MdBlock(BlockKind.BULLET)) }
-            )
-            InsertChip(
-                icon = Icons.Default.FormatListNumbered,
-                label = stringResource(R.string.fmt_numbered_list),
-                onClick = { onInsert(MdBlock(BlockKind.NUMBERED, number = 1)) }
-            )
-            InsertChip(
-                icon = Icons.Default.CheckBox,
-                label = stringResource(R.string.style_checklist),
-                onClick = { onInsert(MdBlock(BlockKind.CHECKLIST)) }
-            )
-            InsertChip(
-                icon = Icons.Default.FormatQuote,
-                label = stringResource(R.string.style_quote),
-                onClick = { onInsert(MdBlock(BlockKind.QUOTE)) }
-            )
-            InsertChip(
-                icon = Icons.Default.Code,
-                label = stringResource(R.string.style_code),
-                onClick = { onInsert(MdBlock(BlockKind.CODE)) }
-            )
-            InsertChip(
-                icon = Icons.Default.TableChart,
-                label = stringResource(R.string.fmt_table),
-                onClick = onInsertTable
-            )
-            InsertChip(
-                icon = Icons.Default.Image,
-                label = stringResource(R.string.fmt_add_image),
-                onClick = onPickImage
-            )
-            InsertChip(
-                icon = Icons.Default.CameraAlt,
-                label = stringResource(R.string.fmt_take_photo),
-                onClick = onTakePhoto
-            )
+            androidx.compose.foundation.layout.FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2),
+                verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2),
+                maxItemsInEachRow = 3
+            ) {
+                InsertChip(
+                    icon = Icons.Default.TextFields,
+                    label = stringResource(R.string.style_paragraph),
+                    onClick = { onInsert(MdBlock(BlockKind.PARAGRAPH)) },
+                )
+                InsertChip(
+                    icon = Icons.AutoMirrored.Filled.FormatListBulleted,
+                    label = stringResource(R.string.fmt_bullet_list),
+                    onClick = { onInsert(MdBlock(BlockKind.BULLET)) },
+                )
+                InsertChip(
+                    icon = Icons.Default.FormatListNumbered,
+                    label = stringResource(R.string.fmt_numbered_list),
+                    onClick = { onInsert(MdBlock(BlockKind.NUMBERED, number = 1)) },
+                )
+                InsertChip(
+                    icon = Icons.Default.CheckBox,
+                    label = stringResource(R.string.style_checklist),
+                    onClick = { onInsert(MdBlock(BlockKind.CHECKLIST)) },
+                )
+                InsertChip(
+                    icon = Icons.Default.FormatQuote,
+                    label = stringResource(R.string.style_quote),
+                    onClick = { onInsert(MdBlock(BlockKind.QUOTE)) },
+                )
+                InsertChip(
+                    icon = Icons.Default.Code,
+                    label = stringResource(R.string.style_code),
+                    onClick = { onInsert(MdBlock(BlockKind.CODE)) },
+                )
+                InsertChip(
+                    icon = Icons.Default.TableChart,
+                    label = stringResource(R.string.fmt_table),
+                    onClick = onInsertTable,
+                )
+                InsertChip(
+                    icon = Icons.Default.Image,
+                    label = stringResource(R.string.fmt_add_image),
+                    onClick = onPickImage,
+                )
+                InsertChip(
+                    icon = Icons.Default.CameraAlt,
+                    label = stringResource(R.string.fmt_take_photo),
+                    onClick = onTakePhoto,
+                )
+                InsertChip(
+                    icon = Icons.Default.Mic,
+                    label = stringResource(R.string.fmt_audio),
+                    onClick = onRecordAudio,
+                )
+            }
         }
     }
 }
@@ -1863,19 +2148,20 @@ private fun InsertBlockBar(
 private fun InsertChip(
     icon: ImageVector,
     label: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(percent = 50),
+        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier
+        modifier = modifier
             .heightIn(min = KapsulaDimens.touchTarget)
-            .clip(RoundedCornerShape(percent = 50))
+            .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
             .clickable(onClick = onClick)
             .semantics { contentDescription = label }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -1887,8 +2173,10 @@ private fun InsertChip(
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1948,4 +2236,50 @@ private fun ToolbarIconButton(
     ) {
         Icon(icon, contentDescription = description, modifier = Modifier.size(20.dp))
     }
+}
+
+@Composable
+private fun AudioRecorderDialog(
+    recording: Boolean,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onCancel: () -> Unit
+) {
+    LaunchedEffect(Unit) {
+        if (!recording) onStart()
+    }
+    AlertDialog(
+        onDismissRequest = { onCancel() },
+        title = { Text(stringResource(R.string.audio_recording_title)) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                ) {
+                    Icon(
+                        Icons.Default.Mic,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text(
+                        text = if (recording) stringResource(R.string.audio_recording_title)
+                        else stringResource(R.string.loading),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (recording) onStop() }) {
+                Text(stringResource(R.string.audio_stop))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { onCancel() }) {
+                Text(stringResource(R.string.audio_cancel))
+            }
+        }
+    )
 }

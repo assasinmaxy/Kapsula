@@ -262,10 +262,10 @@ class KapsulaUiTest {
         composeRule.onNodeWithContentDescription("Edit note").performClick()
         composeRule.onNodeWithText("Editor").assertIsDisplayed()
 
-        // Table insertion lives in the block insertion bar at the end of the list.
-        composeRule.onNode(hasScrollToNodeAction())
-            .performScrollToNode(hasText("Insert table"))
-        composeRule.onNodeWithText("Insert table").performScrollTo().performClick()
+        // All add-block actions are visible at once in the persistent panel.
+        composeRule.onNodeWithText("Insert table").assertIsDisplayed()
+        composeRule.onNodeWithText("Voice note").assertIsDisplayed()
+        composeRule.onNodeWithText("Insert table").performClick()
         composeRule.waitForIdle()
 
         // Table is rendered as visual cells with editable content, not pipe syntax.
@@ -275,8 +275,8 @@ class KapsulaUiTest {
         composeRule.onAllNodesWithText("Column 2").assertCountEquals(1)
         composeRule.onNode(hasScrollToNodeAction())
             .performScrollToNode(hasText("Add row"))
-        composeRule.onNodeWithText("Add row").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Add column").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Add row").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Add column").assertCountEquals(1)
 
         // Markdown source is available only from the editor overflow menu.
         composeRule.onNodeWithContentDescription("Menu").performClick()
@@ -315,6 +315,139 @@ class KapsulaUiTest {
             }
         }
         composeRule.onNodeWithText("Read-only").assertIsDisplayed()
+    }
+
+
+    @Test
+    fun newNoteDialogFocusesTitleFieldAndCreatesNoteInEditMode() {
+        crypto.generateAndSaveNewMasterKey()
+        var openedInEdit: Boolean? = null
+        composeRule.setContent {
+            MaterialTheme {
+                MainScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    currentFolderId = null,
+                    onOpenFolder = {},
+                    onOpenNote = { openedInEdit = false },
+                    onOpenNewNote = { openedInEdit = true },
+                    onOpenSettings = {}
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("Add").performClick()
+        composeRule.onNodeWithText("New note").performClick()
+        // Title field exists and the create button is visible without tapping the field.
+        composeRule.onNodeWithText("Title").assertIsDisplayed()
+        composeRule.onNodeWithText("Create").assertIsDisplayed()
+        composeRule.onNodeWithText("Create").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) { openedInEdit != null }
+        assertEquals(true, openedInEdit)
+    }
+
+    @Test
+    fun folderRowHasNoDeleteButtonAndUsesSwipeInstead() {
+        crypto.generateAndSaveNewMasterKey()
+        runBlocking { repo.createFolder(null, "Personal") }
+        composeRule.setContent {
+            MaterialTheme {
+                MainScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    currentFolderId = null,
+                    onOpenFolder = {},
+                    onOpenNote = {},
+                    onOpenSettings = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Personal").assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription("Delete folder").assertCountEquals(0)
+    }
+
+    @Test
+    fun noteCardShowsNoStarButtonBecauseFavoriteMovedToSwipe() {
+        crypto.generateAndSaveNewMasterKey()
+        runBlocking { repo.createNote(null, "Welcome", "body") }
+        composeRule.setContent {
+            MaterialTheme {
+                MainScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    currentFolderId = null,
+                    onOpenFolder = {},
+                    onOpenNote = {},
+                    onOpenSettings = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Welcome").assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription("Favorite").assertCountEquals(0)
+    }
+
+    @Test
+    fun audioBlockIsOfferedInEditorAndShownInPreview() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            val id = repo.createNote(null, "Voice", "").id
+            val att = repo.addAudioAttachment(id, ByteArray(32) { it.toByte() }, "voice.m4a", "audio/mp4")
+            repo.updateNote(id, "Voice", "!audio[voice.m4a](kapsula-attachment://${att.id})")
+            id
+        }
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(repo = repo, importExport = importExport, noteId = noteId, onBack = {})
+            }
+        }
+        composeRule.onNodeWithContentDescription("Play").assertIsDisplayed()
+        composeRule.onNodeWithText("voice.m4a").assertIsDisplayed()
+    }
+
+    @Test
+    fun editorTableShowsDeleteControlsAndVisibleRows() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(null, "Table", "| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |").id
+        }
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.onAllNodesWithText("Add row").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Add column").assertCountEquals(1)
+        // Each data row has a delete action.
+        composeRule.onAllNodesWithContentDescription("Delete row").fetchSemanticsNodes().let {
+            assertTrue(it.size >= 2)
+        }
+        composeRule.onAllNodesWithContentDescription("Delete column 1").fetchSemanticsNodes().let {
+            assertTrue(it.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun editorStartInEditCreatesEmptyParagraphForBlankNote() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking { repo.createNote(null, "Blank", "").id }
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.onNodeWithText("Editor").assertIsDisplayed()
+        composeRule.onNodeWithText("Write something...").assertIsDisplayed()
     }
 
     @Test

@@ -244,4 +244,22 @@
     <string name="image_unavailable">Image unavailable</string>
     <string name="loading">Loading...</string>
     <string name="viewer_zoom_hint">Pinch or double-tap to zoom</string>
+    <string name="folder_deleted">Folder "%1$s" deleted</string>
+    <string name="removed_from_favorites">"%1$s" removed from favorites</string>
+    <string name="added_to_favorites">"%1$s" added to favorites</string>
+    <string name="favorite_label">Favorite</string>
+    <string name="fmt_audio">Voice note</string>
+    <string name="audio_attach_failed">Could not attach audio: %1$s</string>
+    <string name="audio_record_permission">Microphone permission is required to record audio</string>
+    <string name="audio_recording_title">Recording audio</string>
+    <string name="audio_stop">Stop</string>
+    <string name="audio_cancel">Cancel</string>
+    <string name="audio_play">Play</string>
+    <string name="audio_pause">Pause</string>
+    <string name="audio_attached">Audio attached</string>
+    <string name="audio_missing">Audio unavailable</string>
+    <string name="table_delete_row">Delete row</string>
+    <string name="table_delete_column">Delete column</string>
+    <string name="insert_before_block">Insert before this block</string>
+    <string name="enter_on_empty_list_item_hint">Press Enter on an empty item to return to a paragraph</string>
 </resources>

@@ -16,6 +16,7 @@ enum class BlockKind {
     CODE,
     TABLE,
     IMAGE,
+    AUDIO,
     DIVIDER
 }
 
@@ -99,9 +100,14 @@ data class MdBlock(
 object MarkdownDocument {
 
     private val IMAGE_LINE = Regex("^!\\[([^\\]]*)]\\(kapsula-attachment://([A-Za-z0-9_-]+)\\)$")
+    private val AUDIO_LINE = Regex("^!audio\\[([^\\]]*)]\\(kapsula-attachment://([A-Za-z0-9_-]+)\\)$")
     private val NUMBERED_LINE = Regex("^(\\d+)\\.\\s+(.*)$")
     private val CHECK_OPEN = Regex("^(?:[-*+]\\s+\\[\\s]\\s+|•\\s+\\[\\s]\\s+|\\[\\s]\\s+|☐\\s+)(.*)$")
     private val CHECK_DONE = Regex("^(?:[-*+]\\s+\\[[xX]]\\s+|•\\s+\\[[xX]]\\s+|\\[[xX]]\\s+|☑\\s+)(.*)$")
+    // Tolerant variants also accept a checkbox with no trailing space (empty item)
+    // and checkbox-like bracket text such as `- [] task` / `- [x]task`.
+    private val CHECK_EMPTY_OPEN = Regex("^(?:[-*+]\\s*\\[\\s]|•\\s*\\[\\s])\\s*$")
+    private val CHECK_EMPTY_DONE = Regex("^(?:[-*+]\\s*\\[[xX]]|•\\s*\\[[xX]])\\s*$")
     private val SEPARATOR_CELL = Regex("^:?-{2,}:?$")
 
     fun parse(markdown: String): List<MdBlock> {
@@ -141,6 +147,20 @@ object MarkdownDocument {
             // Horizontal rule
             if (trimmed == "---" || trimmed == "***" || trimmed == "___") {
                 blocks.add(MdBlock(kind = BlockKind.DIVIDER))
+                i++
+                continue
+            }
+
+            // Encrypted audio attachment
+            val audioMatch = AUDIO_LINE.matchEntire(trimmed)
+            if (audioMatch != null) {
+                blocks.add(
+                    MdBlock(
+                        kind = BlockKind.AUDIO,
+                        imageAlt = audioMatch.groupValues[1],
+                        imageId = audioMatch.groupValues[2]
+                    )
+                )
                 i++
                 continue
             }
@@ -197,6 +217,20 @@ object MarkdownDocument {
                 continue
             }
 
+            // Tolerant bracket checklists: "[] text", "[x] text" (also without dash)
+            val bracketOpen = Regex("^\\[\\s]\\s*(.*)$").matchEntire(trimmed)
+            if (bracketOpen != null) {
+                blocks.add(MdBlock(BlockKind.CHECKLIST, text = bracketOpen.groupValues[1], checked = false))
+                i++
+                continue
+            }
+            val bracketDone = Regex("^\\[[xX]]\\s*(.*)$").matchEntire(trimmed)
+            if (bracketDone != null) {
+                blocks.add(MdBlock(BlockKind.CHECKLIST, text = bracketDone.groupValues[1], checked = true))
+                i++
+                continue
+            }
+
             // Checklists (legacy and standard markers)
             val done = CHECK_DONE.matchEntire(trimmed)
             if (done != null) {
@@ -207,6 +241,18 @@ object MarkdownDocument {
             val open = CHECK_OPEN.matchEntire(trimmed)
             if (open != null) {
                 blocks.add(MdBlock(BlockKind.CHECKLIST, text = open.groupValues[1], checked = false))
+                i++
+                continue
+            }
+
+            // Empty checkbox items without trailing space (e.g. "- [ ]")
+            if (CHECK_EMPTY_DONE.matches(trimmed)) {
+                blocks.add(MdBlock(BlockKind.CHECKLIST, text = "", checked = true))
+                i++
+                continue
+            }
+            if (CHECK_EMPTY_OPEN.matches(trimmed)) {
+                blocks.add(MdBlock(BlockKind.CHECKLIST, text = "", checked = false))
                 i++
                 continue
             }
@@ -222,6 +268,20 @@ object MarkdownDocument {
                     else -> trimmed.removePrefix("+ ")
                 }
                 blocks.add(MdBlock(BlockKind.BULLET, text = text))
+                i++
+                continue
+            }
+
+            // Legacy corruption: numbered item whose text starts with a checkbox bracket
+            val numberedCheck = Regex("^(\\d+)\\.\\s+\\[([ xX]?)]\\s*(.*)$").matchEntire(trimmed)
+            if (numberedCheck != null) {
+                blocks.add(
+                    MdBlock(
+                        kind = BlockKind.CHECKLIST,
+                        text = numberedCheck.groupValues[3],
+                        checked = numberedCheck.groupValues[2].equals("x", ignoreCase = true)
+                    )
+                )
                 i++
                 continue
             }
@@ -265,6 +325,7 @@ object MarkdownDocument {
         if (trimmed.startsWith("☐ ") || trimmed.startsWith("☑ ")) return true
         if (NUMBERED_LINE.matches(trimmed)) return true
         if (IMAGE_LINE.matches(trimmed)) return true
+        if (AUDIO_LINE.matches(trimmed)) return true
         return false
     }
 
@@ -296,7 +357,38 @@ object MarkdownDocument {
         BlockKind.CODE -> "```${block.language}\n${block.code}\n```"
         BlockKind.TABLE -> renderTable(block.table ?: MdTable(listOf("Column 1", "Column 2"), emptyList()))
         BlockKind.IMAGE -> "![${block.imageAlt}]($ATTACHMENT_SCHEME${block.imageId})"
+        BlockKind.AUDIO -> "!audio[${block.imageAlt}]($ATTACHMENT_SCHEME${block.imageId})"
         BlockKind.DIVIDER -> "---"
+    }
+
+    /**
+     * Applies an Enter key within a list block: the current item keeps the text
+     * before the line break and a new sibling item is inserted after it with the
+     * remaining text. Numbered items increment, checklist items start unchecked.
+     * Pressing Enter on an empty item converts it to a plain paragraph instead.
+     */
+    fun splitOnEnter(blocks: List<MdBlock>, index: Int, newText: String): List<MdBlock>? {
+        val block = blocks.getOrNull(index) ?: return null
+        val breakAt = newText.indexOf('\n')
+        if (breakAt < 0) return null
+        if (block.kind != BlockKind.BULLET && block.kind != BlockKind.NUMBERED && block.kind != BlockKind.CHECKLIST) {
+            return null
+        }
+        val before = newText.substring(0, breakAt)
+        val after = newText.substring(breakAt + 1)
+        val updated = blocks.toMutableList()
+        if (before.isEmpty() && after.isEmpty()) {
+            updated[index] = MdBlock(kind = BlockKind.PARAGRAPH, text = "")
+            return updated
+        }
+        updated[index] = block.copy(text = before)
+        val next = when (block.kind) {
+            BlockKind.NUMBERED -> MdBlock(kind = BlockKind.NUMBERED, number = block.number + 1, text = after)
+            BlockKind.CHECKLIST -> MdBlock(kind = BlockKind.CHECKLIST, text = after, checked = false)
+            else -> MdBlock(kind = BlockKind.BULLET, text = after)
+        }
+        updated.add(index + 1, next)
+        return updated
     }
 
     fun renderTable(table: MdTable): String {

@@ -1,18 +1,19 @@
 package app.kapsula.security
 
 /**
- * Bounded handoff between Kapsula and a system picker/viewer.
- *
- * While the user is inside a system dialog (file save picker, external image
- * viewer) the activity is stopped. Without a handoff the auto-lock would throw
- * the user back to the PIN screen the moment they pick a destination. The
- * handoff is deliberately short-lived so an abandoned flow still re-locks.
+ * Bounded handoff between Kapsula and a system picker/viewer, plus a short
+ * grace period so brief app switches do not immediately demand biometrics.
  */
 object SecureSession {
     const val DEFAULT_HANDOFF_MS = 120_000L
+    /** Returning within this window does not re-lock the vault. */
+    const val IDLE_GRACE_MS = 60_000L
 
     @Volatile
     private var handoffUntilMs: Long = 0L
+
+    @Volatile
+    private var backgroundedAtMs: Long = 0L
 
     @Volatile
     var lockRequested: Boolean = false
@@ -20,6 +21,7 @@ object SecureSession {
 
     fun beginHandoff(durationMs: Long = DEFAULT_HANDOFF_MS) {
         handoffUntilMs = System.currentTimeMillis() + durationMs.coerceIn(1_000L, 300_000L)
+        backgroundedAtMs = 0L
         lockRequested = false
     }
 
@@ -37,9 +39,25 @@ object SecureSession {
         return true
     }
 
-    /** Called when the app goes to background; requests re-lock unless a handoff is active. */
+    /** Called when the app goes to background; records the moment of leaving. */
     fun onAppBackgrounded(nowMs: Long = System.currentTimeMillis()) {
-        if (!isHandoffActive(nowMs)) {
+        if (isHandoffActive(nowMs)) return
+        backgroundedAtMs = nowMs
+    }
+
+    /**
+     * Called when the app returns to the foreground. Requests a lock only if the
+     * user was away longer than [IDLE_GRACE_MS] and no system-picker handoff is active.
+     */
+    fun onAppForegrounded(nowMs: Long = System.currentTimeMillis()) {
+        if (isHandoffActive(nowMs)) {
+            backgroundedAtMs = 0L
+            return
+        }
+        val leftAt = backgroundedAtMs
+        backgroundedAtMs = 0L
+        if (leftAt == 0L) return
+        if (nowMs - leftAt >= IDLE_GRACE_MS) {
             lockRequested = true
         }
     }
@@ -52,6 +70,7 @@ object SecureSession {
 
     fun reset() {
         handoffUntilMs = 0L
+        backgroundedAtMs = 0L
         lockRequested = false
     }
 }

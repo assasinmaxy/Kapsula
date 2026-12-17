@@ -82,6 +82,30 @@ fun clampPan(offset: Offset, zoom: Float, viewport: IntSize): Offset {
     )
 }
 
+/**
+ * Computes the pan offset after a zoom change so the content point under
+ * [centroid] (screen px) stays fixed while [pan] (screen px) is applied.
+ * The image layer is scaled about the viewport centre.
+ */
+fun zoomPan(
+    offset: Offset,
+    oldZoom: Float,
+    newZoom: Float,
+    centroid: Offset,
+    pan: Offset,
+    viewport: IntSize
+): Offset {
+    if (newZoom <= 1f) return Offset.Zero
+    val scale = newZoom / oldZoom
+    val center = Offset(viewport.width / 2f, viewport.height / 2f)
+    val gc = centroid - center
+    val next = Offset(
+        gc.x * (1f - scale) + offset.x * scale + pan.x,
+        gc.y * (1f - scale) + offset.y * scale + pan.y
+    )
+    return clampPan(next, newZoom, viewport)
+}
+
 /** Supplies decrypted image bitmaps to the viewer, cached per attachment id. */
 class AttachmentBitmapStore {
     private val cache = HashMap<String, ImageBitmap>()
@@ -312,18 +336,9 @@ private fun ZoomableImage(
     var offset by remember { mutableStateOf(Offset.Zero) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
 
-    fun applyZoom(newZoom: Float, centroid: Offset = Offset.Zero) {
+    fun applyZoom(newZoom: Float, centroid: Offset) {
         val clamped = newZoom.coerceIn(MIN_IMAGE_ZOOM, MAX_IMAGE_ZOOM)
-        if (clamped <= 1f) {
-            offset = Offset.Zero
-        } else {
-            val scaleChange = clamped / zoom
-            val newOffset = Offset(
-                (offset.x - centroid.x) * scaleChange + centroid.x,
-                (offset.y - centroid.y) * scaleChange + centroid.y
-            )
-            offset = clampPan(newOffset, clamped, viewport)
-        }
+        offset = zoomPan(offset, zoom, clamped, centroid, Offset.Zero, viewport)
         zoom = clamped
         onZoomChanged(clamped)
     }
@@ -336,27 +351,16 @@ private fun ZoomableImage(
                 detectTapGestures(
                     onDoubleTap = { tap ->
                         val target = if (zoom > 1f) 1f else 2.5f
-                        applyZoom(target, Offset(viewport.width / 2f, viewport.height / 2f) - tap)
+                        applyZoom(target, tap)
                     }
                 )
             }
             .pointerInput(viewport) {
                 detectTransformGestures { centroid, pan, gestureZoom, _ ->
                     val newZoom = (zoom * gestureZoom).coerceIn(MIN_IMAGE_ZOOM, MAX_IMAGE_ZOOM)
-                    if (newZoom <= 1f) {
-                        zoom = 1f
-                        offset = Offset.Zero
-                        onZoomChanged(1f)
-                    } else {
-                        val scaleChange = newZoom / zoom
-                        val raw = Offset(
-                            (offset.x - centroid.x) * scaleChange + centroid.x + pan.x,
-                            (offset.y - centroid.y) * scaleChange + centroid.y + pan.y
-                        )
-                        offset = clampPan(raw, newZoom, viewport)
-                        zoom = newZoom
-                        onZoomChanged(newZoom)
-                    }
+                    offset = zoomPan(offset, zoom, newZoom, centroid, pan, viewport)
+                    zoom = newZoom
+                    onZoomChanged(newZoom)
                 }
             }
     ) {

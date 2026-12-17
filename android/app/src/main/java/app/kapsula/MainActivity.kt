@@ -6,14 +6,21 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.kapsula.security.SecureSession
 import app.kapsula.security.SharedMediaTokens
 import app.kapsula.security.VaultImageProvider
@@ -32,11 +39,9 @@ class MainActivity : FragmentActivity() {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 super.onStart(owner)
-                if (SecureSession.consumeLockRequest() && !SecureSession.isHandoffActive()) {
+                SecureSession.onAppForegrounded()
+                if (SecureSession.consumeLockRequest()) {
                     vaultLockedSignal += 1
-                } else if (SecureSession.isHandoffActive()) {
-                    // Returning from a system picker/viewer: consume the signal so we stay unlocked.
-                    SecureSession.consumeLockRequest()
                 }
             }
 
@@ -56,19 +61,23 @@ class MainActivity : FragmentActivity() {
                     var currentFolderId by rememberSaveable { mutableStateOf<String?>(null) }
                     var activeNoteId by rememberSaveable { mutableStateOf<String?>(null) }
                     var returnFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+                    var openNoteInEdit by rememberSaveable { mutableStateOf(false) }
+                    var editorScrollIndex by rememberSaveable { mutableStateOf(0) }
+                    // Screen to return to after a re-lock, so unlocking restores context.
+                    var resumeScreen by rememberSaveable { mutableStateOf("browser") }
 
-                    var lockSignal by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(vaultLockedSignal) }
-                    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-                    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
-                        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                    var lockSignal by remember { mutableIntStateOf(vaultLockedSignal) }
+                    val lifecycleOwner = LocalLifecycleOwner.current
+                    DisposableEffect(lifecycleOwner) {
+                        val observer = LifecycleEventObserver { _, event ->
+                            if (event == Lifecycle.Event.ON_START) {
                                 lockSignal = vaultLockedSignal
                             }
                         }
                         lifecycleOwner.lifecycle.addObserver(observer)
                         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
                     }
-                    androidx.compose.runtime.LaunchedEffect(lockSignal) {
+                    LaunchedEffect(lockSignal) {
                         if (lockSignal > 0 && screenType != "lock") {
                             app.crypto.clearCachedKey()
                             VaultImageProvider.clearSharedCache(this@MainActivity)
@@ -76,8 +85,15 @@ class MainActivity : FragmentActivity() {
                             SecureSession.reset()
                             vaultLockedSignal = 0
                             lockSignal = 0
+                            resumeScreen = screenType
+                            if (screenType == "editor") openNoteInEdit = true
                             screenType = "lock"
                         }
+                    }
+
+                    DisposableEffect(resumeScreen) {
+                        if (resumeScreen == "lock") resumeScreen = "browser"
+                        onDispose {}
                     }
 
                     when (screenType) {
@@ -87,8 +103,13 @@ class MainActivity : FragmentActivity() {
                                 crypto = app.crypto,
                                 onUnlocked = {
                                     app.repository.scheduleSync()
-                                    currentFolderId = null
-                                    screenType = "browser"
+                                    val target = resumeScreen
+                                    resumeScreen = "browser"
+                                    screenType = when (target) {
+                                        "editor" -> if (activeNoteId != null) "editor" else "browser"
+                                        "settings" -> "settings"
+                                        else -> "browser"
+                                    }
                                 }
                             )
                         }
@@ -104,6 +125,13 @@ class MainActivity : FragmentActivity() {
                                 onOpenNote = { noteId ->
                                     activeNoteId = noteId
                                     returnFolderId = currentFolderId
+                                    openNoteInEdit = false
+                                    screenType = "editor"
+                                },
+                                onOpenNewNote = { noteId ->
+                                    activeNoteId = noteId
+                                    returnFolderId = currentFolderId
+                                    openNoteInEdit = true
                                     screenType = "editor"
                                 },
                                 onOpenSettings = {
@@ -119,6 +147,9 @@ class MainActivity : FragmentActivity() {
                                     repo = app.repository,
                                     importExport = app.importExport,
                                     noteId = noteId,
+                                    startInEdit = openNoteInEdit,
+                                    initialScrollIndex = editorScrollIndex,
+                                    onScrollIndexChanged = { editorScrollIndex = it },
                                     onBack = {
                                         currentFolderId = returnFolderId
                                         screenType = "browser"

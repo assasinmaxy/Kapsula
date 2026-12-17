@@ -27,12 +27,33 @@ class SecureSessionTest {
     }
 
     @Test
-    fun backgroundingWithoutHandoffRequestsLock() {
+    fun backgroundingWithoutHandoffRequestsLockAfterGracePeriod() {
         SecureSession.reset()
-        SecureSession.onAppBackgrounded()
+        val now = System.currentTimeMillis()
+        SecureSession.onAppBackgrounded(now)
+        // Brief app switch within the grace period keeps the vault unlocked.
+        SecureSession.onAppForegrounded(now + 10_000L)
+        assertFalse(SecureSession.consumeLockRequest())
+
+        // Staying away longer than the grace period locks the vault.
+        SecureSession.onAppBackgrounded(now)
+        SecureSession.onAppForegrounded(now + SecureSession.IDLE_GRACE_MS + 1L)
         assertTrue(SecureSession.consumeLockRequest())
         // Signal is consumed once.
         assertFalse(SecureSession.consumeLockRequest())
+    }
+
+    @Test
+    fun quickAppSwitchWithinGracePeriodDoesNotRequestBiometrics() {
+        SecureSession.reset()
+        val now = System.currentTimeMillis()
+        SecureSession.onAppBackgrounded(now)
+        SecureSession.onAppForegrounded(now + 59_000L)
+        assertFalse(SecureSession.consumeLockRequest())
+        // Leaving again later without handoff still re-locks.
+        SecureSession.onAppBackgrounded(now + 100_000L)
+        SecureSession.onAppForegrounded(now + 161_000L)
+        assertTrue(SecureSession.consumeLockRequest())
     }
 
     @Test
@@ -43,6 +64,7 @@ class SecureSessionTest {
         assertTrue(SecureSession.isHandoffActive(now + 10))
         assertFalse(SecureSession.isHandoffActive(now + 2_000L))
         SecureSession.onAppBackgrounded(now + 2_000L)
+        SecureSession.onAppForegrounded(now + 2_000L + SecureSession.IDLE_GRACE_MS + 1L)
         assertTrue(SecureSession.consumeLockRequest())
     }
 
