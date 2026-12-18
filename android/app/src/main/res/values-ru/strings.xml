@@ -61,6 +61,7 @@
     <string name="finish">Завершить</string>
     <string name="unlock_subtitle">Введите PIN-код или используйте отпечаток пальца</string>
     <string name="pin_field_label">PIN-код</string>
+    <string name="pin_required">Введите PIN</string>
     <string name="unlock_button">Войти</string>
     <string name="unlock_fingerprint">Войти по отпечатку</string>
     <string name="wrong_pin">Неверный PIN-код</string>
@@ -122,6 +123,7 @@
     <string name="fmt_add_attachment">Прикрепить файл</string>
     <string name="fmt_bullet_list">Маркированный список</string>
     <string name="fmt_numbered_list">Нумерованный список</string>
+    <string name="fmt_lists">Списки</string>
     <string name="fmt_add_image">Добавить изображение</string>
     <string name="fmt_take_photo">Сделать фото</string>
     <string name="table_col_1">Колонка 1</string>
@@ -293,4 +295,8 @@
     <string name="table_delete_column">Удалить колонку</string>
     <string name="insert_before_block">Добавить перед этим блоком</string>
     <string name="enter_on_empty_list_item_hint">Enter на пустом пункте возвращает обычный абзац</string>
+    <string name="code_paste">Вставить из буфера</string>
+    <string name="code_del">Удалить</string>
+    <string name="code_cursor_left">Курсор влево</string>
+    <string name="code_cursor_right">Курсор вправо</string>
 </resources>

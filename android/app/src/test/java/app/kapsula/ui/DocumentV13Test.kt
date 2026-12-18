@@ -379,4 +379,27 @@ class DocumentV13Test {
         assertEquals("voice.m4a", audio.imageAlt)
         assertEquals(md, MarkdownDocument.serialize(blocks))
     }
+
+    @Test
+    fun codeBlockAlwaysGetsTrailingParagraphToExitCodeBlock() {
+        // Inserting a code block into an empty document keeps an editable paragraph below it.
+        val emptyDoc = listOf(MdBlock(BlockKind.PARAGRAPH, text = ""))
+        val codeBlock = MdBlock(BlockKind.CODE, code = "")
+        val inserted = MarkdownDocument.insertBlockAtCaret(emptyDoc, focusedBlockIndex = 0, caretOffset = 0, newBlock = codeBlock)
+        assertEquals(
+            listOf(BlockKind.PARAGRAPH, BlockKind.CODE, BlockKind.PARAGRAPH),
+            inserted.blocks.map { it.kind }
+        )
+        assertEquals(codeBlock.uid, inserted.focusBlockUid)
+
+        // Parsing a document ending with a code block ensures a trailing paragraph exists.
+        val parsed = MarkdownDocument.ensureTextBlocks(MarkdownDocument.parse("Intro\n\n```\nval x = 1\n```"))
+        assertEquals(
+            listOf(BlockKind.PARAGRAPH, BlockKind.CODE, BlockKind.PARAGRAPH),
+            parsed.map { it.kind }
+        )
+
+        // Empty trailing paragraph does not alter canonical serialized Markdown.
+        assertEquals("Intro\n\n```\nval x = 1\n```", MarkdownDocument.serialize(parsed))
+    }
 }

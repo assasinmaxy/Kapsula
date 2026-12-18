@@ -141,6 +141,35 @@ class MarkdownDocumentTest {
     }
 
     @Test
+    fun tableInsertsRowBelowAndColumnRightAtCursorPosition() {
+        val table = MdTable(
+            header = listOf("H1", "H2"),
+            rows = listOf(
+                listOf("r1c1", "r1c2"),
+                listOf("r2c1", "r2c2")
+            )
+        )
+
+        // Add row below header (row = 0) inserts at data row index 0.
+        val afterHeader = table.addRowAfter(0)
+        assertEquals(3, afterHeader.rows.size)
+        assertEquals(listOf("", ""), afterHeader.rows[0])
+        assertEquals(listOf("r1c1", "r1c2"), afterHeader.rows[1])
+
+        // Add row below data row 1 inserts between row 1 and row 2.
+        val afterRow1 = table.addRowAfter(1)
+        assertEquals(listOf("r1c1", "r1c2"), afterRow1.rows[0])
+        assertEquals(listOf("", ""), afterRow1.rows[1])
+        assertEquals(listOf("r2c1", "r2c2"), afterRow1.rows[2])
+
+        // Add column to the right of col 0 inserts at col index 1.
+        val afterCol0 = table.addColumnAfter(0)
+        assertEquals(listOf("H1", "", "H2"), afterCol0.header)
+        assertEquals(listOf("r1c1", "", "r1c2"), afterCol0.rows[0])
+        assertEquals(listOf("r2c1", "", "r2c2"), afterCol0.rows[1])
+    }
+
+    @Test
     fun blockKeyIsStableForIdenticalContentAndChangesWhenEdited() {
         val a = MdBlock(BlockKind.PARAGRAPH, text = "Locked line")
         val b = MdBlock(BlockKind.PARAGRAPH, text = "Locked line")

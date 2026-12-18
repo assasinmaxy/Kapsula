@@ -53,6 +53,17 @@ data class MdTable(
 
     fun addRow(): MdTable = copy(rows = rows + listOf(List(columns.coerceAtLeast(1)) { "" }))
 
+    /**
+     * Inserts a blank row immediately below [row] (where 0 is the header row and
+     * 1..rows.size are data rows).
+     */
+    fun addRowAfter(row: Int): MdTable {
+        val cols = columns.coerceAtLeast(1)
+        val insertAt = row.coerceIn(0, rows.size)
+        val newRows = rows.toMutableList().apply { add(insertAt, List(cols) { "" }) }
+        return copy(rows = newRows)
+    }
+
     fun removeRow(row: Int): MdTable {
         if (row <= 0 || row - 1 >= rows.size) return this
         return copy(rows = rows.filterIndexed { index, _ -> index != row - 1 })
@@ -62,6 +73,25 @@ data class MdTable(
         header = header + "",
         rows = rows.map { it + "" }
     )
+
+    /**
+     * Inserts a blank column immediately to the right of [col].
+     */
+    fun addColumnAfter(col: Int): MdTable {
+        val cols = columns.coerceAtLeast(1)
+        val insertAt = (col + 1).coerceIn(0, cols)
+        val newHeader = header.toMutableList().apply {
+            while (size < cols) add("")
+            add(insertAt, "")
+        }
+        val newRows = rows.map { row ->
+            val mutable = row.take(cols).toMutableList()
+            while (mutable.size < cols) mutable.add("")
+            mutable.add(insertAt, "")
+            mutable.toList()
+        }
+        return copy(header = newHeader, rows = newRows)
+    }
 
     fun removeColumn(col: Int): MdTable {
         if (columns <= 1 || col < 0 || col >= columns) return this
@@ -579,13 +609,14 @@ object MarkdownDocument {
     }
 
     /**
-     * Inserts an empty editable paragraph around structured blocks (tables,
+     * Inserts an empty editable paragraph around structured blocks (code, tables,
      * images, audio, dividers) so text can always be typed before and after
      * them. Empty paragraphs serialize to nothing, leaving the stored Markdown
      * unchanged.
      */
     fun ensureTextBlocks(blocks: List<MdBlock>): List<MdBlock> {
-        fun isStructured(kind: BlockKind): Boolean = kind == BlockKind.TABLE ||
+        fun isStructured(kind: BlockKind): Boolean = kind == BlockKind.CODE ||
+            kind == BlockKind.TABLE ||
             kind == BlockKind.IMAGE || kind == BlockKind.AUDIO || kind == BlockKind.DIVIDER
         if (blocks.isEmpty()) return listOf(MdBlock(BlockKind.PARAGRAPH))
         val out = mutableListOf<MdBlock>()

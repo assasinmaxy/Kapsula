@@ -641,6 +641,7 @@ fun MainScreen(
                     onValueChange = { newNoteTitle = it },
                     label = { Text(stringResource(R.string.note_title_label)) },
                     singleLine = true,
+                    keyboardOptions = NoteTitleDefaults.TitleKeyboardOptions,
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(newNoteFocusRequester)

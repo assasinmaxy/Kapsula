@@ -65,6 +65,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import app.kapsula.R
 import app.kapsula.crypto.CryptoManager
 import app.kapsula.crypto.OpenSslCrypto
@@ -72,8 +74,37 @@ import app.kapsula.export.SafeFileSaver
 import app.kapsula.export.StreamingSafWriter
 import app.kapsula.security.SecureSession
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal const val BIOMETRIC_AUTO_PROMPT_DELAY_MS = 200L
+
+internal enum class PinInputValidation {
+    VALID,
+    EMPTY_OR_BLANK,
+    LOCKED_OUT
+}
+
+internal fun validatePinInput(
+    pin: String,
+    lockoutRemainingSeconds: Long = 0L
+): PinInputValidation = when {
+    pin.isBlank() -> PinInputValidation.EMPTY_OR_BLANK
+    lockoutRemainingSeconds > 0L -> PinInputValidation.LOCKED_OUT
+    else -> PinInputValidation.VALID
+}
+
+internal fun canAutoLaunchBiometric(
+    biometricEnabled: Boolean,
+    autoAttempted: Boolean,
+    lifecycleState: Lifecycle.State,
+    isPromptActive: Boolean
+): Boolean =
+    biometricEnabled &&
+        !autoAttempted &&
+        lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
+        !isPromptActive
 
 @Composable
 fun LockScreen(
@@ -97,6 +128,8 @@ fun LockScreen(
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var verifying by remember { mutableStateOf(false) }
+    var biometricPromptActive by remember { mutableStateOf(false) }
+    var autoBiometricAttempted by rememberSaveable { mutableStateOf(false) }
 
     fun canUseBiometric(): Boolean {
         val manager = BiometricManager.from(context)
@@ -106,6 +139,8 @@ fun LockScreen(
     }
 
     fun launchBiometric(showUnavailableToast: Boolean = false) {
+        if (biometricPromptActive) return
+        if (activity.isFinishing || activity.isDestroyed) return
         if (!canUseBiometric()) {
             if (showUnavailableToast) {
                 Toast.makeText(context, context.getString(R.string.biometric_unavailable), Toast.LENGTH_SHORT).show()
@@ -113,14 +148,20 @@ fun LockScreen(
             return
         }
 
+        biometricPromptActive = true
         val executor = ContextCompat.getMainExecutor(context)
         val prompt = BiometricPrompt(
             activity,
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    biometricPromptActive = false
                     SecureSession.reset()
                     onUnlocked()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    biometricPromptActive = false
                 }
             }
         )
@@ -129,12 +170,29 @@ fun LockScreen(
             .setSubtitle(context.getString(R.string.biometric_subtitle))
             .setNegativeButtonText(context.getString(R.string.biometric_negative))
             .build()
-        prompt.authenticate(info)
+        runCatching {
+            prompt.authenticate(info)
+        }.onFailure {
+            biometricPromptActive = false
+        }
     }
 
-    LaunchedEffect(Unit) {
-        if (crypto.biometricEnabled) {
-            launchBiometric()
+    LaunchedEffect(crypto.biometricEnabled, activity) {
+        if (!crypto.biometricEnabled || autoBiometricAttempted) return@LaunchedEffect
+        activity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (autoBiometricAttempted) return@repeatOnLifecycle
+            delay(BIOMETRIC_AUTO_PROMPT_DELAY_MS)
+            if (
+                canAutoLaunchBiometric(
+                    biometricEnabled = crypto.biometricEnabled,
+                    autoAttempted = autoBiometricAttempted,
+                    lifecycleState = activity.lifecycle.currentState,
+                    isPromptActive = biometricPromptActive
+                )
+            ) {
+                autoBiometricAttempted = true
+                launchBiometric()
+            }
         }
     }
 
@@ -143,9 +201,16 @@ fun LockScreen(
     fun submitPin() {
         if (verifying) return
         val lockout = crypto.getPinLockoutRemainingSeconds()
-        if (lockout > 0L) {
-            error = context.getString(R.string.pin_lockout, lockout)
-            return
+        when (validatePinInput(pin, lockout)) {
+            PinInputValidation.EMPTY_OR_BLANK -> {
+                error = context.getString(R.string.pin_required)
+                return
+            }
+            PinInputValidation.LOCKED_OUT -> {
+                error = context.getString(R.string.pin_lockout, lockout)
+                return
+            }
+            PinInputValidation.VALID -> Unit
         }
         verifying = true
         scope.launch {
@@ -221,10 +286,10 @@ fun LockScreen(
             shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
             modifier = Modifier.fillMaxWidth()
         )
-        if (error != null) {
+        error?.let { message ->
             Spacer(Modifier.height(KapsulaDimens.space2))
             Text(
-                error!!,
+                message,
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.fillMaxWidth()

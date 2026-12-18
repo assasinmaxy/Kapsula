@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,11 +17,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +35,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -100,6 +101,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -108,17 +112,25 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -199,6 +211,8 @@ fun EditorScreen(
     var showAudioRecorder by remember { mutableStateOf(false) }
     var recordingActive by remember { mutableStateOf(false) }
     val audioRecorder = remember { AudioRecorder(context) }
+    val undoHistory = remember(noteId) { EditorUndoHistory() }
+    var canUndo by remember(noteId) { mutableStateOf(false) }
     // Debounced, serialized autosave (400 ms). New input cancels only the timer.
     val titleHolder = remember { arrayOf("") }
     val saver = remember(noteId) {
@@ -228,22 +242,40 @@ fun EditorScreen(
     fun onTitleChanged(value: String) {
         title = value
         titleHolder[0] = value
+        undoHistory.record(EditorSnapshot(value, blocks), groupKey = "title")
+        canUndo = undoHistory.canUndo
         saver.schedule(sourceText.ifEmpty { MarkdownDocument.serialize(blocks) })
     }
 
-    fun onBlocksChanged(updated: List<MdBlock>) {
+    fun onBlocksChanged(updated: List<MdBlock>, groupKey: String? = null) {
         val normalized = MarkdownDocument.ensureTextBlocks(updated)
         blocks = normalized
         sourceText = MarkdownDocument.serialize(normalized)
         titleHolder[0] = title
+        undoHistory.record(EditorSnapshot(title, normalized), groupKey = groupKey)
+        canUndo = undoHistory.canUndo
         saver.schedule(sourceText)
     }
 
     fun onSourceChanged(value: String) {
         sourceText = value
-        blocks = MarkdownDocument.ensureTextBlocks(MarkdownDocument.parse(value))
+        val normalized = MarkdownDocument.ensureTextBlocks(MarkdownDocument.parse(value))
+        blocks = normalized
         titleHolder[0] = title
+        undoHistory.record(EditorSnapshot(title, normalized), groupKey = "source")
+        canUndo = undoHistory.canUndo
         saver.schedule(value)
+    }
+
+    fun performUndo() {
+        val restored = undoHistory.undo() ?: return
+        val normalized = MarkdownDocument.ensureTextBlocks(restored.blocks)
+        title = restored.title
+        titleHolder[0] = restored.title
+        blocks = normalized
+        sourceText = MarkdownDocument.serialize(normalized)
+        canUndo = undoHistory.canUndo
+        saver.schedule(sourceText)
     }
 
     suspend fun reloadAttachments() {
@@ -269,12 +301,21 @@ fun EditorScreen(
             if (parsed.isEmpty() && (startInEdit || loaded.content.isEmpty())) {
                 parsed = listOf(MdBlock(kind = BlockKind.PARAGRAPH, text = ""))
             }
-            blocks = MarkdownDocument.ensureTextBlocks(parsed)
+            val normalized = MarkdownDocument.ensureTextBlocks(parsed)
+            blocks = normalized
             sourceText = loaded.content
             lockedBlockKeys = repo.getBlockLockKeys(noteId)
+            undoHistory.reset(EditorSnapshot(loaded.title, normalized))
+            canUndo = undoHistory.canUndo
             documentEpoch += 1
         }
         reloadAttachments()
+    }
+
+    LaunchedEffect(noteId, mode) {
+        if (mode == EditorMode.EDIT) {
+            runCatching { repo.createBackupSnapshotIfNeeded(noteId) }
+        }
     }
 
     // Force flush on leaving the screen or backgrounding the app.
@@ -288,6 +329,8 @@ fun EditorScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             audioRecorder.cancel()
+            undoHistory.reset()
+            canUndo = false
             scope.launch { saver.flush() }
         }
     }
@@ -334,15 +377,21 @@ fun EditorScreen(
         onBlocksChanged(updated)
     }
 
-    fun updateBlock(index: Int, transform: (MdBlock) -> MdBlock) {
-        if (index !in blocks.indices) return
+    fun isBlockLockedAt(index: Int): Boolean {
+        if (readOnly) return true
+        val block = blocks.getOrNull(index) ?: return false
+        return isBlockLocked(block, readOnly = false, lockedBlockKeys = lockedBlockKeys)
+    }
+
+    fun updateBlock(index: Int, groupKey: String? = null, transform: (MdBlock) -> MdBlock) {
+        if (index !in blocks.indices || isBlockLockedAt(index)) return
         val updated = blocks.toMutableList()
         updated[index] = transform(updated[index])
-        onBlocksChanged(updated)
+        onBlocksChanged(updated, groupKey = groupKey)
     }
 
     fun deleteBlock(index: Int) {
-        if (index !in blocks.indices) return
+        if (!canDeleteBlock(blocks, index, readOnly, lockedBlockKeys)) return
         val updated = blocks.toMutableList()
         updated.removeAt(index)
         onBlocksChanged(updated)
@@ -415,13 +464,17 @@ fun EditorScreen(
                 }.onSuccess { att ->
                     insertAttachmentTag(att, BlockKind.AUDIO)
                     reloadAttachments()
-                    Toast.makeText(context, context.getString(R.string.audio_attached), Toast.LENGTH_SHORT).show()
+                    withContext(Dispatchers.Main.immediate) {
+                        Toast.makeText(context, context.getString(R.string.audio_attached), Toast.LENGTH_SHORT).show()
+                    }
                 }.onFailure { err ->
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.audio_attach_failed, err.message ?: ""),
-                        Toast.LENGTH_LONG
-                    ).show()
+                    withContext(Dispatchers.Main.immediate) {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.audio_attach_failed, err.message ?: ""),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             }
         }
@@ -440,13 +493,17 @@ fun EditorScreen(
             }.onSuccess { att ->
                 insertAttachmentTag(att)
                 reloadAttachments()
-                Toast.makeText(context, context.getString(R.string.image_attached), Toast.LENGTH_SHORT).show()
+                withContext(Dispatchers.Main.immediate) {
+                    Toast.makeText(context, context.getString(R.string.image_attached), Toast.LENGTH_SHORT).show()
+                }
             }.onFailure { err ->
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.image_attach_failed, err.message ?: ""),
-                    Toast.LENGTH_LONG
-                ).show()
+                withContext(Dispatchers.Main.immediate) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.image_attach_failed, err.message ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }
@@ -465,11 +522,13 @@ fun EditorScreen(
             }
             loaded.onSuccess { (bytes, name, mime) -> attachImageBytes(bytes, name, mime) }
                 .onFailure { err ->
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.image_attach_failed, err.message ?: ""),
-                        Toast.LENGTH_LONG
-                    ).show()
+                    withContext(Dispatchers.Main.immediate) {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.image_attach_failed, err.message ?: ""),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
         }
     }
@@ -512,11 +571,13 @@ fun EditorScreen(
                     attachImageBytes(data, "photo_$stamp.jpg", "image/jpeg")
                 }
             }.onFailure { err ->
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.image_attach_failed, err.message ?: ""),
-                    Toast.LENGTH_LONG
-                ).show()
+                withContext(Dispatchers.Main.immediate) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.image_attach_failed, err.message ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }
@@ -535,7 +596,9 @@ fun EditorScreen(
             scope.launch {
                 importExport.exportNoteToUri(pending, uri)
                     .onSuccess {
-                        Toast.makeText(context, context.getString(R.string.note_exported), Toast.LENGTH_SHORT).show()
+                        withContext(Dispatchers.Main.immediate) {
+                            Toast.makeText(context, context.getString(R.string.note_exported), Toast.LENGTH_SHORT).show()
+                        }
                     }
                     .onFailure {
                         performFallbackNoteExport(context, pending)
@@ -560,12 +623,13 @@ fun EditorScreen(
     }
 
     fun saveAndExit() {
+        undoHistory.reset()
+        canUndo = false
         scope.launch {
             val markdown = if (showSource) sourceText else MarkdownDocument.serialize(blocks)
             saver.flush()
             val loaded = note
             if (loaded == null || loaded.title != title || loaded.content != markdown) {
-                if (loaded != null) runCatching { repo.createBackupSnapshotIfNeeded(noteId) }
                 repo.updateNote(noteId, title, markdown)
             }
             onBack()
@@ -718,6 +782,7 @@ fun EditorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
                 .imePadding()
         ) {
             when {
@@ -758,20 +823,17 @@ fun EditorScreen(
                         readOnly = readOnly,
                         lockedBlockKeys = lockedBlockKeys,
                         bitmaps = decodedBitmaps,
-                        onUpdateBlock = { index, transform -> updateBlock(index, transform) },
+                        canUndo = canUndo,
+                        onUndo = { performUndo() },
+                        onUpdateBlock = { index, groupKey, transform -> updateBlock(index, groupKey, transform) },
                         onDeleteBlock = { index -> deleteBlock(index) },
                         onToggleBlockLock = { index -> toggleBlockLock(index) },
                         onOpenBlockMenu = { index -> activeBlockIndex = index },
                         onBlocksChanged = { onBlocksChanged(it) },
-                        onInsertTable = {
-                            insertBlock(
-                                MdBlock(
-                                    kind = BlockKind.TABLE,
-                                    table = MdTable(
-                                        listOf(tableCol1, tableCol2),
-                                        listOf(listOf(tableCell1, tableCell2))
-                                    )
-                                )
+                        createDefaultTable = {
+                            MdTable(
+                                listOf(tableCol1, tableCol2),
+                                listOf(listOf(tableCell1, tableCell2))
                             )
                         },
                         onPickImage = {
@@ -956,20 +1018,26 @@ fun EditorScreen(
                     selectedBackup = null
                     showProperties = false
                     scope.launch {
+                        saver.flush()
                         repo.restoreBackup(noteId, backup.id)?.let { restored ->
                             note = restored
                             title = restored.title
                             titleHolder[0] = restored.title
-                            blocks = MarkdownDocument.parse(restored.content)
+                            val restoredBlocks = MarkdownDocument.ensureTextBlocks(MarkdownDocument.parse(restored.content))
+                            blocks = restoredBlocks
                             sourceText = restored.content
                             readOnly = restored.readOnly
                             lockedBlockKeys = repo.getBlockLockKeys(noteId)
+                            undoHistory.record(EditorSnapshot(restored.title, restoredBlocks), groupKey = null)
+                            canUndo = undoHistory.canUndo
                             documentEpoch += 1
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.backup_applied),
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            withContext(Dispatchers.Main.immediate) {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.backup_applied),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     }
                 }) { Text(stringResource(R.string.apply)) }
@@ -1095,8 +1163,17 @@ private fun MarkdownBlocksView(
     val colors = MaterialTheme.colorScheme
     val inlineCodeBg = colors.surfaceContainerHigh
 
-    Column(verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)) {
+    Column {
+        var lastRenderedBlock: MdBlock? = null
         blocks.forEach { block ->
+            val rendersNothing = block.kind == BlockKind.IMAGE && bitmaps[block.imageId] == null
+            if (!rendersNothing) {
+                val spacing = computePreviewBlockSpacing(lastRenderedBlock, block)
+                if (spacing > 0.dp) {
+                    Spacer(Modifier.height(spacing))
+                }
+                lastRenderedBlock = block
+            }
             when (block.kind) {
                 BlockKind.HEADING_1 -> Text(
                     text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick),
@@ -1120,7 +1197,10 @@ private fun MarkdownBlocksView(
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.onBackground
                 )
-                BlockKind.BULLET -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                BlockKind.BULLET -> Column(
+                    modifier = Modifier.testTag(ListBlockTestTags.BULLET_BLOCK),
+                    verticalArrangement = Arrangement.spacedBy(ListBlockDefaults.ItemSpacing)
+                ) {
                     block.listItems().forEach { item ->
                         Row {
                             Box(modifier = Modifier.width(20.dp).padding(top = 10.dp)) {
@@ -1140,7 +1220,10 @@ private fun MarkdownBlocksView(
                         }
                     }
                 }
-                BlockKind.NUMBERED -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                BlockKind.NUMBERED -> Column(
+                    modifier = Modifier.testTag(ListBlockTestTags.NUMBERED_BLOCK),
+                    verticalArrangement = Arrangement.spacedBy(ListBlockDefaults.ItemSpacing)
+                ) {
                     block.listItems().forEachIndexed { idx, item ->
                         Row {
                             Text(
@@ -1158,7 +1241,10 @@ private fun MarkdownBlocksView(
                         }
                     }
                 }
-                BlockKind.CHECKLIST -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                BlockKind.CHECKLIST -> Column(
+                    modifier = Modifier.testTag(ListBlockTestTags.CHECKLIST_BLOCK),
+                    verticalArrangement = Arrangement.spacedBy(ListBlockDefaults.ItemSpacing)
+                ) {
                     block.listItems().forEach { item ->
                         Row(verticalAlignment = Alignment.Top) {
                             Box(
@@ -1197,19 +1283,14 @@ private fun MarkdownBlocksView(
                         }
                     }
                 }
-                BlockKind.QUOTE -> Row(modifier = Modifier.padding(vertical = KapsulaDimens.space1)) {
-                    Box(
-                        modifier = Modifier
-                            .width(3.dp)
-                            .heightIn(min = 24.dp)
-                            .background(colors.outline, RoundedCornerShape(2.dp))
-                    )
-                    Spacer(Modifier.width(KapsulaDimens.space3))
+                BlockKind.QUOTE -> QuoteBlockRow(
+                    minBarHeight = QuoteBlockDefaults.PreviewMinBarHeight,
+                    modifier = Modifier.padding(vertical = KapsulaDimens.space1)
+                ) {
                     Text(
                         text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick),
                         style = MaterialTheme.typography.bodyLarge.copy(fontStyle = FontStyle.Italic),
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
+                        color = colors.onSurfaceVariant
                     )
                 }
                 BlockKind.CODE -> Surface(
@@ -1266,47 +1347,156 @@ private fun BlockTablePreview(
     onLinkClick: (String) -> Unit
 ) {
     val t = table ?: return
+    val cols = t.columns.coerceAtLeast(1)
     val colors = MaterialTheme.colorScheme
-    // widthIn cells plus 1dp dividers; intrinsic width ends exactly after the last column.
-    Box(
-        modifier = Modifier
-            .horizontalScroll(rememberScrollState())
-            .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
-            .border(1.dp, colors.outlineVariant, RoundedCornerShape(KapsulaDimens.cornerSmall))
-    ) {
-        Column {
-            Row(modifier = Modifier.background(colors.surfaceContainerHigh)) {
-                t.header.forEachIndexed { col, cell ->
-                    Text(
-                        text = InlineMarkdown.render(cell, linkColor, inlineCodeBg, onLinkClick),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurface,
-                        modifier = Modifier
-                            .widthIn(min = 120.dp)
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                    )
-                    if (col < t.columns - 1) VerticalCellDivider()
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val textMeasurer = rememberTextMeasurer()
+    val headerStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+    val bodyStyle = MaterialTheme.typography.bodyMedium
+    val headerRendered = List(cols) { col ->
+        InlineMarkdown.render(t.header.getOrElse(col) { "" }, linkColor, inlineCodeBg, onLinkClick)
+    }
+    val rowsRendered = t.rows.map { row ->
+        List(cols) { col ->
+            InlineMarkdown.render(row.getOrElse(col) { "" }, linkColor, inlineCodeBg, onLinkClick)
+        }
+    }
+    val minCharWidthPx = remember(textMeasurer, headerStyle) {
+        textMeasurer.measure(
+            text = "M",
+            style = headerStyle,
+            softWrap = false,
+            maxLines = 1
+        ).size.width.coerceAtLeast(1)
+    }
+    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.roundToPx() }
+    val hPadPx = with(density) { TablePreviewDefaults.CellHorizontalPadding.roundToPx() }
+    val borderPx = with(density) { TablePreviewDefaults.DividerThickness.roundToPx() }
+    val edgeMarginPx = with(density) { TablePreviewDefaults.ScreenEdgeMargin.roundToPx() } + borderPx * 2
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val maxColWidthPx = computeMaxTableColumnWidthPx(
+            containerMaxWidthPx = constraints.maxWidth,
+            hasBoundedWidth = constraints.hasBoundedWidth,
+            screenWidthPx = screenWidthPx,
+            marginPx = edgeMarginPx
+        )
+        val colWidthsPx = remember(
+            headerRendered,
+            rowsRendered,
+            headerStyle,
+            bodyStyle,
+            minCharWidthPx,
+            maxColWidthPx,
+            hPadPx
+        ) {
+            val headerWidths = headerRendered.map { text ->
+                if (text.isEmpty()) 0
+                else textMeasurer.measure(text = text, style = headerStyle, softWrap = false, maxLines = 1).size.width
+            }
+            val rowWidths = rowsRendered.map { row ->
+                row.map { text ->
+                    if (text.isEmpty()) 0
+                    else textMeasurer.measure(text = text, style = bodyStyle, softWrap = false, maxLines = 1).size.width
                 }
             }
-            t.rows.forEach { row ->
-                HorizontalDivider(color = colors.outline)
-                Row {
-                    row.forEachIndexed { col, cell ->
-                        Text(
-                            text = InlineMarkdown.render(cell, linkColor, inlineCodeBg, onLinkClick),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onBackground,
+            computeTableColumnWidthsPx(
+                columnCount = cols,
+                cellTextWidthsPx = listOf(headerWidths) + rowWidths,
+                minCharWidthPx = minCharWidthPx,
+                maxColumnWidthPx = maxColWidthPx,
+                cellHorizontalPaddingTotalPx = hPadPx * 2
+            )
+        }
+        val colWidthsDp = colWidthsPx.map { with(density) { it.toDp() } }
+        val totalTableWidthDp = colWidthsDp.fold(0.dp) { acc, w -> acc + w } +
+            TablePreviewDefaults.DividerThickness * (cols - 1).coerceAtLeast(0)
+
+        Box(
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
+                .border(
+                    TablePreviewDefaults.DividerThickness,
+                    colors.outlineVariant,
+                    RoundedCornerShape(KapsulaDimens.cornerSmall)
+                )
+                .testTag(TableTestTags.PREVIEW_TABLE)
+        ) {
+            Column(modifier = Modifier.width(totalTableWidthDp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
+                        .background(colors.surfaceContainerHigh)
+                ) {
+                    for (col in 0 until cols) {
+                        Box(
                             modifier = Modifier
-                                .widthIn(min = 120.dp)
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        )
-                        if (col < row.lastIndex) VerticalCellDivider()
+                                .width(colWidthsDp[col])
+                                .fillMaxHeight()
+                                .background(colors.surfaceContainerHigh)
+                                .padding(
+                                    horizontal = TablePreviewDefaults.CellHorizontalPadding,
+                                    vertical = TablePreviewDefaults.CellVerticalPadding
+                                )
+                                .testTag(TableTestTags.previewCell(0, col))
+                        ) {
+                            Text(
+                                text = headerRendered.getOrElse(col) { AnnotatedString("") },
+                                style = headerStyle,
+                                color = colors.onSurface,
+                                softWrap = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (col < cols - 1) VerticalTableCellDivider()
+                    }
+                }
+                rowsRendered.forEachIndexed { rowIdx, row ->
+                    HorizontalDivider(color = colors.outline)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                    ) {
+                        for (col in 0 until cols) {
+                            Box(
+                                modifier = Modifier
+                                    .width(colWidthsDp[col])
+                                    .fillMaxHeight()
+                                    .padding(
+                                        horizontal = TablePreviewDefaults.CellHorizontalPadding,
+                                        vertical = TablePreviewDefaults.CellVerticalPadding
+                                    )
+                                    .testTag(TableTestTags.previewCell(rowIdx + 1, col))
+                            ) {
+                                Text(
+                                    text = row.getOrElse(col) { AnnotatedString("") },
+                                    style = bodyStyle,
+                                    color = colors.onBackground,
+                                    softWrap = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            if (col < cols - 1) VerticalTableCellDivider()
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun VerticalTableCellDivider() {
+    Box(
+        modifier = Modifier
+            .width(TablePreviewDefaults.DividerThickness)
+            .fillMaxHeight()
+            .background(MaterialTheme.colorScheme.outline)
+    )
 }
 
 @Composable
@@ -1361,12 +1551,14 @@ private fun EditContent(
     readOnly: Boolean,
     lockedBlockKeys: Set<String>,
     bitmaps: Map<String, ImageBitmap>,
-    onUpdateBlock: (Int, (MdBlock) -> MdBlock) -> Unit,
+    canUndo: Boolean,
+    onUndo: () -> Unit,
+    onUpdateBlock: (Int, String?, (MdBlock) -> MdBlock) -> Unit,
     onDeleteBlock: (Int) -> Unit,
     onToggleBlockLock: (Int) -> Unit,
     onOpenBlockMenu: (Int) -> Unit,
     onBlocksChanged: (List<MdBlock>) -> Unit,
-    onInsertTable: () -> Unit,
+    createDefaultTable: () -> MdTable,
     onPickImage: () -> Unit,
     onTakePhoto: () -> Unit,
     onRecordAudio: () -> Unit,
@@ -1384,6 +1576,9 @@ private fun EditContent(
     var toolbarMenuIndex by remember { mutableStateOf<Int?>(null) }
     var focusedIndex by remember { mutableStateOf(-1) }
     var focusedCaretOffset by remember { mutableStateOf<Int?>(null) }
+    var focusedTableCell by remember { mutableStateOf<TableCellFocus?>(null) }
+    val codeSelections = remember { mutableStateMapOf<String, TextRange>() }
+    val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
     // Focus requesters keyed by list item id (or block uid for non-list blocks).
     val fieldFocusRequesters = remember { mutableStateMapOf<String, FocusRequester>() }
     var pendingFocusKey by remember { mutableStateOf<String?>(null) }
@@ -1442,12 +1637,20 @@ private fun EditContent(
                 value = title,
                 onValueChange = { if (!readOnly) onTitleChange(it) },
                 enabled = !readOnly,
+                keyboardOptions = NoteTitleDefaults.TitleKeyboardOptions,
                 textStyle = MaterialTheme.typography.headlineMedium.copy(
                     color = if (readOnly) colors.onSurfaceVariant else colors.onBackground
                 ),
                 cursorBrush = SolidColor(colors.primary),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            focusedIndex = -1
+                            focusedCaretOffset = null
+                            focusedTableCell = null
+                        }
+                    }
                     .semantics { contentDescription = context.getString(R.string.note_title_label) },
                 decorationBox = { inner ->
                     Box {
@@ -1478,7 +1681,8 @@ private fun EditContent(
         ) {
             items(blocks.size, key = { index -> blocks.getOrNull(index)?.uid ?: "block_$epoch$index" }) { index ->
                 val block = blocks.getOrNull(index) ?: return@items
-                val locked = readOnly || MarkdownDocument.blockKey(block) in lockedBlockKeys
+                val extraTopPadding = computeExtraSeparateListTopPadding(blocks.getOrNull(index - 1), block)
+                val locked = isBlockLocked(block, readOnly, lockedBlockKeys)
                 BlockEditorItem(
                     block = block,
                     locked = locked,
@@ -1492,8 +1696,16 @@ private fun EditContent(
                     },
                     onMenuDismiss = { activeIndex = -1 },
                     onToggleLock = { onToggleBlockLock(index) },
-                    onDelete = { onDeleteBlock(index) },
+                    onDelete = {
+                        if (locked) return@BlockEditorItem
+                        if (focusedTableCell?.blockUid == block.uid) {
+                            focusedTableCell = null
+                        }
+                        codeSelections.remove(block.uid)
+                        onDeleteBlock(index)
+                    },
                     onConvert = { newKind ->
+                        if (locked) return@BlockEditorItem
                         val itemsText = if (block.isList) {
                             block.listItems().joinToString("\n") { it.text }
                         } else {
@@ -1516,18 +1728,33 @@ private fun EditContent(
                             BlockKind.CODE -> MdBlock(BlockKind.CODE, code = itemsText)
                             else -> block
                         }
-                        onUpdateBlock(index) { converted }
+                        onUpdateBlock(index, null) { converted }
                     },
-                    onUpdate = { transform -> onUpdateBlock(index, transform) },
+                    onUpdate = { groupKey, transform -> onUpdateBlock(index, groupKey, transform) },
                     onOpenImage = onOpenImage,
                     onOpenAudio = onOpenAudio,
                     onFocused = {
                         focusedIndex = index
+                        if (block.kind != BlockKind.TABLE) {
+                            focusedTableCell = null
+                        }
                         onFocusedBlockChange(index)
+                    },
+                    onTableCellFocused = { row, col ->
+                        focusedIndex = index
+                        focusedTableCell = TableCellFocus(block.uid, row, col)
+                        onFocusedBlockChange(index)
+                    },
+                    codeSelection = codeSelections[block.uid],
+                    onCodeSelectionChanged = { selection ->
+                        codeSelections[block.uid] = selection
                     },
                     onCaretChanged = { offset ->
                         focusedIndex = index
                         focusedCaretOffset = offset
+                        if (block.kind != BlockKind.TABLE) {
+                            focusedTableCell = null
+                        }
                         onFocusedBlockChange(index)
                     },
                     registerFocusKey = { focusKey, requester ->
@@ -1535,6 +1762,7 @@ private fun EditContent(
                         else fieldFocusRequesters[focusKey] = requester
                     },
                     onEnterSplitItem = { itemIndex, newText ->
+                        if (locked) return@BlockEditorItem false
                         val split = MarkdownDocument.splitListItemOnEnter(blocks, index, itemIndex, newText)
                         if (split != null) {
                             pendingFocusKey = split.focusItemId ?: split.focusBlockUid
@@ -1550,6 +1778,7 @@ private fun EditContent(
                         }
                     },
                     onBackspaceEmptyItem = { itemIndex ->
+                        if (locked) return@BlockEditorItem false
                         val removed = MarkdownDocument.removeEmptyListItem(blocks, index, itemIndex)
                         if (removed != null) {
                             pendingFocusKey = removed.focusItemId
@@ -1559,7 +1788,8 @@ private fun EditContent(
                         } else {
                             false
                         }
-                    }
+                    },
+                    modifier = Modifier.padding(top = extraTopPadding)
                 )
             }
             item(key = "bottom_spacer_$epoch") {
@@ -1567,9 +1797,80 @@ private fun EditContent(
             }
         }
 
-        // Persistent add-block panel, kept above the keyboard.
+        val activeTableIndex = focusedTableCell?.let { cell ->
+            blocks.indexOfFirst { it.uid == cell.blockUid && it.kind == BlockKind.TABLE }
+                .takeIf { it >= 0 && it == focusedIndex }
+        }
+        val activeTableBlock = activeTableIndex?.let { blocks.getOrNull(it) }
+        val activeTable = activeTableBlock?.table
+        val activeTableLocked = activeTableBlock == null ||
+            readOnly ||
+            MarkdownDocument.blockKey(activeTableBlock) in lockedBlockKeys
+        val isCursorInTable = activeTableIndex != null && activeTable != null && !activeTableLocked
+        val activeTableFocus = if (isCursorInTable) focusedTableCell else null
+        val canRemoveTableRow = activeTableFocus != null &&
+            activeTable != null &&
+            activeTableFocus.row > 0 &&
+            activeTable.rows.isNotEmpty()
+        val canRemoveTableColumn = activeTable != null && activeTable.columns > 1
+
+        val activeCodeIndex = focusedIndex.takeIf {
+            it in blocks.indices && blocks[it].kind == BlockKind.CODE && focusedTableCell == null
+        }
+        val activeCodeBlock = activeCodeIndex?.let { blocks.getOrNull(it) }
+        val activeCodeLocked = activeCodeBlock == null ||
+            readOnly ||
+            MarkdownDocument.blockKey(activeCodeBlock) in lockedBlockKeys
+        val isCursorInCode = activeCodeIndex != null && activeCodeBlock != null && !activeCodeLocked
+
+        fun applyCodeAssistEdit(transform: (TextFieldValue) -> TextFieldValue) {
+            val idx = activeCodeIndex ?: return
+            val curBlock = activeCodeBlock ?: return
+            val currentSelection = clampCodeSelection(
+                codeSelections[curBlock.uid] ?: TextRange(curBlock.code.length),
+                curBlock.code.length
+            )
+            val nextValue = transform(TextFieldValue(curBlock.code, currentSelection))
+            codeSelections[curBlock.uid] = nextValue.selection
+            if (nextValue.text != curBlock.code) {
+                onUpdateBlock(idx, null) { it.copy(code = nextValue.text) }
+            }
+            runCatching { fieldFocusRequesters[curBlock.uid]?.requestFocus() }
+        }
+
+        // Single-row code assist bar, docked directly above InsertBlockBar when editing a CODE block.
+        if (isCursorInCode) {
+            CodeBlockAssistBar(
+                onPaste = {
+                    val clipText = clipboardManager.getText()?.text
+                        ?: (context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager)
+                            ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+                            ?.coerceToText(context)?.toString()
+                        ?: ""
+                    if (clipText.isNotEmpty()) {
+                        applyCodeAssistEdit { cur -> insertCodeSnippet(cur, clipText) }
+                    }
+                },
+                onInsertSymbol = { sym ->
+                    applyCodeAssistEdit { cur -> insertCodeSnippet(cur, sym) }
+                },
+                onDelete = {
+                    applyCodeAssistEdit { cur -> deleteCodeForwardOrSelection(cur) }
+                },
+                onMoveLeft = {
+                    applyCodeAssistEdit { cur -> moveCodeCursorLeft(cur) }
+                },
+                onMoveRight = {
+                    applyCodeAssistEdit { cur -> moveCodeCursorRight(cur) }
+                }
+            )
+        }
+
+        // Persistent add-block panel, kept flush above the keyboard.
         InsertBlockBar(
             enabled = !readOnly,
+            canUndo = canUndo,
+            onUndo = onUndo,
             onInsert = { newBlock ->
                 val result = MarkdownDocument.insertBlockAtCaret(
                     blocks = blocks,
@@ -1582,9 +1883,83 @@ private fun EditContent(
                 pendingFocusKey = result.focusItemId ?: result.focusBlockUid
                 focusedIndex = insertedIdx
                 focusedCaretOffset = 0
+                focusedTableCell = null
                 onBlocksChanged(result.blocks)
             },
-            onInsertTable = onInsertTable,
+            isCursorInTable = isCursorInTable,
+            canRemoveTableRow = canRemoveTableRow,
+            canRemoveTableColumn = canRemoveTableColumn,
+            onInsertTable = {
+                val newTableBlock = MdBlock(kind = BlockKind.TABLE, table = createDefaultTable())
+                val result = MarkdownDocument.insertBlockAtCaret(
+                    blocks = blocks,
+                    focusedBlockIndex = focusedIndex,
+                    caretOffset = focusedCaretOffset,
+                    newBlock = newTableBlock
+                )
+                val insertedIdx = result.blocks.indexOfFirst { it.uid == newTableBlock.uid }.takeIf { it >= 0 } ?: 0
+                pendingFocusBlockIndex = insertedIdx
+                pendingFocusKey = "table_${newTableBlock.uid}_0_0"
+                focusedIndex = insertedIdx
+                focusedCaretOffset = 0
+                focusedTableCell = TableCellFocus(newTableBlock.uid, 0, 0)
+                onBlocksChanged(result.blocks)
+            },
+            onAddTableColumnRight = {
+                val idx = activeTableIndex ?: return@InsertBlockBar
+                val curTable = activeTable ?: return@InsertBlockBar
+                val focus = activeTableFocus ?: return@InsertBlockBar
+                val targetCol = focus.col.coerceIn(0, (curTable.columns - 1).coerceAtLeast(0))
+                val updatedTable = curTable.addColumnAfter(targetCol)
+                val nextCol = (targetCol + 1).coerceIn(0, (updatedTable.columns - 1).coerceAtLeast(0))
+                val nextFocus = TableCellFocus(focus.blockUid, focus.row, nextCol)
+                focusedTableCell = nextFocus
+                pendingFocusBlockIndex = idx
+                pendingFocusKey = "table_${focus.blockUid}_${nextFocus.row}_${nextFocus.col}"
+                onUpdateBlock(idx, null) { it.copy(table = updatedTable) }
+            },
+            onRemoveTableColumn = {
+                val idx = activeTableIndex ?: return@InsertBlockBar
+                val curTable = activeTable ?: return@InsertBlockBar
+                val focus = activeTableFocus ?: return@InsertBlockBar
+                if (curTable.columns <= 1) return@InsertBlockBar
+                val targetCol = focus.col.coerceIn(0, curTable.columns - 1)
+                val updatedTable = curTable.removeColumn(targetCol)
+                val nextCol = targetCol.coerceIn(0, (updatedTable.columns - 1).coerceAtLeast(0))
+                val nextFocus = TableCellFocus(focus.blockUid, focus.row, nextCol)
+                focusedTableCell = nextFocus
+                pendingFocusBlockIndex = idx
+                pendingFocusKey = "table_${focus.blockUid}_${nextFocus.row}_${nextFocus.col}"
+                onUpdateBlock(idx, null) { it.copy(table = updatedTable) }
+            },
+            onRemoveTableRow = {
+                val idx = activeTableIndex ?: return@InsertBlockBar
+                val curTable = activeTable ?: return@InsertBlockBar
+                val focus = activeTableFocus ?: return@InsertBlockBar
+                if (focus.row <= 0 || focus.row - 1 >= curTable.rows.size) return@InsertBlockBar
+                val updatedTable = curTable.removeRow(focus.row)
+                val nextRow = focus.row.coerceAtMost(updatedTable.rows.size)
+                val nextCol = focus.col.coerceIn(0, (updatedTable.columns - 1).coerceAtLeast(0))
+                val nextFocus = TableCellFocus(focus.blockUid, nextRow, nextCol)
+                focusedTableCell = nextFocus
+                pendingFocusBlockIndex = idx
+                pendingFocusKey = "table_${focus.blockUid}_${nextFocus.row}_${nextFocus.col}"
+                onUpdateBlock(idx, null) { it.copy(table = updatedTable) }
+            },
+            onAddTableRowBelow = {
+                val idx = activeTableIndex ?: return@InsertBlockBar
+                val curTable = activeTable ?: return@InsertBlockBar
+                val focus = activeTableFocus ?: return@InsertBlockBar
+                val targetRow = focus.row.coerceIn(0, curTable.rows.size)
+                val updatedTable = curTable.addRowAfter(targetRow)
+                val nextRow = (targetRow + 1).coerceAtMost(updatedTable.rows.size)
+                val nextCol = focus.col.coerceIn(0, (updatedTable.columns - 1).coerceAtLeast(0))
+                val nextFocus = TableCellFocus(focus.blockUid, nextRow, nextCol)
+                focusedTableCell = nextFocus
+                pendingFocusBlockIndex = idx
+                pendingFocusKey = "table_${focus.blockUid}_${nextFocus.row}_${nextFocus.col}"
+                onUpdateBlock(idx, null) { it.copy(table = updatedTable) }
+            },
             onPickImage = onPickImage,
             onTakePhoto = onTakePhoto,
             onRecordAudio = onRecordAudio
@@ -1605,14 +1980,18 @@ private fun BlockEditorItem(
     onToggleLock: () -> Unit,
     onDelete: () -> Unit,
     onConvert: (BlockKind) -> Unit,
-    onUpdate: ((MdBlock) -> MdBlock) -> Unit,
+    onUpdate: (String?, (MdBlock) -> MdBlock) -> Unit,
     onOpenImage: (String) -> Unit,
     onOpenAudio: (String) -> Unit,
     onFocused: () -> Unit,
+    onTableCellFocused: (Int, Int) -> Unit = { _, _ -> },
+    codeSelection: TextRange? = null,
+    onCodeSelectionChanged: (TextRange) -> Unit = {},
     onCaretChanged: (Int) -> Unit = {},
     registerFocusKey: (String, FocusRequester?) -> Unit,
     onEnterSplitItem: (Int, String) -> Boolean,
-    onBackspaceEmptyItem: (Int) -> Boolean
+    onBackspaceEmptyItem: (Int) -> Boolean,
+    modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
     val inlineCodeBg = colors.surfaceContainerHigh
@@ -1620,7 +1999,7 @@ private fun BlockEditorItem(
     val blockRequester = remember(block.uid) { FocusRequester() }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
             .background(if (locked) colors.surfaceContainerLow else Color.Transparent)
@@ -1645,7 +2024,10 @@ private fun BlockEditorItem(
                         enabled = !locked,
                         textStyle = MaterialTheme.typography.headlineSmall.copy(color = colors.onBackground),
                         placeholder = stringResource(R.string.heading_placeholder),
-                        onRawChange = { value -> onUpdate { it.copy(text = value) } },
+                        onRawChange = { value ->
+                            val gk = if (value.count { it == '\n' } != block.text.count { it == '\n' }) null else "block_${block.uid}"
+                            onUpdate(gk) { it.copy(text = value) }
+                        },
                         onFocused = onFocused,
                         onCaretChanged = onCaretChanged,
                         fieldKey = block.uid,
@@ -1657,7 +2039,10 @@ private fun BlockEditorItem(
                         enabled = !locked,
                         textStyle = MaterialTheme.typography.titleLarge.copy(color = colors.onBackground),
                         placeholder = stringResource(R.string.heading_placeholder),
-                        onRawChange = { value -> onUpdate { it.copy(text = value) } },
+                        onRawChange = { value ->
+                            val gk = if (value.count { it == '\n' } != block.text.count { it == '\n' }) null else "block_${block.uid}"
+                            onUpdate(gk) { it.copy(text = value) }
+                        },
                         onFocused = onFocused,
                         onCaretChanged = onCaretChanged,
                         fieldKey = block.uid,
@@ -1669,7 +2054,10 @@ private fun BlockEditorItem(
                         enabled = !locked,
                         textStyle = MaterialTheme.typography.titleMedium.copy(color = colors.onBackground),
                         placeholder = stringResource(R.string.heading_placeholder),
-                        onRawChange = { value -> onUpdate { it.copy(text = value) } },
+                        onRawChange = { value ->
+                            val gk = if (value.count { it == '\n' } != block.text.count { it == '\n' }) null else "block_${block.uid}"
+                            onUpdate(gk) { it.copy(text = value) }
+                        },
                         onFocused = onFocused,
                         onCaretChanged = onCaretChanged,
                         fieldKey = block.uid,
@@ -1681,14 +2069,20 @@ private fun BlockEditorItem(
                         enabled = !locked,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
                         placeholder = stringResource(R.string.paragraph_placeholder),
-                        onRawChange = { value -> onUpdate { it.copy(text = value) } },
+                        onRawChange = { value ->
+                            val gk = if (value.count { it == '\n' } != block.text.count { it == '\n' }) null else "block_${block.uid}"
+                            onUpdate(gk) { it.copy(text = value) }
+                        },
                         onFocused = onFocused,
                         onCaretChanged = onCaretChanged,
                         fieldKey = block.uid,
                         focusRequester = blockRequester,
                         registerFocusRequester = { req -> registerFocusKey(block.uid, req) }
                     )
-                    BlockKind.BULLET -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    BlockKind.BULLET -> Column(
+                        modifier = Modifier.testTag(ListBlockTestTags.BULLET_BLOCK),
+                        verticalArrangement = Arrangement.spacedBy(ListBlockDefaults.ItemSpacing)
+                    ) {
                         val listItems = block.listItems()
                         listItems.forEachIndexed { itemIdx, item ->
                             key(item.id) {
@@ -1708,7 +2102,7 @@ private fun BlockEditorItem(
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
                                         placeholder = stringResource(R.string.list_item_placeholder),
                                         onRawChange = { value ->
-                                            onUpdate { cur ->
+                                            onUpdate("item_${item.id}") { cur ->
                                                 val updated = cur.listItems().toMutableList()
                                                 if (itemIdx in updated.indices) {
                                                     updated[itemIdx] = updated[itemIdx].copy(text = value)
@@ -1728,7 +2122,10 @@ private fun BlockEditorItem(
                             }
                         }
                     }
-                    BlockKind.NUMBERED -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    BlockKind.NUMBERED -> Column(
+                        modifier = Modifier.testTag(ListBlockTestTags.NUMBERED_BLOCK),
+                        verticalArrangement = Arrangement.spacedBy(ListBlockDefaults.ItemSpacing)
+                    ) {
                         val listItems = block.listItems()
                         listItems.forEachIndexed { itemIdx, item ->
                             key(item.id) {
@@ -1746,7 +2143,7 @@ private fun BlockEditorItem(
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
                                         placeholder = stringResource(R.string.list_item_placeholder),
                                         onRawChange = { value ->
-                                            onUpdate { cur ->
+                                            onUpdate("item_${item.id}") { cur ->
                                                 val updated = cur.listItems().toMutableList()
                                                 if (itemIdx in updated.indices) {
                                                     updated[itemIdx] = updated[itemIdx].copy(text = value)
@@ -1766,7 +2163,10 @@ private fun BlockEditorItem(
                             }
                         }
                     }
-                    BlockKind.CHECKLIST -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    BlockKind.CHECKLIST -> Column(
+                        modifier = Modifier.testTag(ListBlockTestTags.CHECKLIST_BLOCK),
+                        verticalArrangement = Arrangement.spacedBy(ListBlockDefaults.ItemSpacing)
+                    ) {
                         val listItems = block.listItems()
                         listItems.forEachIndexed { itemIdx, item ->
                             key(item.id) {
@@ -1777,7 +2177,7 @@ private fun BlockEditorItem(
                                         enabled = !locked,
                                         compact = true,
                                         onCheckedChange = { value ->
-                                            onUpdate { cur ->
+                                            onUpdate(null) { cur ->
                                                 val updated = cur.listItems().toMutableList()
                                                 if (itemIdx in updated.indices) {
                                                     updated[itemIdx] = updated[itemIdx].copy(checked = value)
@@ -1795,7 +2195,7 @@ private fun BlockEditorItem(
                                         ),
                                         placeholder = stringResource(R.string.checklist_item_placeholder),
                                         onRawChange = { value ->
-                                            onUpdate { cur ->
+                                            onUpdate("item_${item.id}") { cur ->
                                                 val updated = cur.listItems().toMutableList()
                                                 if (itemIdx in updated.indices) {
                                                     updated[itemIdx] = updated[itemIdx].copy(text = value)
@@ -1815,14 +2215,9 @@ private fun BlockEditorItem(
                             }
                         }
                     }
-                    BlockKind.QUOTE -> Row {
-                        Box(
-                            modifier = Modifier
-                                .width(3.dp)
-                                .heightIn(min = 32.dp)
-                                .background(colors.outline, RoundedCornerShape(2.dp))
-                        )
-                        Spacer(Modifier.width(KapsulaDimens.space3))
+                    BlockKind.QUOTE -> QuoteBlockRow(
+                        minBarHeight = QuoteBlockDefaults.EditorMinBarHeight
+                    ) {
                         InlineFormattedField(
                             raw = block.text,
                             enabled = !locked,
@@ -1831,9 +2226,12 @@ private fun BlockEditorItem(
                                 fontStyle = FontStyle.Italic
                             ),
                             placeholder = stringResource(R.string.quote_placeholder),
-                            onRawChange = { value -> onUpdate { it.copy(text = value) } },
+                            onRawChange = { value ->
+                                val gk = if (value.count { it == '\n' } != block.text.count { it == '\n' }) null else "block_${block.uid}"
+                                onUpdate(gk) { it.copy(text = value) }
+                            },
                             onFocused = onFocused,
-                            modifier = Modifier.weight(1f)
+                            fieldKey = block.uid
                         )
                     }
                     BlockKind.CODE -> Surface(
@@ -1841,9 +2239,48 @@ private fun BlockEditorItem(
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        var codeField by remember(block.uid) {
+                            mutableStateOf(
+                                TextFieldValue(
+                                    block.code,
+                                    clampCodeSelection(
+                                        codeSelection ?: TextRange(block.code.length),
+                                        block.code.length
+                                    )
+                                )
+                            )
+                        }
+                        var codeFocused by remember(block.uid) { mutableStateOf(false) }
+                        if (codeField.text != block.code) {
+                            val targetSel = if (codeSelection != null) {
+                                clampCodeSelection(codeSelection, block.code.length)
+                            } else if (codeFocused) {
+                                clampCodeSelection(codeField.selection, block.code.length)
+                            } else {
+                                TextRange(0)
+                            }
+                            codeField = TextFieldValue(block.code, targetSel)
+                        } else if (codeSelection != null && codeSelection != codeField.selection) {
+                            codeField = codeField.copy(
+                                selection = clampCodeSelection(codeSelection, codeField.text.length)
+                            )
+                        }
+                        DisposableEffect(block.uid) {
+                            registerFocusKey(block.uid, blockRequester)
+                            onDispose { registerFocusKey(block.uid, null) }
+                        }
                         BasicTextField(
-                            value = block.code,
-                            onValueChange = { value -> if (!locked) onUpdate { it.copy(code = value) } },
+                            value = codeField,
+                            onValueChange = { next ->
+                                if (!locked) {
+                                    codeField = next
+                                    onCodeSelectionChanged(next.selection)
+                                    if (next.text != block.code) {
+                                        val gk = if (next.text.count { it == '\n' } != block.code.count { it == '\n' }) null else "block_${block.uid}"
+                                        onUpdate(gk) { it.copy(code = next.text) }
+                                    }
+                                }
+                            },
                             enabled = !locked,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(
                                 fontFamily = FontFamily.Monospace,
@@ -1853,15 +2290,30 @@ private fun BlockEditorItem(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(KapsulaDimens.space3)
-                                .onFocusChanged { if (it.isFocused) onFocused() }
+                                .focusRequester(blockRequester)
+                                .onFocusChanged {
+                                    codeFocused = it.isFocused
+                                    if (it.isFocused) {
+                                        onFocused()
+                                        onCodeSelectionChanged(codeField.selection)
+                                    }
+                                }
                                 .semantics { contentDescription = "Code block" }
                         )
                     }
                     BlockKind.TABLE -> BlockTableEditor(
+                        blockUid = block.uid,
                         table = block.table ?: MdTable(listOf("", ""), emptyList()),
                         locked = locked,
-                        onUpdate = { table -> onUpdate { it.copy(table = table) } },
-                        onFocused = onFocused
+                        onUpdate = { table ->
+                            val prev = block.table
+                            val sameShape = prev != null &&
+                                prev.rows.size == table.rows.size &&
+                                prev.columns == table.columns
+                            onUpdate(if (sameShape) "table_${block.uid}" else null) { it.copy(table = table) }
+                        },
+                        onCellFocused = onTableCellFocused,
+                        registerCellFocusRequester = registerFocusKey
                     )
                     BlockKind.IMAGE -> {
                         val bitmap = bitmaps[block.imageId]
@@ -1897,7 +2349,7 @@ private fun BlockEditorItem(
                         repo = repo,
                         locked = locked,
                         displayName = block.imageAlt,
-                        onRename = { newName -> onUpdate { it.copy(imageAlt = newName) } },
+                        onRename = { newName -> onUpdate(null) { it.copy(imageAlt = newName) } },
                         modifier = Modifier.fillMaxWidth()
                     )
                     BlockKind.DIVIDER -> HorizontalDivider(
@@ -1942,28 +2394,34 @@ private fun BlockEditorItem(
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.style_heading_1)) },
-                        onClick = { onMenuDismiss(); onConvert(BlockKind.HEADING_1) }
+                        enabled = !locked,
+                        onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.HEADING_1) } }
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.style_heading_2)) },
-                        onClick = { onMenuDismiss(); onConvert(BlockKind.HEADING_2) }
+                        enabled = !locked,
+                        onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.HEADING_2) } }
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.style_paragraph)) },
-                        onClick = { onMenuDismiss(); onConvert(BlockKind.PARAGRAPH) }
+                        enabled = !locked,
+                        onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.PARAGRAPH) } }
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.style_quote)) },
-                        onClick = { onMenuDismiss(); onConvert(BlockKind.QUOTE) }
+                        enabled = !locked,
+                        onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.QUOTE) } }
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.style_code)) },
-                        onClick = { onMenuDismiss(); onConvert(BlockKind.CODE) }
+                        enabled = !locked,
+                        onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.CODE) } }
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.delete_block)) },
                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                        onClick = { onMenuDismiss(); onDelete() }
+                        enabled = !locked,
+                        onClick = { if (!locked) { onMenuDismiss(); onDelete() } }
                     )
                 }
             }
@@ -2173,10 +2631,12 @@ private fun InlineToolbarButton(
 
 @Composable
 private fun BlockTableEditor(
+    blockUid: String,
     table: MdTable,
     locked: Boolean,
     onUpdate: (MdTable) -> Unit,
-    onFocused: () -> Unit = {}
+    onCellFocused: (Int, Int) -> Unit = { _, _ -> },
+    registerCellFocusRequester: (String, FocusRequester?) -> Unit = { _, _ -> }
 ) {
     val colors = MaterialTheme.colorScheme
     val totalRows = table.rows.size + 1
@@ -2198,6 +2658,12 @@ private fun BlockTableEditor(
                 ) {
                     for (col in 0 until table.columns.coerceAtLeast(1)) {
                         val cellValue = table.cell(row, col)
+                        val cellFocusKey = "table_${blockUid}_${row}_${col}"
+                        val cellRequester = remember(cellFocusKey) { FocusRequester() }
+                        DisposableEffect(cellFocusKey) {
+                            registerCellFocusRequester(cellFocusKey, cellRequester)
+                            onDispose { registerCellFocusRequester(cellFocusKey, null) }
+                        }
                         Box(
                             modifier = Modifier
                                 .width(140.dp)
@@ -2218,58 +2684,14 @@ private fun BlockTableEditor(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 6.dp)
-                                    .onFocusChanged { if (it.isFocused) onFocused() }
+                                    .focusRequester(cellRequester)
+                                    .onFocusChanged { if (it.isFocused) onCellFocused(row, col) }
                                     .semantics {
                                         contentDescription = "Cell $row $col"
                                     }
                             )
                         }
                         if (col < table.columns - 1) VerticalCellDivider()
-                    }
-                    if (!locked && row > 0 && table.rows.size > 1) {
-                        IconButton(
-                            onClick = { onUpdate(table.removeRow(row)) },
-                            modifier = Modifier
-                                .size(KapsulaDimens.touchTarget)
-                                .semantics { contentDescription = "Delete row" }
-                        ) {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = null,
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-            if (!locked && table.columns > 1) {
-                HorizontalDivider(thickness = 1.dp, color = colors.outline)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space1)
-                ) {
-                    for (col in 0 until table.columns) {
-                        TextButton(
-                            onClick = { onUpdate(table.removeColumn(col)) },
-                            modifier = Modifier.semantics {
-                                contentDescription = "Delete column ${col + 1}"
-                            }
-                        ) {
-                            Text(
-                                text = "${col + 1}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSurfaceVariant
-                            )
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = null,
-                                tint = colors.onSurfaceVariant,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
                     }
                 }
             }
@@ -2316,12 +2738,54 @@ private fun TableActionButton(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+internal fun isBlockLocked(
+    block: MdBlock,
+    readOnly: Boolean,
+    lockedBlockKeys: Set<String>
+): Boolean = readOnly || MarkdownDocument.blockKey(block) in lockedBlockKeys
+
+internal fun canDeleteBlock(
+    blocks: List<MdBlock>,
+    index: Int,
+    readOnly: Boolean,
+    lockedBlockKeys: Set<String>
+): Boolean {
+    val block = blocks.getOrNull(index) ?: return false
+    return !isBlockLocked(block, readOnly, lockedBlockKeys)
+}
+
+internal fun deleteBlockIfUnlocked(
+    blocks: List<MdBlock>,
+    index: Int,
+    readOnly: Boolean,
+    lockedBlockKeys: Set<String>
+): List<MdBlock> {
+    if (!canDeleteBlock(blocks, index, readOnly, lockedBlockKeys)) return blocks
+    return blocks.toMutableList().apply { removeAt(index) }
+}
+
+internal object EditorToolbarDefaults {
+    val BarHorizontalPadding = 4.dp
+    val BarVerticalPadding = 2.dp
+    val ButtonWidth = 44.dp
+    val ButtonHeight = 36.dp
+    val IconSize = 19.dp
+}
+
 @Composable
 private fun InsertBlockBar(
     enabled: Boolean,
+    canUndo: Boolean,
+    onUndo: () -> Unit,
     onInsert: (MdBlock) -> Unit,
+    isCursorInTable: Boolean,
+    canRemoveTableRow: Boolean,
+    canRemoveTableColumn: Boolean,
     onInsertTable: () -> Unit,
+    onAddTableColumnRight: () -> Unit,
+    onRemoveTableColumn: () -> Unit,
+    onRemoveTableRow: () -> Unit,
+    onAddTableRowBelow: () -> Unit,
     onPickImage: () -> Unit,
     onTakePhoto: () -> Unit,
     onRecordAudio: () -> Unit
@@ -2334,66 +2798,138 @@ private fun InsertBlockBar(
         shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        // Telegram-style compact icon strip: small icon-only buttons in one
-        // horizontally scrollable row pinned above the keyboard.
-        LazyRow(
+        // Static compact icon strip pinned flush above the keyboard.
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(
+                    horizontal = EditorToolbarDefaults.BarHorizontalPadding,
+                    vertical = EditorToolbarDefaults.BarVerticalPadding
+                )
                 .semantics { contentDescription = "Add block bar" },
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                horizontal = KapsulaDimens.space2,
-                vertical = KapsulaDimens.space1
-            ),
-            horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space1),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            item {
-                InsertIconButton(
-                    icon = Icons.AutoMirrored.Filled.FormatListBulleted,
-                    label = stringResource(R.string.fmt_bullet_list),
-                    onClick = { onInsert(MdBlock(BlockKind.BULLET, items = listOf(MdListItem()))) },
-                )
+            InsertIconButton(
+                icon = Icons.AutoMirrored.Filled.Undo,
+                label = stringResource(R.string.undo),
+                enabled = canUndo,
+                onClick = onUndo
+            )
+            ListMenuButton(
+                onInsert = onInsert
+            )
+            InsertIconButton(
+                icon = Icons.Default.FormatQuote,
+                label = stringResource(R.string.style_quote),
+                onClick = { onInsert(MdBlock(BlockKind.QUOTE)) }
+            )
+            InsertIconButton(
+                icon = Icons.Default.Code,
+                label = stringResource(R.string.style_code),
+                onClick = { onInsert(MdBlock(BlockKind.CODE)) }
+            )
+            TableMenuButton(
+                isCursorInTable = isCursorInTable,
+                canRemoveRow = canRemoveTableRow,
+                canRemoveColumn = canRemoveTableColumn,
+                onInsertTable = onInsertTable,
+                onAddColumnRight = onAddTableColumnRight,
+                onRemoveCurrentColumn = onRemoveTableColumn,
+                onRemoveCurrentRow = onRemoveTableRow,
+                onAddRowBelow = onAddTableRowBelow
+            )
+            AttachMenuButton(
+                onPickImage = onPickImage,
+                onRecordAudio = onRecordAudio,
+                onTakePhoto = onTakePhoto
+            )
+        }
+    }
+}
+
+@Composable
+private fun rememberUpwardPopupPositionProvider(): androidx.compose.ui.window.PopupPositionProvider {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val yOffsetPx = with(density) { 4.dp.roundToPx() }
+    return remember(yOffsetPx) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: androidx.compose.ui.unit.IntRect,
+                windowSize: androidx.compose.ui.unit.IntSize,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                popupContentSize: androidx.compose.ui.unit.IntSize
+            ): androidx.compose.ui.unit.IntOffset {
+                val x = (anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2)
+                    .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+                val y = (anchorBounds.top - popupContentSize.height - yOffsetPx).coerceAtLeast(0)
+                return androidx.compose.ui.unit.IntOffset(x, y)
             }
-            item {
-                InsertIconButton(
-                    icon = Icons.Default.FormatListNumbered,
-                    label = stringResource(R.string.fmt_numbered_list),
-                    onClick = { onInsert(MdBlock(BlockKind.NUMBERED, number = 1, items = listOf(MdListItem()))) },
-                )
-            }
-            item {
-                InsertIconButton(
-                    icon = Icons.Default.CheckBox,
-                    label = stringResource(R.string.style_checklist),
-                    onClick = { onInsert(MdBlock(BlockKind.CHECKLIST, items = listOf(MdListItem()))) },
-                )
-            }
-            item {
-                InsertIconButton(
-                    icon = Icons.Default.FormatQuote,
-                    label = stringResource(R.string.style_quote),
-                    onClick = { onInsert(MdBlock(BlockKind.QUOTE)) },
-                )
-            }
-            item {
-                InsertIconButton(
-                    icon = Icons.Default.Code,
-                    label = stringResource(R.string.style_code),
-                    onClick = { onInsert(MdBlock(BlockKind.CODE)) },
-                )
-            }
-            // Table icon opens a dropdown menu with every table control.
-            item {
-                TableMenuButton(
-                    onInsertTable = onInsertTable
-                )
-            }
-            item {
-                AttachMenuButton(
-                    onPickImage = onPickImage,
-                    onRecordAudio = onRecordAudio,
-                    onTakePhoto = onTakePhoto
-                )
+        }
+    }
+}
+
+/**
+ * Unified lists button (numbered icon) that expands upward as a vertical column of
+ * icon-only buttons: numbered list, bullet list, and checklist.
+ */
+@Composable
+private fun ListMenuButton(
+    onInsert: (MdBlock) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val popupPositionProvider = rememberUpwardPopupPositionProvider()
+    Box {
+        InsertIconButton(
+            icon = Icons.Default.FormatListNumbered,
+            label = stringResource(R.string.fmt_lists),
+            onClick = { expanded = !expanded }
+        )
+        if (expanded) {
+            androidx.compose.ui.window.Popup(
+                popupPositionProvider = popupPositionProvider,
+                onDismissRequest = { expanded = false }
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(KapsulaDimens.cornerMedium),
+                    color = colors.surfaceContainerHigh,
+                    tonalElevation = 4.dp,
+                    shadowElevation = 6.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .padding(vertical = KapsulaDimens.space1, horizontal = KapsulaDimens.space1)
+                            .semantics { contentDescription = "List options" },
+                        verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space1),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        InsertIconButton(
+                            icon = Icons.Default.FormatListNumbered,
+                            label = stringResource(R.string.fmt_numbered_list),
+                            onClick = {
+                                expanded = false
+                                onInsert(MdBlock(BlockKind.NUMBERED, number = 1, items = listOf(MdListItem())))
+                            }
+                        )
+                        InsertIconButton(
+                            icon = Icons.AutoMirrored.Filled.FormatListBulleted,
+                            label = stringResource(R.string.fmt_bullet_list),
+                            onClick = {
+                                expanded = false
+                                onInsert(MdBlock(BlockKind.BULLET, items = listOf(MdListItem())))
+                            }
+                        )
+                        InsertIconButton(
+                            icon = Icons.Default.CheckBox,
+                            label = stringResource(R.string.style_checklist),
+                            onClick = {
+                                expanded = false
+                                onInsert(MdBlock(BlockKind.CHECKLIST, items = listOf(MdListItem())))
+                            }
+                        )
+                    }
+                }
             }
         }
     }
@@ -2411,23 +2947,7 @@ private fun AttachMenuButton(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val yOffsetPx = with(density) { 4.dp.roundToPx() }
-    val popupPositionProvider = remember(yOffsetPx) {
-        object : androidx.compose.ui.window.PopupPositionProvider {
-            override fun calculatePosition(
-                anchorBounds: androidx.compose.ui.unit.IntRect,
-                windowSize: androidx.compose.ui.unit.IntSize,
-                layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-                popupContentSize: androidx.compose.ui.unit.IntSize
-            ): androidx.compose.ui.unit.IntOffset {
-                val x = (anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2)
-                    .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
-                val y = (anchorBounds.top - popupContentSize.height - yOffsetPx).coerceAtLeast(0)
-                return androidx.compose.ui.unit.IntOffset(x, y)
-            }
-        }
-    }
+    val popupPositionProvider = rememberUpwardPopupPositionProvider()
     Box {
         InsertIconButton(
             icon = Icons.Default.AttachFile,
@@ -2483,76 +3003,234 @@ private fun AttachMenuButton(
     }
 }
 
-/** Compact icon-only insert button (Telegram-style strip). */
+/** Compact icon-only toolbar button. */
 @Composable
 private fun InsertIconButton(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
+    val colors = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
         color = Color.Transparent,
         modifier = modifier
-            .size(KapsulaDimens.touchTarget)
+            .size(width = EditorToolbarDefaults.ButtonWidth, height = EditorToolbarDefaults.ButtonHeight)
             .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .semantics { contentDescription = label }
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
+                tint = if (enabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.35f),
+                modifier = Modifier.size(EditorToolbarDefaults.IconSize)
             )
         }
     }
 }
 
+private enum class TableOpIconKind {
+    ADD_COLUMN_RIGHT,
+    REMOVE_COLUMN,
+    REMOVE_ROW,
+    ADD_ROW_BELOW
+}
+
+@Composable
+private fun TableOpIconButton(
+    kind: TableOpIconKind,
+    label: String,
+    enabled: Boolean = true,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val tint = if (enabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.35f)
+    Surface(
+        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+        color = Color.Transparent,
+        modifier = Modifier
+            .size(width = EditorToolbarDefaults.ButtonWidth, height = EditorToolbarDefaults.ButtonHeight)
+            .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
+            .clickable(enabled = enabled, onClick = onClick)
+            .testTag(testTag)
+            .semantics { contentDescription = label }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.size(EditorToolbarDefaults.IconSize)) {
+                val w = size.width
+                val h = size.height
+                val stroke = Stroke(
+                    width = 1.6.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+                val corner = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                when (kind) {
+                    TableOpIconKind.ADD_COLUMN_RIGHT,
+                    TableOpIconKind.REMOVE_COLUMN -> {
+                        // Vertical rectangle on the left representing a column.
+                        drawRoundRect(
+                            color = tint,
+                            topLeft = Offset(w * 0.12f, h * 0.12f),
+                            size = Size(w * 0.36f, h * 0.76f),
+                            cornerRadius = corner,
+                            style = stroke
+                        )
+                        val cx = w * 0.74f
+                        val cy = h * 0.50f
+                        val r = w * 0.16f
+                        if (kind == TableOpIconKind.ADD_COLUMN_RIGHT) {
+                            drawLine(tint, Offset(cx - r, cy), Offset(cx + r, cy), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                            drawLine(tint, Offset(cx, cy - r), Offset(cx, cy + r), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                        } else {
+                            drawLine(tint, Offset(cx - r, cy - r), Offset(cx + r, cy + r), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                            drawLine(tint, Offset(cx + r, cy - r), Offset(cx - r, cy + r), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                        }
+                    }
+                    TableOpIconKind.REMOVE_ROW,
+                    TableOpIconKind.ADD_ROW_BELOW -> {
+                        // Horizontal rectangle on top representing a row.
+                        drawRoundRect(
+                            color = tint,
+                            topLeft = Offset(w * 0.12f, h * 0.12f),
+                            size = Size(w * 0.76f, h * 0.36f),
+                            cornerRadius = corner,
+                            style = stroke
+                        )
+                        val cx = w * 0.50f
+                        val cy = h * 0.74f
+                        val r = w * 0.16f
+                        if (kind == TableOpIconKind.ADD_ROW_BELOW) {
+                            drawLine(tint, Offset(cx - r, cy), Offset(cx + r, cy), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                            drawLine(tint, Offset(cx, cy - r), Offset(cx, cy + r), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                        } else {
+                            drawLine(tint, Offset(cx - r, cy - r), Offset(cx + r, cy + r), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                            drawLine(tint, Offset(cx + r, cy - r), Offset(cx - r, cy + r), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /**
- * Table icon with a dropdown holding all table controls: insert table,
- * add/remove row and add/remove column apply to the focused table block.
+ * Table icon with a contextual upward popup:
+ * - When the cursor is outside a table, shows only "Insert table".
+ * - When the cursor is inside a table, shows icon buttons for adding/removing
+ *   columns and rows relative to the focused cell.
  */
 @Composable
 private fun TableMenuButton(
-    onInsertTable: () -> Unit
+    isCursorInTable: Boolean,
+    canRemoveRow: Boolean,
+    canRemoveColumn: Boolean,
+    onInsertTable: () -> Unit,
+    onAddColumnRight: () -> Unit,
+    onRemoveCurrentColumn: () -> Unit,
+    onRemoveCurrentRow: () -> Unit,
+    onAddRowBelow: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val popupPositionProvider = rememberUpwardPopupPositionProvider()
     Box {
         InsertIconButton(
             icon = Icons.Default.TableChart,
             label = stringResource(R.string.fmt_table),
-            onClick = { expanded = true }
+            onClick = { expanded = !expanded }
         )
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.fmt_table)) },
-                onClick = {
-                    expanded = false
-                    onInsertTable()
+        if (expanded) {
+            androidx.compose.ui.window.Popup(
+                popupPositionProvider = popupPositionProvider,
+                onDismissRequest = { expanded = false }
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(KapsulaDimens.cornerMedium),
+                    color = colors.surfaceContainerHigh,
+                    tonalElevation = 4.dp,
+                    shadowElevation = 6.dp
+                ) {
+                    if (!isCursorInTable) {
+                        Row(
+                            modifier = Modifier
+                                .clickable {
+                                    expanded = false
+                                    onInsertTable()
+                                }
+                                .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2)
+                                .testTag(TableTestTags.ACTION_INSERT_TABLE)
+                                .semantics { contentDescription = TableTestTags.TABLE_OPTIONS_POPUP },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                        ) {
+                            Icon(
+                                Icons.Default.TableChart,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(EditorToolbarDefaults.IconSize)
+                            )
+                            Text(
+                                text = stringResource(R.string.fmt_table),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurface
+                            )
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .padding(vertical = KapsulaDimens.space1, horizontal = KapsulaDimens.space1)
+                                .semantics { contentDescription = TableTestTags.TABLE_OPTIONS_POPUP },
+                            verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space1),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            TableOpIconButton(
+                                kind = TableOpIconKind.ADD_COLUMN_RIGHT,
+                                label = stringResource(R.string.fmt_add_column),
+                                testTag = TableTestTags.ACTION_ADD_COLUMN,
+                                onClick = {
+                                    expanded = false
+                                    onAddColumnRight()
+                                }
+                            )
+                            TableOpIconButton(
+                                kind = TableOpIconKind.REMOVE_COLUMN,
+                                label = stringResource(R.string.fmt_remove_column),
+                                enabled = canRemoveColumn,
+                                testTag = TableTestTags.ACTION_REMOVE_COLUMN,
+                                onClick = {
+                                    expanded = false
+                                    onRemoveCurrentColumn()
+                                }
+                            )
+                            TableOpIconButton(
+                                kind = TableOpIconKind.REMOVE_ROW,
+                                label = stringResource(R.string.fmt_remove_row),
+                                enabled = canRemoveRow,
+                                testTag = TableTestTags.ACTION_REMOVE_ROW,
+                                onClick = {
+                                    expanded = false
+                                    onRemoveCurrentRow()
+                                }
+                            )
+                            TableOpIconButton(
+                                kind = TableOpIconKind.ADD_ROW_BELOW,
+                                label = stringResource(R.string.fmt_add_row),
+                                testTag = TableTestTags.ACTION_ADD_ROW,
+                                onClick = {
+                                    expanded = false
+                                    onAddRowBelow()
+                                }
+                            )
+                        }
+                    }
                 }
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.fmt_add_row)) },
-                onClick = { expanded = false }
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.fmt_remove_row)) },
-                onClick = { expanded = false }
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.fmt_add_column)) },
-                onClick = { expanded = false }
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.fmt_remove_column)) },
-                onClick = { expanded = false }
-            )
+            }
         }
     }
 }

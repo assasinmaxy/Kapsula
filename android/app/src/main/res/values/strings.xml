@@ -61,6 +61,7 @@
     <string name="finish">Finish</string>
     <string name="unlock_subtitle">Enter your PIN code or use fingerprint</string>
     <string name="pin_field_label">PIN code</string>
+    <string name="pin_required">Enter PIN</string>
     <string name="unlock_button">Unlock</string>
     <string name="unlock_fingerprint">Unlock with fingerprint</string>
     <string name="wrong_pin">Incorrect PIN code</string>
@@ -122,6 +123,7 @@
     <string name="fmt_add_attachment">Attach file</string>
     <string name="fmt_bullet_list">Bullet list</string>
     <string name="fmt_numbered_list">Numbered list</string>
+    <string name="fmt_lists">Lists</string>
     <string name="fmt_add_image">Add image</string>
     <string name="fmt_take_photo">Take photo</string>
     <string name="table_col_1">Column 1</string>
@@ -291,4 +293,8 @@
     <string name="table_delete_column">Delete column</string>
     <string name="insert_before_block">Insert before this block</string>
     <string name="enter_on_empty_list_item_hint">Press Enter on an empty item to return to a paragraph</string>
+    <string name="code_paste">Paste from clipboard</string>
+    <string name="code_del">Delete</string>
+    <string name="code_cursor_left">Move cursor left</string>
+    <string name="code_cursor_right">Move cursor right</string>
 </resources>

@@ -16,6 +16,8 @@ import app.kapsula.data.db.FolderEntity
 import app.kapsula.data.db.KapsulaDatabase
 import app.kapsula.data.db.NoteEntity
 import app.kapsula.data.ServerUrlPolicy
+import app.kapsula.data.applyImageOrientation
+import app.kapsula.data.readExifOrientation
 import app.kapsula.sync.SyncWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -816,8 +818,11 @@ class VaultRepository(
 
     private fun normalizeImageBytes(rawBytes: ByteArray): ProcessedImage {
         return try {
-            val bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
                 ?: return ProcessedImage(rawBytes, false)
+            val orientation = readExifOrientation(rawBytes)
+            val bitmap = applyImageOrientation(decoded, orientation)
+            if (bitmap !== decoded) decoded.recycle()
             val maxDim = 1600
             val w = bitmap.width
             val h = bitmap.height

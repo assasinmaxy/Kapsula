@@ -300,6 +300,7 @@ class CryptoManager(
     }
 
     fun verifyPin(pin: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (pin.isEmpty()) return false
         if (getPinLockoutRemainingSeconds(nowMs) > 0L) return false
         val saltB64 = prefs.getString(KEY_PIN_SALT, null) ?: return false
         val expectedB64 = prefs.getString(KEY_PIN_HASH, null) ?: return false

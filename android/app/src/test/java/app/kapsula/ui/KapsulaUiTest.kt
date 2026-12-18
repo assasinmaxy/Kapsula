@@ -1,25 +1,40 @@
 package app.kapsula.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsDisplayed
@@ -29,11 +44,14 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performSemanticsAction
@@ -44,6 +62,9 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -69,6 +90,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en")
@@ -328,12 +350,15 @@ class KapsulaUiTest {
         composeRule.onNodeWithContentDescription("Edit note").performClick()
         composeRule.onNodeWithText("Editor").assertIsDisplayed()
 
-        // Add-block panel: icon-only buttons expose content descriptions and
-        // sit in a horizontally scrollable strip pinned above the keyboard.
-        val addBlockBar = hasScrollToNodeAction() and hasContentDescription("Add block bar")
-        composeRule.onNode(addBlockBar).performScrollToNode(hasContentDescription("Insert table"))
+        // Add-block panel: static compact icon strip (no horizontal scroll).
+        composeRule.onNodeWithContentDescription("Add block bar")
+            .assertIsDisplayed()
+            .assert(hasScrollToNodeAction().not())
+        composeRule.onNodeWithContentDescription("Undo").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Lists").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Quote").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Code block").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Insert table").assertIsDisplayed()
-        composeRule.onNode(addBlockBar).performScrollToNode(hasContentDescription("Attach file"))
         composeRule.onNodeWithContentDescription("Attach file").assertIsDisplayed()
         // Image, audio, and photo buttons are inside the paperclip popup, not directly in the bar.
         composeRule.onAllNodesWithContentDescription("Voice note").assertCountEquals(0)
@@ -346,7 +371,6 @@ class KapsulaUiTest {
         composeRule.onNodeWithContentDescription("Attach file").performClick()
 
         // Table icon opens the dropdown; inserting a table from the menu.
-        composeRule.onNode(addBlockBar).performScrollToNode(hasContentDescription("Insert table"))
         composeRule.onNodeWithContentDescription("Insert table").performClick()
         composeRule.onNodeWithText("Insert table").performClick()
         composeRule.waitForIdle()
@@ -502,14 +526,296 @@ class KapsulaUiTest {
                 )
             }
         }
-        composeRule.onAllNodesWithText("Add row").assertCountEquals(1)
-        composeRule.onAllNodesWithText("Add column").assertCountEquals(1)
-        // Each data row has a delete action.
-        composeRule.onAllNodesWithContentDescription("Delete row").fetchSemanticsNodes().let {
-            assertTrue(it.size >= 2)
+        composeRule.onNodeWithText("A").assertIsDisplayed()
+        composeRule.onNodeWithText("B").assertIsDisplayed()
+        composeRule.onNodeWithText("1").assertIsDisplayed()
+        composeRule.onNodeWithText("2").assertIsDisplayed()
+        composeRule.onNodeWithText("3").assertIsDisplayed()
+        composeRule.onNodeWithText("4").assertIsDisplayed()
+        // In-table delete row/column buttons must no longer be rendered inside the table.
+        composeRule.onAllNodesWithContentDescription("Delete row").assertCountEquals(0)
+        composeRule.onAllNodesWithContentDescription("Delete column 1").assertCountEquals(0)
+        composeRule.onAllNodesWithContentDescription("Delete column 2").assertCountEquals(0)
+    }
+
+    @Test
+    fun previewTableMatchesWidestColumnCellAndFillsFullHeaderWidth() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(
+                null,
+                "Preview Table",
+                "| A | B |\n| --- | --- |\n| Much wider cell text | X |"
+            ).id
         }
-        composeRule.onAllNodesWithContentDescription("Delete column 1").fetchSemanticsNodes().let {
-            assertTrue(it.isNotEmpty())
+        composeRule.setContent {
+            KapsulaTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = false
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val headerCol0 = composeRule.onNodeWithTag(TableTestTags.previewCell(0, 0))
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val bodyCol0 = composeRule.onNodeWithTag(TableTestTags.previewCell(1, 0))
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val headerCol1 = composeRule.onNodeWithTag(TableTestTags.previewCell(0, 1))
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val bodyCol1 = composeRule.onNodeWithTag(TableTestTags.previewCell(1, 1))
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+
+        // Every cell in the same column shares the exact same width driven by the widest cell.
+        assertEquals(bodyCol0.width, headerCol0.width, 1.5f)
+        assertEquals(bodyCol1.width, headerCol1.width, 1.5f)
+        // Header cell "A" spans the full column width of "Much wider cell text", not just "A".
+        assertTrue(
+            "Expected col 0 header width (${headerCol0.width}) to exceed narrow col 1 (${headerCol1.width})",
+            headerCol0.width > headerCol1.width * 1.5f
+        )
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test
+    fun previewTableCapsColumnWidthAtViewportAndWrapsLongText() {
+        crypto.generateAndSaveNewMasterKey()
+        val wrappedWords = "abc ".repeat(40).trim()
+        val noteId = runBlocking {
+            repo.createNote(
+                null,
+                "Wrap Table",
+                "| Header | Note |\n| --- | --- |\n| $wrappedWords | Hi |"
+            ).id
+        }
+        composeRule.setContent {
+            KapsulaTheme {
+                Box(modifier = Modifier.width(320.dp)) {
+                    EditorScreen(
+                        repo = repo,
+                        importExport = importExport,
+                        noteId = noteId,
+                        onBack = {},
+                        startInEdit = false
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val longCell = composeRule.onNodeWithTag(TableTestTags.previewCell(1, 0))
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val shortCell = composeRule.onNodeWithTag(TableTestTags.previewCell(1, 1))
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val headerCell = composeRule.onNodeWithTag(TableTestTags.previewCell(0, 0))
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+
+        val maxViewportPx = with(composeRule.density) { 320.dp.toPx() }
+        assertTrue(
+            "Column width (${longCell.width}) must be capped below viewport width ($maxViewportPx)",
+            longCell.width < maxViewportPx
+        )
+        assertTrue(
+            "Long wrapped cell height (${longCell.height}) must exceed single-line header height (${headerCell.height})",
+            longCell.height > headerCell.height * 1.5f
+        )
+        // Row divider / cells in the same row match the wrapped row height.
+        assertEquals(longCell.height, shortCell.height, 1.5f)
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test
+    fun previewTableCapsColumnWidthForLongUnbreakableWord() {
+        crypto.generateAndSaveNewMasterKey()
+        val unbreakable = "LongUnbreakableSegment".repeat(3)
+        val noteId = runBlocking {
+            repo.createNote(
+                null,
+                "Cap Word Table",
+                "| Header | Note |\n| --- | --- |\n| $unbreakable | Hi |"
+            ).id
+        }
+        composeRule.setContent {
+            KapsulaTheme {
+                Box(modifier = Modifier.width(320.dp)) {
+                    EditorScreen(
+                        repo = repo,
+                        importExport = importExport,
+                        noteId = noteId,
+                        onBack = {},
+                        startInEdit = false
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val longCell = composeRule.onNodeWithTag(TableTestTags.previewCell(1, 0))
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val headerCell = composeRule.onNodeWithTag(TableTestTags.previewCell(0, 0))
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+
+        val maxViewportPx = with(composeRule.density) { 320.dp.toPx() }
+        assertTrue(
+            "Column width (${longCell.width}) must be capped below viewport width ($maxViewportPx)",
+            longCell.width < maxViewportPx
+        )
+        assertEquals(longCell.width, headerCell.width, 1.5f)
+    }
+
+    @Test
+    fun editorTableMenuIsContextualBasedOnCursorLocation() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(null, "Context Menu", "Intro\n\n| H1 | H2 |\n| --- | --- |\n| c1 | c2 |").id
+        }
+        composeRule.setContent {
+            KapsulaTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val toolbarTableBtn = hasContentDescription("Insert table") and
+            hasAnyAncestor(hasContentDescription("Add block bar"))
+
+        // 1) Cursor outside table (in paragraph): only "Insert table" is shown.
+        composeRule.onNodeWithText("Intro").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(toolbarTableBtn).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(TableTestTags.ACTION_INSERT_TABLE).assertIsDisplayed()
+        composeRule.onAllNodesWithTag(TableTestTags.ACTION_ADD_COLUMN).assertCountEquals(0)
+        composeRule.onAllNodesWithTag(TableTestTags.ACTION_REMOVE_COLUMN).assertCountEquals(0)
+        composeRule.onAllNodesWithTag(TableTestTags.ACTION_REMOVE_ROW).assertCountEquals(0)
+        composeRule.onAllNodesWithTag(TableTestTags.ACTION_ADD_ROW).assertCountEquals(0)
+        // Dismiss popup.
+        composeRule.onNode(toolbarTableBtn).performClick()
+        composeRule.waitForIdle()
+
+        // 2) Cursor inside table cell: only the 4 row/column icon buttons are shown; "Insert table" is hidden.
+        composeRule.onNodeWithContentDescription("Cell 1 0").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(toolbarTableBtn).performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag(TableTestTags.ACTION_INSERT_TABLE).assertCountEquals(0)
+        composeRule.onNodeWithTag(TableTestTags.ACTION_ADD_COLUMN).assertIsDisplayed()
+        composeRule.onNodeWithTag(TableTestTags.ACTION_REMOVE_COLUMN).assertIsDisplayed()
+        composeRule.onNodeWithTag(TableTestTags.ACTION_REMOVE_ROW).assertIsDisplayed()
+        composeRule.onNodeWithTag(TableTestTags.ACTION_ADD_ROW).assertIsDisplayed()
+        // Dismiss popup.
+        composeRule.onNode(toolbarTableBtn).performClick()
+        composeRule.waitForIdle()
+
+        // 3) Moving cursor back out to paragraph restores "Insert table" only.
+        composeRule.onNodeWithText("Intro").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(toolbarTableBtn).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(TableTestTags.ACTION_INSERT_TABLE).assertIsDisplayed()
+        composeRule.onAllNodesWithTag(TableTestTags.ACTION_ADD_COLUMN).assertCountEquals(0)
+    }
+
+    @Test
+    fun editorTableToolbarActionsAddAndRemoveColumnsAndRowsAtCursor() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(
+                null,
+                "Toolbar Table Ops",
+                "| H1 | H2 |\n| --- | --- |\n| r1c1 | r1c2 |\n| r2c1 | r2c2 |"
+            ).id
+        }
+        composeRule.setContent {
+            KapsulaTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val toolbarTableBtn = hasContentDescription("Insert table") and
+            hasAnyAncestor(hasContentDescription("Add block bar"))
+
+        // Focus cell (1, 0) = "r1c1" and add a column to its right.
+        composeRule.onNodeWithContentDescription("Cell 1 0").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(toolbarTableBtn).performClick()
+        composeRule.onNodeWithTag(TableTestTags.ACTION_ADD_COLUMN).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            val md = runBlocking { repo.getNote(noteId)?.content ?: "" }
+            val t = MarkdownDocument.parse(md).firstOrNull { it.kind == BlockKind.TABLE }?.table
+            t != null && t.header == listOf("H1", "", "H2") &&
+                t.rows.getOrNull(0) == listOf("r1c1", "", "r1c2")
+        }
+
+        // Focus cell (1, 0) = "r1c1" and add a row below it.
+        composeRule.onNodeWithContentDescription("Cell 1 0").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(toolbarTableBtn).performClick()
+        composeRule.onNodeWithTag(TableTestTags.ACTION_ADD_ROW).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            val md = runBlocking { repo.getNote(noteId)?.content ?: "" }
+            val t = MarkdownDocument.parse(md).firstOrNull { it.kind == BlockKind.TABLE }?.table
+            t != null && t.rows.size == 3 &&
+                t.rows[0] == listOf("r1c1", "", "r1c2") &&
+                t.rows[1] == listOf("", "", "") &&
+                t.rows[2] == listOf("r2c1", "", "r2c2")
+        }
+
+        // Focus cell (1, 0) = "r1c1" and remove that row.
+        composeRule.onNodeWithContentDescription("Cell 1 0").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(toolbarTableBtn).performClick()
+        composeRule.onNodeWithTag(TableTestTags.ACTION_REMOVE_ROW).assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            val md = runBlocking { repo.getNote(noteId)?.content ?: "" }
+            val t = MarkdownDocument.parse(md).firstOrNull { it.kind == BlockKind.TABLE }?.table
+            t != null && t.rows.size == 2 && t.rows[0] == listOf("", "", "")
+        }
+
+        // Focus header cell (0, 0) = "H1": remove-row must be disabled on header, remove-column works.
+        composeRule.onNodeWithContentDescription("Cell 0 0").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(toolbarTableBtn).performClick()
+        composeRule.onNodeWithTag(TableTestTags.ACTION_REMOVE_ROW).assertIsNotEnabled()
+        composeRule.onNodeWithTag(TableTestTags.ACTION_REMOVE_COLUMN).assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            val md = runBlocking { repo.getNote(noteId)?.content ?: "" }
+            val t = MarkdownDocument.parse(md).firstOrNull { it.kind == BlockKind.TABLE }?.table
+            t != null && t.header == listOf("", "H2") && t.rows[1] == listOf("", "r2c2")
         }
     }
 
@@ -845,6 +1151,7 @@ class KapsulaUiTest {
         para.performClick()
         para.performSemanticsAction(SemanticsActions.SetSelection) { it(6, 6, true) }
         composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Lists").performClick()
         composeRule.onNodeWithContentDescription("Bullet list").performClick()
         composeRule.waitForIdle()
 
@@ -867,6 +1174,7 @@ class KapsulaUiTest {
         val cell = composeRule.onNodeWithContentDescription("Cell 1 0")
         cell.performScrollTo().performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Lists").performClick()
         composeRule.onNodeWithContentDescription("Numbered list").performClick()
         composeRule.waitForIdle()
 
@@ -1423,5 +1731,798 @@ class KapsulaUiTest {
         assertTrue(starBounds.left >= cardBounds.left && starBounds.right <= cardBounds.right)
         assertEquals(cardBounds.center.y, starBounds.center.y, 2f)
         assertTrue(starBounds.center.y > titleBounds.center.y)
+    }
+
+    @Test
+    fun quoteBlockPreviewBarStretchesAcrossAllRenderedLines() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(
+                null,
+                "Preview Quotes",
+                "> One short line\n\n> First rendered line\n> Second rendered line\n> Third rendered line\n> Fourth rendered line with enough words to wrap onto an extra line"
+            ).id
+        }
+
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val bars = composeRule.onAllNodesWithTag(QuoteBlockTestTags.BAR).fetchSemanticsNodes()
+        val contents = composeRule.onAllNodesWithTag(QuoteBlockTestTags.CONTENT).fetchSemanticsNodes()
+        assertEquals(2, bars.size)
+        assertEquals(2, contents.size)
+
+        val singleBar = bars[0].boundsInRoot
+        val singleContent = contents[0].boundsInRoot
+        val multiBar = bars[1].boundsInRoot
+        val multiContent = contents[1].boundsInRoot
+
+        assertEquals(singleContent.height, singleBar.height, 1f)
+        assertEquals(singleContent.top, singleBar.top, 1f)
+        assertEquals(singleContent.bottom, singleBar.bottom, 1f)
+
+        assertEquals(multiContent.height, multiBar.height, 1f)
+        assertEquals(multiContent.top, multiBar.top, 1f)
+        assertEquals(multiContent.bottom, multiBar.bottom, 1f)
+        assertTrue(
+            "Expected multi-line quote bar (${multiBar.height}) to exceed single-line (${singleBar.height})",
+            multiBar.height > singleBar.height * 2f
+        )
+    }
+
+    @Test
+    fun quoteBlockEditorBarStretchesAcrossAllRenderedLinesAndWrappedText() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(
+                null,
+                "Editor Quotes",
+                "> Short quote\n\n> Line one\n> Line two\n> Line three with enough words to wrap onto another rendered line inside the editor viewport"
+            ).id
+        }
+
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val bars = composeRule.onAllNodesWithTag(QuoteBlockTestTags.BAR).fetchSemanticsNodes()
+        val contents = composeRule.onAllNodesWithTag(QuoteBlockTestTags.CONTENT).fetchSemanticsNodes()
+        assertEquals(2, bars.size)
+        assertEquals(2, contents.size)
+
+        val shortBar = bars[0].boundsInRoot
+        val shortContent = contents[0].boundsInRoot
+        val longBar = bars[1].boundsInRoot
+        val longContent = contents[1].boundsInRoot
+
+        assertEquals(shortContent.height, shortBar.height, 1f)
+        assertEquals(longContent.height, longBar.height, 1f)
+        assertEquals(longContent.top, longBar.top, 1f)
+        assertEquals(longContent.bottom, longBar.bottom, 1f)
+        assertTrue(
+            "Expected multi-line editor quote bar (${longBar.height}) to be much taller than short quote bar (${shortBar.height})",
+            longBar.height > shortBar.height * 2f
+        )
+    }
+
+    @Test
+    fun previewSeparateListsHaveIncreasedSpacingWhileItemsInsideSameListStayCompact() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(
+                null,
+                "Separate Lists",
+                "Intro paragraph\n\n- Bullet one\n- Bullet two\n\n1. Number one\n2. Number two\n\n- [ ] Check one\n- [ ] Check two"
+            ).id
+        }
+
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val introBounds = composeRule.onNodeWithText("Intro paragraph").fetchSemanticsNode().boundsInRoot
+        val bulletBlockBounds = composeRule.onNodeWithTag(ListBlockTestTags.BULLET_BLOCK).fetchSemanticsNode().boundsInRoot
+        val numberedBlockBounds = composeRule.onNodeWithTag(ListBlockTestTags.NUMBERED_BLOCK).fetchSemanticsNode().boundsInRoot
+        val checklistBlockBounds = composeRule.onNodeWithTag(ListBlockTestTags.CHECKLIST_BLOCK).fetchSemanticsNode().boundsInRoot
+
+        val bulletOneBounds = composeRule.onNodeWithText("Bullet one").fetchSemanticsNode().boundsInRoot
+        val bulletTwoBounds = composeRule.onNodeWithText("Bullet two").fetchSemanticsNode().boundsInRoot
+        val numberOneBounds = composeRule.onNodeWithText("Number one").fetchSemanticsNode().boundsInRoot
+        val numberTwoBounds = composeRule.onNodeWithText("Number two").fetchSemanticsNode().boundsInRoot
+        val checkOneBounds = composeRule.onNodeWithText("Check one").fetchSemanticsNode().boundsInRoot
+        val checkTwoBounds = composeRule.onNodeWithText("Check two").fetchSemanticsNode().boundsInRoot
+
+        with(composeRule.density) {
+            val paragraphToListGapDp = (bulletBlockBounds.top - introBounds.bottom).toDp().value
+            val bulletToNumberedGapDp = (numberedBlockBounds.top - bulletBlockBounds.bottom).toDp().value
+            val numberedToChecklistGapDp = (checklistBlockBounds.top - numberedBlockBounds.bottom).toDp().value
+
+            val bulletItemGapDp = (bulletTwoBounds.top - bulletOneBounds.bottom).toDp().value
+            val numberedItemGapDp = (numberTwoBounds.top - numberOneBounds.bottom).toDp().value
+            val checklistItemGapDp = (checkTwoBounds.top - checkOneBounds.bottom).toDp().value
+
+            assertEquals(ListBlockDefaults.DefaultBlockSpacing.value, paragraphToListGapDp, 1f)
+            assertEquals(ListBlockDefaults.SeparateListSpacing.value, bulletToNumberedGapDp, 1f)
+            assertEquals(ListBlockDefaults.SeparateListSpacing.value, numberedToChecklistGapDp, 1f)
+            assertTrue(bulletToNumberedGapDp > paragraphToListGapDp * 2f)
+            assertTrue(numberedToChecklistGapDp > paragraphToListGapDp * 2f)
+
+            // Intra-list item spacing must remain unchanged (2.dp).
+            assertEquals(ListBlockDefaults.ItemSpacing.value, bulletItemGapDp, 1f)
+            assertEquals(ListBlockDefaults.ItemSpacing.value, numberedItemGapDp, 1f)
+            assertEquals(ListBlockDefaults.ItemSpacing.value, checklistItemGapDp, 1f)
+        }
+    }
+
+    @Test
+    fun previewSameKindSeparateListsSeparatedByBlankLineHaveIncreasedSpacing() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(
+                null,
+                "Two Bullet Lists",
+                "- First A\n- First B\n\n- Second A\n- Second B"
+            ).id
+        }
+
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val bulletBlocks = composeRule.onAllNodesWithTag(ListBlockTestTags.BULLET_BLOCK).fetchSemanticsNodes()
+        assertEquals(2, bulletBlocks.size)
+
+        val firstBlockBounds = bulletBlocks[0].boundsInRoot
+        val secondBlockBounds = bulletBlocks[1].boundsInRoot
+        val firstABounds = composeRule.onNodeWithText("First A").fetchSemanticsNode().boundsInRoot
+        val firstBBounds = composeRule.onNodeWithText("First B").fetchSemanticsNode().boundsInRoot
+
+        with(composeRule.density) {
+            val betweenListsGapDp = (secondBlockBounds.top - firstBlockBounds.bottom).toDp().value
+            val withinFirstListGapDp = (firstBBounds.top - firstABounds.bottom).toDp().value
+
+            assertEquals(ListBlockDefaults.SeparateListSpacing.value, betweenListsGapDp, 1f)
+            assertEquals(ListBlockDefaults.ItemSpacing.value, withinFirstListGapDp, 1f)
+            assertTrue(betweenListsGapDp > withinFirstListGapDp * 5f)
+        }
+    }
+
+    @Test
+    fun editModeSeparateListsHaveIncreasedSpacingWhileItemsInsideSameListStayCompact() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(
+                null,
+                "Edit Lists",
+                "Intro line one\nIntro line two\n\n- Bullet one\n- Bullet two\n\n1. Number one"
+            ).id
+        }
+
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val introBounds = composeRule.onNodeWithText("Intro line one\nIntro line two")
+            .fetchSemanticsNode().boundsInRoot
+        val bulletBlockBounds = composeRule.onNodeWithTag(ListBlockTestTags.BULLET_BLOCK)
+            .fetchSemanticsNode().boundsInRoot
+        val numberedBlockBounds = composeRule.onNodeWithTag(ListBlockTestTags.NUMBERED_BLOCK)
+            .fetchSemanticsNode().boundsInRoot
+        val bulletOneBounds = composeRule.onNodeWithText("Bullet one").fetchSemanticsNode().boundsInRoot
+        val bulletTwoBounds = composeRule.onNodeWithText("Bullet two").fetchSemanticsNode().boundsInRoot
+        val numberOneBounds = composeRule.onNodeWithText("Number one").fetchSemanticsNode().boundsInRoot
+
+        with(composeRule.density) {
+            val paragraphToListGapDp = (bulletOneBounds.top - introBounds.bottom).toDp().value
+            val bulletToNumberedGapDp = (numberOneBounds.top - bulletTwoBounds.bottom).toDp().value
+            val listBlocksGapDp = (numberedBlockBounds.top - bulletBlockBounds.bottom).toDp().value
+            val bulletItemGapDp = (bulletTwoBounds.top - bulletOneBounds.bottom).toDp().value
+
+            // Separate lists have ExtraSeparateListSpacing added on top of regular block spacing,
+            // while items within the same list keep strictly smaller intra-list spacing.
+            assertEquals(
+                ListBlockDefaults.ExtraSeparateListSpacing.value,
+                bulletToNumberedGapDp - paragraphToListGapDp,
+                1f
+            )
+            assertTrue(bulletToNumberedGapDp > paragraphToListGapDp)
+            assertTrue(listBlocksGapDp >= ListBlockDefaults.SeparateListSpacing.value)
+            assertTrue(bulletItemGapDp < paragraphToListGapDp)
+        }
+    }
+
+    @Test
+    fun editorTitleFieldSetsSentenceCapitalizationHintWhileBodyDoesNot() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(null, "", "Body line").id
+        }
+
+        var hostView: View? = null
+        composeRule.setContent {
+            hostView = LocalView.current
+            KapsulaTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription("Title").performClick()
+        composeRule.waitForIdle()
+
+        val titleEditorInfo = EditorInfo()
+        val titleIc = findInputConnection(hostView!!, titleEditorInfo)
+        assertNotNull(titleIc)
+        assertTrue(
+            "Expected TYPE_TEXT_FLAG_CAP_SENTENCES on title field, got ${titleEditorInfo.inputType}",
+            (titleEditorInfo.inputType and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) != 0
+        )
+        assertEquals(0, titleEditorInfo.inputType and InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS)
+        assertEquals(0, titleEditorInfo.inputType and InputType.TYPE_TEXT_FLAG_CAP_WORDS)
+
+        composeRule.onNodeWithText("Body line").performClick()
+        composeRule.waitForIdle()
+
+        val bodyEditorInfo = EditorInfo()
+        val bodyIc = findInputConnection(hostView!!, bodyEditorInfo)
+        assertNotNull(bodyIc)
+        assertEquals(0, bodyEditorInfo.inputType and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+    }
+
+    @Test
+    fun newNoteDialogTitleFieldSetsSentenceCapitalizationHint() {
+        crypto.generateAndSaveNewMasterKey()
+        composeRule.setContent {
+            KapsulaTheme {
+                MainScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    currentFolderId = null,
+                    onOpenFolder = {},
+                    onOpenNote = {},
+                    onOpenSettings = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription("Add").performClick()
+        composeRule.onNodeWithText("New note").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Title").performClick()
+        composeRule.waitForIdle()
+
+        val dialogDecorView = ShadowDialog.getLatestDialog()?.window?.decorView
+        assertNotNull(dialogDecorView)
+        val editorInfo = EditorInfo()
+        val ic = findInputConnection(dialogDecorView!!, editorInfo)
+        assertNotNull(ic)
+        assertTrue(
+            "Expected TYPE_TEXT_FLAG_CAP_SENTENCES on new note dialog title field, got ${editorInfo.inputType}",
+            (editorInfo.inputType and InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) != 0
+        )
+    }
+
+    @Test
+    fun editorToolbarIsStaticCompactAndAllButtonsFitWithoutScrolling() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking { repo.createNote(null, "Toolbar", "Hello").id }
+
+        composeRule.setContent {
+            KapsulaTheme {
+                Box(modifier = Modifier.width(360.dp).height(640.dp)) {
+                    EditorScreen(
+                        repo = repo,
+                        importExport = importExport,
+                        noteId = noteId,
+                        onBack = {},
+                        startInEdit = true
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val barNode = composeRule.onNodeWithContentDescription("Add block bar")
+        barNode.assertIsDisplayed()
+        barNode.assert(hasScrollToNodeAction().not())
+
+        val barBounds = barNode.fetchSemanticsNode().boundsInRoot
+        with(composeRule.density) {
+            val barHeightDp = barBounds.height.toDp().value
+            assertTrue(
+                "Expected compact toolbar height <= 44dp, got ${barHeightDp}dp",
+                barHeightDp <= 44f
+            )
+        }
+
+        val expectedButtons = listOf("Undo", "Lists", "Quote", "Code block", "Insert table", "Attach file")
+        var previousLeft = -1f
+        expectedButtons.forEach { desc ->
+            val btn = composeRule.onNodeWithContentDescription(desc)
+            btn.assertIsDisplayed()
+            val bounds = btn.fetchSemanticsNode().boundsInRoot
+            assertTrue("Button $desc left (${bounds.left}) outside bar (${barBounds.left})", bounds.left >= barBounds.left - 1f)
+            assertTrue("Button $desc right (${bounds.right}) outside bar (${barBounds.right})", bounds.right <= barBounds.right + 1f)
+            assertTrue("Button $desc should sit to the right of previous button", bounds.left >= previousLeft)
+            previousLeft = bounds.left
+        }
+    }
+
+    @Test
+    fun editorListsButtonOpensUpwardPopupWithNumberedBulletAndChecklist() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking { repo.createNote(null, "Lists Popup", "").id }
+
+        composeRule.setContent {
+            KapsulaTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Individual list buttons must not clutter the static toolbar directly.
+        composeRule.onAllNodesWithContentDescription("Bullet list").assertCountEquals(0)
+        composeRule.onAllNodesWithContentDescription("Numbered list").assertCountEquals(0)
+        composeRule.onAllNodesWithContentDescription("Checklist").assertCountEquals(0)
+
+        val listsTrigger = composeRule.onNodeWithContentDescription("Lists")
+        listsTrigger.assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        val popupBounds = composeRule.onNodeWithContentDescription("List options")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val triggerBounds = listsTrigger.fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Expected list popup (${popupBounds.bottom}) to open above Lists button (${triggerBounds.top})",
+            popupBounds.bottom <= triggerBounds.top + 1f
+        )
+
+        val numBounds = composeRule.onNodeWithContentDescription("Numbered list")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val bulletBounds = composeRule.onNodeWithContentDescription("Bullet list")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val checkBounds = composeRule.onNodeWithContentDescription("Checklist")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue(numBounds.bottom <= bulletBounds.top + 1f)
+        assertTrue(bulletBounds.bottom <= checkBounds.top + 1f)
+
+        composeRule.onNodeWithContentDescription("Checklist").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onAllNodesWithContentDescription("List options").assertCountEquals(0)
+        composeRule.onNodeWithTag(ListBlockTestTags.CHECKLIST_BLOCK).assertIsDisplayed()
+    }
+
+    @Test
+    fun editorUndoRevertsUpToTenActionsAndForgetsHistoryOnNoteExit() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking { repo.createNote(null, "Undo Test", "Base").id }
+        var showEditor by mutableStateOf(true)
+
+        composeRule.setContent {
+            KapsulaTheme {
+                if (showEditor) {
+                    EditorScreen(
+                        repo = repo,
+                        importExport = importExport,
+                        noteId = noteId,
+                        onBack = { showEditor = false },
+                        startInEdit = true
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Initially disabled.
+        composeRule.onNodeWithContentDescription("Undo").assertIsNotEnabled()
+
+        // Text edit can be undone back to initial text.
+        composeRule.onNodeWithText("Base").performClick()
+        composeRule.onNodeWithText("Base").performTextReplacement("Edited text")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Edited text").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Undo").assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Base").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Undo").assertIsNotEnabled()
+
+        val toolbarQuoteButton = hasContentDescription("Quote") and
+            hasAnyAncestor(hasContentDescription("Add block bar")) and
+            hasSetTextAction().not()
+
+        // Perform 12 discrete actions: insert 12 quote blocks.
+        repeat(12) {
+            composeRule.onNode(toolbarQuoteButton).performClick()
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithContentDescription("Undo").assertIsEnabled()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            val md = runBlocking { repo.getNote(noteId)?.content ?: "" }
+            MarkdownDocument.parse(md).count { it.kind == BlockKind.QUOTE } == 12
+        }
+
+        // Undo 10 times -> 2 quote blocks remain, Undo becomes disabled.
+        repeat(10) {
+            composeRule.onNodeWithContentDescription("Undo").performClick()
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithContentDescription("Undo").assertIsNotEnabled()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            val md = runBlocking { repo.getNote(noteId)?.content ?: "" }
+            MarkdownDocument.parse(md).count { it.kind == BlockKind.QUOTE } == 2
+        }
+
+        // Perform one more action, then exit the note and re-enter: undo history must be forgotten.
+        composeRule.onNode(toolbarQuoteButton).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Undo").assertIsEnabled()
+
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) { !showEditor }
+
+        showEditor = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Undo").assertIsNotEnabled()
+    }
+
+    @Test
+    fun editorToolbarSitsFlushAboveImeWithoutNavigationBarGap() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking { repo.createNote(null, "IME Gap", "Body").id }
+        var hostView: View? = null
+
+        composeRule.setContent {
+            hostView = LocalView.current
+            KapsulaTheme {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    EditorScreen(
+                        repo = repo,
+                        importExport = importExport,
+                        noteId = noteId,
+                        onBack = {},
+                        startInEdit = true
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val navBottomPx = 48
+        val imeBottomPx = 300
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navBottomPx))
+            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, imeBottomPx))
+            .build()
+
+        composeRule.runOnUiThread {
+            ViewCompat.dispatchApplyWindowInsets(hostView!!, insets)
+        }
+        composeRule.waitForIdle()
+
+        val barNode = composeRule.onNodeWithContentDescription("Add block bar")
+        barNode.assertIsDisplayed()
+        val barBounds = barNode.fetchSemanticsNode().boundsInRoot
+        val expectedBottomPx = hostView!!.height.toFloat() - imeBottomPx
+
+        // Bottom of the toolbar must sit directly at hostView.height - imeBottomPx,
+        // without double-counting navBottomPx on top of imeBottomPx.
+        assertEquals(expectedBottomPx, barBounds.bottom, 2f)
+    }
+
+    @Test
+    fun lockedBlockDisablesDeleteActionAndCannotBeDeletedUntilUnlocked() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking { repo.createNote(null, "Block Lock", "Keep me").id }
+
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Open block menu and lock the block.
+        composeRule.onNodeWithContentDescription("Block actions").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Delete block").assertIsEnabled()
+        composeRule.onNodeWithText("Lock block").performClick()
+        composeRule.waitForIdle()
+
+        // Re-open block menu while locked: Delete block must be disabled and clicking it does not delete the block.
+        composeRule.onNodeWithContentDescription("Block locked").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Block actions").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Delete block").assertIsNotEnabled()
+        composeRule.onNodeWithText("Delete block").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Keep me").assertIsDisplayed()
+        assertEquals("Keep me", runBlocking { repo.getNote(noteId)?.content })
+
+        // Unlock the block -> Delete block becomes enabled and deletes the block when clicked.
+        composeRule.onNodeWithText("Unlock block").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Block actions").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Delete block").assertIsEnabled()
+        composeRule.onNodeWithText("Delete block").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runBlocking { repo.getNote(noteId)?.content == "" }
+        }
+        composeRule.onAllNodesWithText("Keep me").assertCountEquals(0)
+    }
+
+    @Test
+    fun codeBlockShowsSingleRowAssistBarAboveToolbarAndAddsExitParagraphBelow() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking { repo.createNote(null, "Code Test", "").id }
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("code", "ab"))
+
+        composeRule.setContent {
+            KapsulaTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Assist bar is hidden until a code block is focused.
+        composeRule.onAllNodesWithTag(CodeAssistTestTags.BAR).assertCountEquals(0)
+
+        // Insert a code block from the main toolbar -> focuses the new code block and shows the assist bar.
+        composeRule.onNodeWithContentDescription("Code block").performClick()
+        composeRule.waitForIdle()
+
+        val assistBar = composeRule.onNodeWithTag(CodeAssistTestTags.BAR).assertIsDisplayed()
+        val mainBar = composeRule.onNodeWithContentDescription("Add block bar").assertIsDisplayed()
+        val assistBounds = assistBar.fetchSemanticsNode().boundsInRoot
+        val mainBounds = mainBar.fetchSemanticsNode().boundsInRoot
+
+        // Docked directly above the existing toolbar.
+        assertTrue(
+            "Expected code assist bar (${assistBounds.bottom}) directly above Add block bar (${mainBounds.top})",
+            assistBounds.bottom <= mainBounds.top + 1.5f && mainBounds.top - assistBounds.bottom <= 2f
+        )
+
+        // All 13 controls (paste + 9 symbols + del + left + right) sit in a single horizontal row.
+        val controlTags = listOf(CodeAssistTestTags.PASTE) +
+            CODE_ASSIST_SYMBOLS.map { CodeAssistTestTags.symbol(it) } +
+            listOf(CodeAssistTestTags.DEL, CodeAssistTestTags.LEFT, CodeAssistTestTags.RIGHT)
+        val firstBounds = composeRule.onNodeWithTag(controlTags.first()).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        var prevLeft = -1f
+        controlTags.forEach { tag ->
+            val bounds = composeRule.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertEquals("Control $tag must stay on the same row", firstBounds.top, bounds.top, 2f)
+            assertEquals("Control $tag must stay on the same row", firstBounds.bottom, bounds.bottom, 2f)
+            assertTrue("Control $tag must lie to the right of previous", bounds.left >= prevLeft - 0.5f)
+            prevLeft = bounds.left
+        }
+
+        // Paste from clipboard, insert all required symbols, move cursor, and forward-delete.
+        composeRule.onNodeWithTag(CodeAssistTestTags.PASTE).performClick()
+        CODE_ASSIST_SYMBOLS.forEach { sym ->
+            composeRule.onNodeWithTag(CodeAssistTestTags.symbol(sym)).performClick()
+        }
+        // Move left twice (before "}~"), delete '}', then move right past '~'.
+        composeRule.onNodeWithTag(CodeAssistTestTags.LEFT).performClick()
+        composeRule.onNodeWithTag(CodeAssistTestTags.LEFT).performClick()
+        composeRule.onNodeWithTag(CodeAssistTestTags.DEL).performClick()
+        composeRule.onNodeWithTag(CodeAssistTestTags.RIGHT).performClick()
+        composeRule.onNodeWithTag(CodeAssistTestTags.symbol(";")).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            runBlocking { repo.getNote(noteId)?.content?.contains("ab/;<>[]{~;") == true }
+        }
+
+        // Tap the trailing paragraph added below the code block to exit the code block.
+        composeRule.onAllNodesWithText("Write something...")[1].performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag(CodeAssistTestTags.BAR).assertCountEquals(0)
+        composeRule.onAllNodesWithText("Write something...")[1].performTextInput("After code")
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            val md = runBlocking { repo.getNote(noteId)?.content ?: "" }
+            md.contains("```\nab/;<>[]{~;\n```\n\nAfter code")
+        }
+    }
+
+    @Test
+    fun backupsCreatedOnEnteringEditModeWhenChangedAndCanBeRestored() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking { repo.createNote(null, "Backup Note", "Initial body").id }
+
+        composeRule.setContent {
+            KapsulaTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = false
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // In preview before ever entering edit mode, there are 0 backups.
+        assertEquals(0, runBlocking { repo.getBackups(noteId).size })
+        composeRule.onNodeWithContentDescription("Properties and backups").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Backup history (0):").assertExists()
+        composeRule.onNodeWithText("Close").performClick()
+        composeRule.waitForIdle()
+
+        // Entering edit mode creates a snapshot of "Initial body".
+        composeRule.onNodeWithContentDescription("Edit note").performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            runBlocking { repo.getBackups(noteId).size == 1 }
+        }
+        assertEquals("Initial body", runBlocking { repo.getBackups(noteId).first().content })
+
+        // Edit the note and wait for autosave.
+        composeRule.onNodeWithText("Initial body").performClick()
+        composeRule.onNodeWithText("Initial body").performTextReplacement("Edited body")
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            runBlocking { repo.getNote(noteId)?.content == "Edited body" }
+        }
+
+        // Exit edit and re-enter edit -> creates a second backup because content changed.
+        composeRule.onNodeWithContentDescription("Done editing").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Edit note").performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            runBlocking { repo.getBackups(noteId).size == 2 }
+        }
+
+        // Re-entering edit without changes does NOT create a duplicate backup.
+        composeRule.onNodeWithContentDescription("Done editing").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Edit note").performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, runBlocking { repo.getBackups(noteId).size })
+
+        // Open Properties & backups and restore the initial backup.
+        composeRule.onNodeWithContentDescription("Properties and backups").performClick()
+        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            composeRule.onAllNodesWithText("Backup history", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Backup history (2):").assertExists()
+        composeRule.onAllNodesWithText("Initial body").onFirst().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Apply").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            runBlocking { repo.getNote(noteId)?.content == "Initial body" }
+        }
+        composeRule.onNodeWithText("Initial body").assertIsDisplayed()
+    }
+
+    @Test
+    fun lockScreenEmptyPinShowsEnterPinWarningWithoutCrashOrUnlockOrLockout() {
+        crypto.generateAndSaveNewMasterKey()
+        crypto.setPin("1234")
+        crypto.biometricEnabled = false
+        var unlocked = false
+
+        val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
+        composeRule.setContent {
+            MaterialTheme {
+                LockScreen(
+                    activity = activity,
+                    crypto = crypto,
+                    onUnlocked = { unlocked = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Clicking Unlock with an empty PIN shows "Enter PIN", never unlocks, and spends no attempts.
+        repeat(6) {
+            composeRule.onNodeWithText("Unlock").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Enter PIN").assertIsDisplayed()
+            assertFalse(unlocked)
+            assertEquals(0L, crypto.getPinLockoutRemainingSeconds())
+        }
+
+        // IME Done with empty PIN also shows "Enter PIN" without unlocking or triggering lockout.
+        composeRule.onNodeWithText("PIN code").performClick()
+        composeRule.onNodeWithText("PIN code").performImeAction()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Enter PIN").assertIsDisplayed()
+        assertFalse(unlocked)
+        assertEquals(0L, crypto.getPinLockoutRemainingSeconds())
+
+        // Entering the valid PIN afterwards unlocks normally (confirming no attempts were wasted).
+        composeRule.onNodeWithText("PIN code").performTextInput("1234")
+        composeRule.onNodeWithText("Unlock").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) { unlocked }
+        assertTrue(unlocked)
+    }
+
+    private fun findInputConnection(view: View, outAttrs: EditorInfo): InputConnection? {
+        view.onCreateInputConnection(outAttrs)?.let { return it }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                findInputConnection(view.getChildAt(i), outAttrs)?.let { return it }
+            }
+        }
+        return null
     }
 }
