@@ -5,9 +5,16 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
@@ -17,12 +24,14 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -30,8 +39,11 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -47,6 +59,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -864,5 +877,551 @@ class KapsulaUiTest {
             val numIdx = parsed.indexOfFirst { it.kind == BlockKind.NUMBERED }
             tableIdx >= 0 && numIdx == tableIdx + 1
         }
+    }
+
+    @Test
+    fun swipeRevealRowDeleteZoneTapFiresDeleteAfterSwipeOpensPanel() {
+        val actions = mutableListOf<SwipeAction>()
+        var cardClicks = 0
+        composeRule.setContent {
+            MaterialTheme {
+                SwipeRevealRow(
+                    allowFavorite = true,
+                    isFavorite = false,
+                    onAction = { actions += it },
+                    modifier = Modifier
+                        .width(360.dp)
+                        .testTag("swipe_row")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                            .clickable { cardClicks++ }
+                    ) {
+                        Text("Note item")
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Full left swipe holds the row open without firing DELETE on release.
+        composeRule.onNodeWithTag("swipe_row").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertTrue(actions.isEmpty())
+        assertEquals(0, cardClicks)
+        composeRule.onNodeWithTag(SwipeRevealTestTags.CARD_OVERLAY).assertExists()
+        composeRule.onNodeWithTag(SwipeRevealTestTags.DELETE_ZONE).assertIsDisplayed()
+
+        // Tapping the revealed delete zone must not be intercepted by the card overlay.
+        composeRule.onNodeWithTag(SwipeRevealTestTags.DELETE_ZONE)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals(listOf(SwipeAction.DELETE), actions)
+        assertEquals(0, cardClicks)
+        composeRule.onNodeWithTag(SwipeRevealTestTags.CARD_OVERLAY).assertDoesNotExist()
+    }
+
+    @Test
+    fun swipeRevealRowFolderDeleteZoneTapFiresDeleteAfterSwipeOpensPanel() {
+        val actions = mutableListOf<SwipeAction>()
+        var cardClicks = 0
+        composeRule.setContent {
+            MaterialTheme {
+                SwipeRevealRow(
+                    allowFavorite = false,
+                    isFavorite = false,
+                    onAction = { actions += it },
+                    modifier = Modifier
+                        .width(360.dp)
+                        .testTag("folder_swipe_row")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                            .clickable { cardClicks++ }
+                    ) {
+                        Text("Folder item")
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("folder_swipe_row").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertTrue(actions.isEmpty())
+        composeRule.onNodeWithTag(SwipeRevealTestTags.CARD_OVERLAY).assertExists()
+
+        composeRule.onNodeWithTag(SwipeRevealTestTags.DELETE_ZONE)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals(listOf(SwipeAction.DELETE), actions)
+        assertEquals(0, cardClicks)
+        composeRule.onNodeWithTag(SwipeRevealTestTags.CARD_OVERLAY).assertDoesNotExist()
+    }
+
+    @Test
+    fun swipeRevealRowCardOverlayClosesPanelWithoutTriggeringCardOrDelete() {
+        val actions = mutableListOf<SwipeAction>()
+        var cardClicks = 0
+        composeRule.setContent {
+            MaterialTheme {
+                SwipeRevealRow(
+                    allowFavorite = true,
+                    isFavorite = false,
+                    onAction = { actions += it },
+                    modifier = Modifier
+                        .width(360.dp)
+                        .testTag("swipe_row_overlay")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                            .clickable { cardClicks++ }
+                    ) {
+                        Text("Overlay item")
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("swipe_row_overlay").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(SwipeRevealTestTags.CARD_OVERLAY).assertExists().performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(actions.isEmpty())
+        assertEquals(0, cardClicks)
+        composeRule.onNodeWithTag(SwipeRevealTestTags.CARD_OVERLAY).assertDoesNotExist()
+    }
+
+    @Test
+    fun swipeRevealRowShortSwipeOpensPanelWithoutFiringFavorite() {
+        val actions = mutableListOf<SwipeAction>()
+        composeRule.setContent {
+            MaterialTheme {
+                SwipeRevealRow(
+                    allowFavorite = true,
+                    isFavorite = false,
+                    onAction = { actions += it },
+                    modifier = Modifier
+                        .width(360.dp)
+                        .testTag("swipe_row_fav")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                    ) {
+                        Text("Fav item")
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("swipe_row_fav").performTouchInput {
+            swipeLeft(startX = right * 0.8f, endX = right * 0.55f)
+        }
+        composeRule.waitForIdle()
+
+        assertTrue(actions.isEmpty())
+        composeRule.onNodeWithTag(SwipeRevealTestTags.CARD_OVERLAY).assertExists()
+        composeRule.onNodeWithTag(SwipeRevealTestTags.FAVORITE_ZONE).assertIsDisplayed()
+        composeRule.onNodeWithTag(SwipeRevealTestTags.DELETE_ZONE).assertIsDisplayed()
+    }
+
+    @Test
+    fun swipeRevealRowFavoriteZoneTapFiresFavoriteAfterSwipeOpensPanel() {
+        val actions = mutableListOf<SwipeAction>()
+        var cardClicks = 0
+        composeRule.setContent {
+            MaterialTheme {
+                SwipeRevealRow(
+                    allowFavorite = true,
+                    isFavorite = false,
+                    onAction = { actions += it },
+                    modifier = Modifier
+                        .width(360.dp)
+                        .testTag("swipe_row_fav_tap")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                            .clickable { cardClicks++ }
+                    ) {
+                        Text("Fav tap item")
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("swipe_row_fav_tap").performTouchInput {
+            swipeLeft(startX = right * 0.8f, endX = right * 0.55f)
+        }
+        composeRule.waitForIdle()
+        assertTrue(actions.isEmpty())
+        assertEquals(0, cardClicks)
+        composeRule.onNodeWithTag(SwipeRevealTestTags.CARD_OVERLAY).assertExists()
+        composeRule.onNodeWithTag(SwipeRevealTestTags.FAVORITE_ZONE).assertIsDisplayed()
+
+        composeRule.onNodeWithTag(SwipeRevealTestTags.FAVORITE_ZONE)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(SwipeAction.FAVORITE), actions)
+        assertEquals(0, cardClicks)
+        composeRule.onNodeWithTag(SwipeRevealTestTags.CARD_OVERLAY).assertDoesNotExist()
+    }
+
+    @Test
+    fun swipeRevealRowTinySwipeClosesWithoutOpeningOrFiring() {
+        val actions = mutableListOf<SwipeAction>()
+        composeRule.setContent {
+            MaterialTheme {
+                SwipeRevealRow(
+                    allowFavorite = true,
+                    isFavorite = false,
+                    onAction = { actions += it },
+                    modifier = Modifier
+                        .width(360.dp)
+                        .testTag("swipe_row_tiny")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
+                    ) {
+                        Text("Tiny swipe item")
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("swipe_row_tiny").performTouchInput {
+            swipeLeft(startX = right * 0.5f, endX = right * 0.4f)
+        }
+        composeRule.waitForIdle()
+
+        assertTrue(actions.isEmpty())
+        composeRule.onNodeWithTag(SwipeRevealTestTags.CARD_OVERLAY).assertDoesNotExist()
+    }
+
+    @Test
+    fun mainScreenSwipeFavoriteNoteTogglesFavoriteOnlyOnZoneTap() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking { repo.createNote(null, "Fav Swipe Note", "body").id }
+
+        composeRule.setContent {
+            MaterialTheme {
+                MainScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    currentFolderId = null,
+                    onOpenFolder = {},
+                    onOpenNote = {},
+                    onOpenSettings = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag(SwipeRevealTestTags.noteCard(noteId))
+            .performTouchInput { swipeLeft(startX = right * 0.8f, endX = right * 0.55f) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(SwipeRevealTestTags.CARD_OVERLAY).assertExists()
+        assertFalse(runBlocking { repo.getNote(noteId)?.favorite == true })
+
+        composeRule.onNodeWithTag(SwipeRevealTestTags.FAVORITE_ZONE)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runBlocking { repo.getNote(noteId)?.favorite == true }
+        }
+        composeRule.waitForIdle()
+        assertTrue(runBlocking { repo.getNote(noteId)?.favorite == true })
+        composeRule.onNodeWithTag(SwipeRevealTestTags.CARD_OVERLAY).assertDoesNotExist()
+    }
+
+    @Test
+    fun mainScreenSwipeDeleteNoteMovesNoteToTrash() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking { repo.createNote(null, "Swipe Note", "body").id }
+
+        composeRule.setContent {
+            MaterialTheme {
+                MainScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    currentFolderId = null,
+                    onOpenFolder = {},
+                    onOpenNote = {},
+                    onOpenSettings = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag(SwipeRevealTestTags.noteCard(noteId))
+            .performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        // Note still exists until the delete zone itself is tapped.
+        composeRule.onNodeWithTag(SwipeRevealTestTags.CARD_OVERLAY).assertExists()
+        assertNotNull(runBlocking { repo.getNote(noteId) })
+
+        composeRule.onNodeWithTag(SwipeRevealTestTags.DELETE_ZONE)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runBlocking { repo.getNote(noteId) == null }
+        }
+        composeRule.waitForIdle()
+        assertNull(runBlocking { repo.getNote(noteId) })
+    }
+
+    @Test
+    fun mainScreenSwipeDeleteFolderMovesFolderToTrash() {
+        crypto.generateAndSaveNewMasterKey()
+        val folderId = runBlocking { repo.createFolder(null, "Swipe Folder").id }
+
+        composeRule.setContent {
+            MaterialTheme {
+                MainScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    currentFolderId = null,
+                    onOpenFolder = {},
+                    onOpenNote = {},
+                    onOpenSettings = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag(SwipeRevealTestTags.folderCard(folderId))
+            .performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(SwipeRevealTestTags.CARD_OVERLAY).assertExists()
+        assertNotNull(runBlocking { repo.getFolder(folderId) })
+
+        composeRule.onNodeWithTag(SwipeRevealTestTags.DELETE_ZONE)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runBlocking { repo.getFolder(folderId) == null }
+        }
+        composeRule.waitForIdle()
+        assertNull(runBlocking { repo.getFolder(folderId) })
+    }
+
+    @Test
+    fun swipeRevealRowButtonsAreSquareMatchingRowHeightAndIconsCentered() {
+        val actions = mutableListOf<SwipeAction>()
+        composeRule.setContent {
+            MaterialTheme {
+                SwipeRevealRow(
+                    allowFavorite = true,
+                    isFavorite = false,
+                    onAction = { actions += it },
+                    modifier = Modifier
+                        .width(360.dp)
+                        .testTag("swipe_row_square")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(72.dp)
+                    ) {
+                        Text("Square button note")
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("swipe_row_square").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+
+        val rowBounds = composeRule.onNodeWithTag("swipe_row_square").fetchSemanticsNode().boundsInRoot
+        val deleteBounds = composeRule.onNodeWithTag(SwipeRevealTestTags.DELETE_ZONE).fetchSemanticsNode().boundsInRoot
+        val favoriteBounds = composeRule.onNodeWithTag(SwipeRevealTestTags.FAVORITE_ZONE).fetchSemanticsNode().boundsInRoot
+        val deleteIconBounds = composeRule.onNodeWithTag(SwipeRevealTestTags.DELETE_ICON, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val favoriteIconBounds = composeRule.onNodeWithTag(SwipeRevealTestTags.FAVORITE_ICON, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+
+        assertEquals(rowBounds.height, deleteBounds.width, 1f)
+        assertEquals(rowBounds.height, deleteBounds.height, 1f)
+        assertEquals(rowBounds.height, favoriteBounds.width, 1f)
+        assertEquals(rowBounds.height, favoriteBounds.height, 1f)
+        assertEquals(deleteBounds.width, favoriteBounds.width, 1f)
+        assertEquals(deleteBounds.height, favoriteBounds.height, 1f)
+        assertEquals(deleteBounds.right, favoriteBounds.left, 1f)
+        assertEquals(rowBounds.right, favoriteBounds.right, 1f)
+
+        assertEquals(deleteBounds.center.x, deleteIconBounds.center.x, 1f)
+        assertEquals(deleteBounds.center.y, deleteIconBounds.center.y, 1f)
+        assertEquals(favoriteBounds.center.x, favoriteIconBounds.center.x, 1f)
+        assertEquals(favoriteBounds.center.y, favoriteIconBounds.center.y, 1f)
+
+        composeRule.onNodeWithTag(SwipeRevealTestTags.FAVORITE_ZONE)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals(listOf(SwipeAction.FAVORITE), actions)
+    }
+
+    @Test
+    fun swipeRevealRowFolderDeleteButtonIsSquareMatchingRowHeightAndIconCentered() {
+        val actions = mutableListOf<SwipeAction>()
+        composeRule.setContent {
+            MaterialTheme {
+                SwipeRevealRow(
+                    allowFavorite = false,
+                    isFavorite = false,
+                    onAction = { actions += it },
+                    modifier = Modifier
+                        .width(360.dp)
+                        .testTag("swipe_row_folder_square")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(72.dp)
+                    ) {
+                        Text("Square button folder")
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("swipe_row_folder_square").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+
+        val rowBounds = composeRule.onNodeWithTag("swipe_row_folder_square").fetchSemanticsNode().boundsInRoot
+        val deleteBounds = composeRule.onNodeWithTag(SwipeRevealTestTags.DELETE_ZONE).fetchSemanticsNode().boundsInRoot
+        val deleteIconBounds = composeRule.onNodeWithTag(SwipeRevealTestTags.DELETE_ICON, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+
+        assertEquals(rowBounds.height, deleteBounds.width, 1f)
+        assertEquals(rowBounds.height, deleteBounds.height, 1f)
+        assertEquals(rowBounds.right, deleteBounds.right, 1f)
+        assertEquals(deleteBounds.center.x, deleteIconBounds.center.x, 1f)
+        assertEquals(deleteBounds.center.y, deleteIconBounds.center.y, 1f)
+
+        composeRule.onNodeWithTag(SwipeRevealTestTags.DELETE_ZONE)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals(listOf(SwipeAction.DELETE), actions)
+    }
+
+    @Test
+    fun mainScreenExportMenuItemHasNoLeadingIcon() {
+        crypto.generateAndSaveNewMasterKey()
+        composeRule.setContent {
+            MaterialTheme {
+                MainScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    currentFolderId = null,
+                    onOpenFolder = {},
+                    onOpenNote = {},
+                    onOpenSettings = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Menu").performClick()
+        composeRule.onNodeWithText("Trash").assertIsDisplayed()
+        composeRule.onNodeWithText("Export current folder").assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription("Export current folder").assertCountEquals(0)
+
+        val trashLeft = composeRule.onNodeWithText("Trash").fetchSemanticsNode().boundsInRoot.left
+        val exportLeft = composeRule.onNodeWithText("Export current folder").fetchSemanticsNode().boundsInRoot.left
+        assertEquals(trashLeft, exportLeft, 1f)
+    }
+
+    @Test
+    fun mainScreenMovesSettingsIntoOverflowMenuAsTextItem() {
+        crypto.generateAndSaveNewMasterKey()
+        var openedSettings = false
+        composeRule.setContent {
+            MaterialTheme {
+                MainScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    currentFolderId = null,
+                    onOpenFolder = {},
+                    onOpenNote = {},
+                    onOpenSettings = { openedSettings = true }
+                )
+            }
+        }
+
+        // Top bar no longer has a dedicated Settings gear icon button.
+        composeRule.onAllNodesWithContentDescription("Settings").assertCountEquals(0)
+
+        // Settings is a text-only entry inside the overflow menu.
+        composeRule.onNodeWithContentDescription("Menu").performClick()
+        composeRule.onNodeWithText("Settings").assertIsDisplayed()
+        val trashLeft = composeRule.onNodeWithText("Trash").fetchSemanticsNode().boundsInRoot.left
+        val settingsLeft = composeRule.onNodeWithText("Settings").fetchSemanticsNode().boundsInRoot.left
+        assertEquals(trashLeft, settingsLeft, 1f)
+
+        composeRule.onNodeWithText("Settings").performClick()
+        assertTrue(openedSettings)
+    }
+
+    @Test
+    fun mainScreenFavoriteNoteCardShowsStarOnRightWithoutFavoriteText() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            val note = repo.createNote(null, "Starred Note", "Preview line")
+            repo.setFavorite(note.id, true)
+            note.id
+        }
+
+        composeRule.setContent {
+            MaterialTheme {
+                MainScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    currentFolderId = null,
+                    onOpenFolder = {},
+                    onOpenNote = {},
+                    onOpenSettings = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Starred Note").assertIsDisplayed()
+        composeRule.onNodeWithText("Preview line").assertIsDisplayed()
+        // Word "Favorite" must not appear anywhere in the note card.
+        composeRule.onAllNodesWithText("Favorite").assertCountEquals(0)
+
+        val starNode = composeRule.onNodeWithContentDescription("Favorite", useUnmergedTree = true)
+        starNode.assertIsDisplayed()
+
+        val cardBounds = composeRule.onNodeWithTag(SwipeRevealTestTags.noteCard(noteId))
+            .fetchSemanticsNode().boundsInRoot
+        val titleBounds = composeRule.onNodeWithText("Starred Note", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val previewBounds = composeRule.onNodeWithText("Preview line", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val starBounds = starNode.fetchSemanticsNode().boundsInRoot
+
+        // Star is inside the card, to the right of the note description block, and vertically centered
+        // rather than sitting on the title row.
+        assertTrue(starBounds.left >= titleBounds.right)
+        assertTrue(starBounds.left >= previewBounds.right)
+        assertTrue(starBounds.left >= cardBounds.left && starBounds.right <= cardBounds.right)
+        assertEquals(cardBounds.center.y, starBounds.center.y, 2f)
+        assertTrue(starBounds.center.y > titleBounds.center.y)
     }
 }

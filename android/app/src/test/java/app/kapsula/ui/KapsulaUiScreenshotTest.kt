@@ -162,7 +162,7 @@ class KapsulaUiScreenshotTest {
             }
         }
         composeRule.onNodeWithContentDescription("Search").assertIsDisplayed().assertHasClickAction()
-        composeRule.onNodeWithContentDescription("Settings").assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithContentDescription("Menu").assertIsDisplayed().assertHasClickAction()
         composeRule.onNodeWithContentDescription("Add").assertIsDisplayed().assertHasClickAction()
         saveScreenshot("02_main_light.png")
     }

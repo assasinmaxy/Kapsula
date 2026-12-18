@@ -37,10 +37,8 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -368,9 +366,6 @@ fun MainScreen(
                         IconButton(onClick = { searchActive = true }) {
                             Icon(Icons.Default.Search, contentDescription = stringResource(R.string.search))
                         }
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings))
-                        }
                         IconButton(onClick = { showMenu = true }) {
                             Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.menu))
                         }
@@ -385,7 +380,6 @@ fun MainScreen(
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.export_current_folder)) },
-                            leadingIcon = { Icon(Icons.Default.Upload, contentDescription = null) },
                             onClick = {
                                 showMenu = false
                                 runCatching { exportFolderLauncher.launch(null) }
@@ -431,6 +425,13 @@ fun MainScreen(
                             onClick = {
                                 showMenu = false
                                 launchEncryptedDbImport()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.settings)) },
+                            onClick = {
+                                showMenu = false
+                                onOpenSettings()
                             }
                         )
                     }
@@ -503,6 +504,7 @@ fun MainScreen(
                             allowFavorite = true,
                             isFavorite = note.favorite,
                             resetKey = note.id,
+                            cardTag = SwipeRevealTestTags.favoriteCard(note.id),
                             onAction = { action ->
                                 when (action) {
                                     SwipeAction.FAVORITE -> toggleFavorite(note)
@@ -556,6 +558,7 @@ fun MainScreen(
                             allowFavorite = false,
                             isFavorite = false,
                             resetKey = folder.id,
+                            cardTag = SwipeRevealTestTags.folderCard(folder.id),
                             onAction = { action ->
                                 if (action == SwipeAction.DELETE) requestDeleteFolder(folder)
                             }
@@ -581,6 +584,7 @@ fun MainScreen(
                             allowFavorite = true,
                             isFavorite = note.favorite,
                             resetKey = note.id,
+                            cardTag = SwipeRevealTestTags.noteCard(note.id),
                             onAction = { action ->
                                 when (action) {
                                     SwipeAction.FAVORITE -> toggleFavorite(note)
@@ -747,7 +751,7 @@ private fun NoteCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = KapsulaDimens.space3, end = KapsulaDimens.space1, top = KapsulaDimens.space2, bottom = KapsulaDimens.space2),
+                .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -775,10 +779,6 @@ private fun NoteCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (note.favorite) {
-                        Spacer(Modifier.width(KapsulaDimens.space1))
-                        MetaPill(text = stringResource(R.string.favorite_label), icon = Icons.Default.Star)
-                    }
                     if (note.pinned) {
                         Spacer(Modifier.width(KapsulaDimens.space1))
                         MetaPill(text = stringResource(R.string.pinned_label), icon = Icons.Default.PushPin)
@@ -801,6 +801,15 @@ private fun NoteCard(
                     text = fmt.format(Date(note.updatedAt)),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (note.favorite) {
+                Spacer(Modifier.width(KapsulaDimens.space2))
+                Icon(
+                    imageVector = Icons.Default.Star,
+                    contentDescription = stringResource(R.string.favorite_label),
+                    tint = FavoriteStarColor,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

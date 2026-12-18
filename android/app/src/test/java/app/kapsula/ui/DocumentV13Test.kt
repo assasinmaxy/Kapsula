@@ -1,5 +1,7 @@
 package app.kapsula.ui
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Density
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -40,6 +42,46 @@ class SwipeMetricsTest {
     fun maxSwipeWidthMatchesRevealedZones() {
         assertEquals(500f, SwipeMetrics.maxSwipePx(1000f, allowFavorite = true), 0.01f)
         assertTrue(SwipeMetrics.maxSwipePx(1000f, allowFavorite = false) > 400f)
+    }
+
+    @Test
+    fun squareActionButtonsMatchRowHeight() {
+        assertEquals(175, computeButtonSidePx(rowWidthPx = 2400, rowHeightPx = 175, allowFavorite = true))
+        assertEquals(175, computeButtonSidePx(rowWidthPx = 2400, rowHeightPx = 175, allowFavorite = false))
+        assertEquals(350f, computeRevealWidthPx(rowWidthPx = 2400, rowHeightPx = 175, allowFavorite = true), 0.01f)
+        assertEquals(175f, computeRevealWidthPx(rowWidthPx = 2400, rowHeightPx = 175, allowFavorite = false), 0.01f)
+    }
+
+    @Test
+    fun deleteButtonRoundsLeftCornersAndKeepsRightEdgeStraightWhenNextToFavorite() {
+        val density = Density(density = 2f)
+        val size = Size(175f, 175f)
+        val expectedRadiusPx = with(density) { KapsulaDimens.cornerMedium.toPx() }
+
+        val noteShape = deleteButtonShape(allowFavorite = true)
+        assertEquals(expectedRadiusPx, noteShape.topStart.toPx(size, density), 0.01f)
+        assertEquals(expectedRadiusPx, noteShape.bottomStart.toPx(size, density), 0.01f)
+        assertEquals(0f, noteShape.topEnd.toPx(size, density), 0.01f)
+        assertEquals(0f, noteShape.bottomEnd.toPx(size, density), 0.01f)
+
+        val folderShape = deleteButtonShape(allowFavorite = false)
+        assertEquals(expectedRadiusPx, folderShape.topStart.toPx(size, density), 0.01f)
+        assertEquals(expectedRadiusPx, folderShape.bottomStart.toPx(size, density), 0.01f)
+        assertEquals(expectedRadiusPx, folderShape.topEnd.toPx(size, density), 0.01f)
+        assertEquals(expectedRadiusPx, folderShape.bottomEnd.toPx(size, density), 0.01f)
+    }
+
+    @Test
+    fun favoriteButtonRoundsRightCornersAndKeepsLeftEdgeStraight() {
+        val density = Density(density = 2f)
+        val size = Size(175f, 175f)
+        val expectedRadiusPx = with(density) { KapsulaDimens.cornerMedium.toPx() }
+
+        val favShape = favoriteButtonShape()
+        assertEquals(0f, favShape.topStart.toPx(size, density), 0.01f)
+        assertEquals(0f, favShape.bottomStart.toPx(size, density), 0.01f)
+        assertEquals(expectedRadiusPx, favShape.topEnd.toPx(size, density), 0.01f)
+        assertEquals(expectedRadiusPx, favShape.bottomEnd.toPx(size, density), 0.01f)
     }
 }
 
