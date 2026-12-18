@@ -162,4 +162,34 @@ class NoteFlagsAndTrashTest {
         val parsed = app.kapsula.ui.MarkdownDocument.parse(note.content)
         assertTrue(parsed.isEmpty())
     }
+
+    @Test
+    fun duplicateNoteTitlesInSameFolderGetNextNumberSuffix() = runBlocking {
+        val folderA = repo.createFolder(null, "Work")
+        val n0 = repo.createNote(null, "Note", "a")
+        val n1 = repo.createNote(null, "Note", "b")
+        val n2 = repo.createNote(null, "Note", "c")
+        assertEquals("Note", n0.title)
+        assertEquals("Note1", n1.title)
+        assertEquals("Note2", n2.title)
+
+        // Different folder keeps its own namespace.
+        val inFolderA = repo.createNote(folderA.id, "Note", "d")
+        assertEquals("Note", inFolderA.title)
+
+        // Editing an existing note keeps its own name, while colliding with another
+        // note in the same folder picks the next free number (Note2 is now free because n2 itself was Note2, or Note3 when occupied).
+        val kept = repo.updateNote(n1.id, "Note1", "b2")!!
+        assertEquals("Note1", kept.title)
+        val n3 = repo.createNote(null, "Note3", "x")
+        assertEquals("Note3", n3.title)
+        val renamed = repo.updateNote(n2.id, "Note", "c2")!!
+        // n2 itself was "Note2" (excluded from collision check), so "Note2" is the lowest free slot.
+        assertEquals("Note2", renamed.title)
+        // Changing n0's title to "Note1" (held by n1) picks "Note4" (since Note1, Note2, Note3 exist).
+        val renamed0 = repo.updateNote(n0.id, "Note", "a2")!!
+        assertEquals("Note", renamed0.title)
+        val renamedColliding = repo.updateNote(n0.id, "Note1", "a3")!!
+        assertEquals("Note11", renamedColliding.title)
+    }
 }

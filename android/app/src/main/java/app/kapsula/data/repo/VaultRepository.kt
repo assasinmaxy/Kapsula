@@ -383,12 +383,31 @@ class VaultRepository(
         true
     }
 
+    private suspend fun ensureUniqueNoteTitle(
+        folderId: String?,
+        desiredTitle: String,
+        excludeNoteId: String? = null
+    ): String {
+        val siblings = if (folderId == null) {
+            dao.getActiveRootNotes()
+        } else {
+            dao.getActiveFolderNotes(folderId)
+        }
+        val existingTitles = siblings
+            .asSequence()
+            .filter { it.id != excludeNoteId }
+            .map { safeDecrypt(it.encryptedTitle, "") }
+            .toSet()
+        return pickUniqueTitle(desiredTitle, existingTitles)
+    }
+
     suspend fun createNote(folderId: String?, title: String, content: String): NoteItem = withContext(Dispatchers.IO) {
         val count = if (folderId == null) dao.countRootNotes() else dao.countNotesInFolder(folderId)
         if (count >= MAX_ITEMS_PER_FOLDER) {
             throw LimitExceededException(context.getString(R.string.err_notes_limit, MAX_ITEMS_PER_FOLDER))
         }
-        val cleanTitle = title.trim().ifEmpty { context.getString(R.string.new_note) }
+        val baseTitle = title.trim().ifEmpty { context.getString(R.string.new_note) }
+        val cleanTitle = ensureUniqueNoteTitle(folderId, baseTitle)
         val now = System.currentTimeMillis()
         val entity = NoteEntity(
             id = UUID.randomUUID().toString(),
@@ -446,7 +465,8 @@ class VaultRepository(
         val existing = dao.getNoteById(noteId) ?: return@withContext null
         val oldTitle = safeDecrypt(existing.encryptedTitle, "")
         val oldContent = safeDecrypt(existing.encryptedContent, "")
-        val cleanTitle = title.trim().ifEmpty { context.getString(R.string.untitled) }
+        val baseTitle = title.trim().ifEmpty { context.getString(R.string.untitled) }
+        val cleanTitle = ensureUniqueNoteTitle(existing.folderId, baseTitle, excludeNoteId = noteId)
         if (oldTitle == cleanTitle && oldContent == content) {
             return@withContext NoteItem(
                 id = existing.id,
@@ -1652,5 +1672,19 @@ class VaultRepository(
         const val MAX_FOLDER_DEPTH = 100
         const val MAX_ATTACHMENT_BYTES = 24 * 1024 * 1024
         const val MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024
+
+        /**
+         * Returns [desiredTitle] when not present in [existingTitles], otherwise
+         * appends the lowest positive integer suffix (`Title1`, `Title2`, …)
+         * that is not already in [existingTitles].
+         */
+        fun pickUniqueTitle(desiredTitle: String, existingTitles: Set<String>): String {
+            if (desiredTitle !in existingTitles) return desiredTitle
+            var index = 1
+            while ("$desiredTitle$index" in existingTitles) {
+                index += 1
+            }
+            return "$desiredTitle$index"
+        }
     }
 }

@@ -300,6 +300,33 @@ class DocumentV13Test {
     }
 
     @Test
+    fun insertBlockAtCaretSplitsTextAndFollowsTableBlock() {
+        val blocks = listOf(
+            MdBlock(BlockKind.PARAGRAPH, text = "Hello world"),
+            MdBlock(BlockKind.TABLE, table = MdTable(listOf("A", "B"), listOf(listOf("1", "2"))))
+        )
+        // Caret in the middle of the paragraph ("Hello " | "world") -> inserts list right at caret.
+        val listAtCaret = MdBlock(BlockKind.BULLET, items = listOf(MdListItem(text = "")))
+        val res1 = MarkdownDocument.insertBlockAtCaret(blocks, focusedBlockIndex = 0, caretOffset = 6, newBlock = listAtCaret)
+        assertEquals(
+            listOf(BlockKind.PARAGRAPH, BlockKind.BULLET, BlockKind.PARAGRAPH, BlockKind.TABLE, BlockKind.PARAGRAPH),
+            res1.blocks.map { it.kind }
+        )
+        assertEquals("Hello ", res1.blocks[0].text)
+        assertEquals("world", res1.blocks[2].text)
+        assertEquals(listAtCaret.uid, res1.blocks[1].uid)
+
+        // Cursor inside the table -> inserts the new block immediately after the table.
+        val listAfterTable = MdBlock(BlockKind.CHECKLIST, items = listOf(MdListItem(text = "")))
+        val res2 = MarkdownDocument.insertBlockAtCaret(blocks, focusedBlockIndex = 1, caretOffset = null, newBlock = listAfterTable)
+        assertEquals(
+            listOf(BlockKind.PARAGRAPH, BlockKind.TABLE, BlockKind.CHECKLIST),
+            res2.blocks.map { it.kind }
+        )
+        assertEquals(listAfterTable.uid, res2.blocks[2].uid)
+    }
+
+    @Test
     fun audioBlocksParseAndSerializeRoundTrip() {
         val md = "Intro\n\n!audio[voice.m4a](kapsula-attachment://aud-42)"
         val blocks = MarkdownDocument.parse(md)

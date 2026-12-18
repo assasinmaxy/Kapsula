@@ -1383,6 +1383,7 @@ private fun EditContent(
     var activeIndex by remember { mutableStateOf(-1) }
     var toolbarMenuIndex by remember { mutableStateOf<Int?>(null) }
     var focusedIndex by remember { mutableStateOf(-1) }
+    var focusedCaretOffset by remember { mutableStateOf<Int?>(null) }
     // Focus requesters keyed by list item id (or block uid for non-list blocks).
     val fieldFocusRequesters = remember { mutableStateMapOf<String, FocusRequester>() }
     var pendingFocusKey by remember { mutableStateOf<String?>(null) }
@@ -1524,6 +1525,11 @@ private fun EditContent(
                         focusedIndex = index
                         onFocusedBlockChange(index)
                     },
+                    onCaretChanged = { offset ->
+                        focusedIndex = index
+                        focusedCaretOffset = offset
+                        onFocusedBlockChange(index)
+                    },
                     registerFocusKey = { focusKey, requester ->
                         if (requester == null) fieldFocusRequesters.remove(focusKey)
                         else fieldFocusRequesters[focusKey] = requester
@@ -1565,28 +1571,18 @@ private fun EditContent(
         InsertBlockBar(
             enabled = !readOnly,
             onInsert = { newBlock ->
-                val position = if (focusedIndex in blocks.indices) focusedIndex else blocks.size
-                val updated = blocks.toMutableList()
-                val clamped = position.coerceIn(0, updated.size)
-                updated.add(clamped, newBlock)
-                var focusIndex = clamped
-                if (newBlock.kind != BlockKind.PARAGRAPH) {
-                    val next = updated.getOrNull(clamped + 1)
-                    if (next == null || next.kind != BlockKind.PARAGRAPH) {
-                        val paragraph = MdBlock(BlockKind.PARAGRAPH)
-                        updated.add(clamped + 1, paragraph)
-                        focusIndex = clamped + 1
-                    } else {
-                        focusIndex = clamped + 1
-                    }
-                }
-                pendingFocusBlockIndex = focusIndex
-                pendingFocusKey = when {
-                    newBlock.isList -> newBlock.listItems().firstOrNull()?.id
-                    newBlock.kind == BlockKind.PARAGRAPH -> newBlock.uid
-                    else -> updated.getOrNull(focusIndex)?.uid
-                }
-                onBlocksChanged(updated)
+                val result = MarkdownDocument.insertBlockAtCaret(
+                    blocks = blocks,
+                    focusedBlockIndex = focusedIndex,
+                    caretOffset = focusedCaretOffset,
+                    newBlock = newBlock
+                )
+                val insertedIdx = result.blocks.indexOfFirst { it.uid == newBlock.uid }.takeIf { it >= 0 } ?: 0
+                pendingFocusBlockIndex = insertedIdx
+                pendingFocusKey = result.focusItemId ?: result.focusBlockUid
+                focusedIndex = insertedIdx
+                focusedCaretOffset = 0
+                onBlocksChanged(result.blocks)
             },
             onInsertTable = onInsertTable,
             onPickImage = onPickImage,
@@ -1613,6 +1609,7 @@ private fun BlockEditorItem(
     onOpenImage: (String) -> Unit,
     onOpenAudio: (String) -> Unit,
     onFocused: () -> Unit,
+    onCaretChanged: (Int) -> Unit = {},
     registerFocusKey: (String, FocusRequester?) -> Unit,
     onEnterSplitItem: (Int, String) -> Boolean,
     onBackspaceEmptyItem: (Int) -> Boolean
@@ -1650,6 +1647,7 @@ private fun BlockEditorItem(
                         placeholder = stringResource(R.string.heading_placeholder),
                         onRawChange = { value -> onUpdate { it.copy(text = value) } },
                         onFocused = onFocused,
+                        onCaretChanged = onCaretChanged,
                         fieldKey = block.uid,
                         focusRequester = blockRequester,
                         registerFocusRequester = { req -> registerFocusKey(block.uid, req) }
@@ -1661,6 +1659,7 @@ private fun BlockEditorItem(
                         placeholder = stringResource(R.string.heading_placeholder),
                         onRawChange = { value -> onUpdate { it.copy(text = value) } },
                         onFocused = onFocused,
+                        onCaretChanged = onCaretChanged,
                         fieldKey = block.uid,
                         focusRequester = blockRequester,
                         registerFocusRequester = { req -> registerFocusKey(block.uid, req) }
@@ -1672,6 +1671,7 @@ private fun BlockEditorItem(
                         placeholder = stringResource(R.string.heading_placeholder),
                         onRawChange = { value -> onUpdate { it.copy(text = value) } },
                         onFocused = onFocused,
+                        onCaretChanged = onCaretChanged,
                         fieldKey = block.uid,
                         focusRequester = blockRequester,
                         registerFocusRequester = { req -> registerFocusKey(block.uid, req) }
@@ -1683,6 +1683,7 @@ private fun BlockEditorItem(
                         placeholder = stringResource(R.string.paragraph_placeholder),
                         onRawChange = { value -> onUpdate { it.copy(text = value) } },
                         onFocused = onFocused,
+                        onCaretChanged = onCaretChanged,
                         fieldKey = block.uid,
                         focusRequester = blockRequester,
                         registerFocusRequester = { req -> registerFocusKey(block.uid, req) }
@@ -1852,13 +1853,15 @@ private fun BlockEditorItem(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(KapsulaDimens.space3)
+                                .onFocusChanged { if (it.isFocused) onFocused() }
                                 .semantics { contentDescription = "Code block" }
                         )
                     }
                     BlockKind.TABLE -> BlockTableEditor(
                         table = block.table ?: MdTable(listOf("", ""), emptyList()),
                         locked = locked,
-                        onUpdate = { table -> onUpdate { it.copy(table = table) } }
+                        onUpdate = { table -> onUpdate { it.copy(table = table) } },
+                        onFocused = onFocused
                     )
                     BlockKind.IMAGE -> {
                         val bitmap = bitmaps[block.imageId]
@@ -2015,6 +2018,7 @@ private fun InlineFormattedField(
     onRawChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     onFocused: () -> Unit = {},
+    onCaretChanged: (Int) -> Unit = {},
     fieldKey: Any? = null,
     focusRequester: FocusRequester? = null,
     registerFocusRequester: ((FocusRequester?) -> Unit)? = null,
@@ -2030,6 +2034,9 @@ private fun InlineFormattedField(
     var fieldFocused by remember(fieldKey) { mutableStateOf(false) }
     if (!fieldFocused && field.text != raw) {
         field = TextFieldValue(raw, TextRange(0))
+    } else if (fieldFocused && field.text != raw) {
+        val clamped = field.selection.start.coerceIn(0, raw.length)
+        field = TextFieldValue(raw, TextRange(clamped))
     }
     // Register this field's requester so an Enter split can move focus into
     // the newly created list item. Registration happens after composition.
@@ -2079,6 +2086,7 @@ private fun InlineFormattedField(
                 ) {
                     if (onBackspaceEmpty()) return@BasicTextField
                 }
+                if (fieldFocused) onCaretChanged(next.selection.start)
                 field = next
                 if (next.text != raw) onRawChange(next.text)
             },
@@ -2103,7 +2111,10 @@ private fun InlineFormattedField(
                 }
                 .onFocusChanged { state ->
                     fieldFocused = state.isFocused
-                    if (state.isFocused) onFocused()
+                    if (state.isFocused) {
+                        onFocused()
+                        onCaretChanged(field.selection.start)
+                    }
                 }
                 .semantics { contentDescription = placeholder },
             decorationBox = { inner ->
@@ -2164,7 +2175,8 @@ private fun InlineToolbarButton(
 private fun BlockTableEditor(
     table: MdTable,
     locked: Boolean,
-    onUpdate: (MdTable) -> Unit
+    onUpdate: (MdTable) -> Unit,
+    onFocused: () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val totalRows = table.rows.size + 1
@@ -2206,6 +2218,7 @@ private fun BlockTableEditor(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 6.dp)
+                                    .onFocusChanged { if (it.isFocused) onFocused() }
                                     .semantics {
                                         contentDescription = "Cell $row $col"
                                     }
@@ -2376,32 +2389,95 @@ private fun InsertBlockBar(
                 )
             }
             item {
-                InsertIconButton(
-                    icon = Icons.Default.AttachFile,
-                    label = stringResource(R.string.fmt_add_attachment),
-                    onClick = onPickImage,
+                AttachMenuButton(
+                    onPickImage = onPickImage,
+                    onRecordAudio = onRecordAudio,
+                    onTakePhoto = onTakePhoto
                 )
             }
-            item {
-                InsertIconButton(
-                    icon = Icons.Default.Image,
-                    label = stringResource(R.string.fmt_add_image),
-                    onClick = onPickImage,
-                )
+        }
+    }
+}
+
+/**
+ * Paperclip icon that expands upward as a vertical column of icon-only buttons
+ * (image, audio, photo) with no text labels.
+ */
+@Composable
+private fun AttachMenuButton(
+    onPickImage: () -> Unit,
+    onRecordAudio: () -> Unit,
+    onTakePhoto: () -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val yOffsetPx = with(density) { 4.dp.roundToPx() }
+    val popupPositionProvider = remember(yOffsetPx) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: androidx.compose.ui.unit.IntRect,
+                windowSize: androidx.compose.ui.unit.IntSize,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                popupContentSize: androidx.compose.ui.unit.IntSize
+            ): androidx.compose.ui.unit.IntOffset {
+                val x = (anchorBounds.left + (anchorBounds.width - popupContentSize.width) / 2)
+                    .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+                val y = (anchorBounds.top - popupContentSize.height - yOffsetPx).coerceAtLeast(0)
+                return androidx.compose.ui.unit.IntOffset(x, y)
             }
-            item {
-                InsertIconButton(
-                    icon = Icons.Default.CameraAlt,
-                    label = stringResource(R.string.fmt_take_photo),
-                    onClick = onTakePhoto,
-                )
-            }
-            item {
-                InsertIconButton(
-                    icon = Icons.Default.Mic,
-                    label = stringResource(R.string.fmt_audio),
-                    onClick = onRecordAudio,
-                )
+        }
+    }
+    Box {
+        InsertIconButton(
+            icon = Icons.Default.AttachFile,
+            label = stringResource(R.string.fmt_add_attachment),
+            onClick = { expanded = !expanded }
+        )
+        if (expanded) {
+            androidx.compose.ui.window.Popup(
+                popupPositionProvider = popupPositionProvider,
+                onDismissRequest = { expanded = false }
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(KapsulaDimens.cornerMedium),
+                    color = colors.surfaceContainerHigh,
+                    tonalElevation = 4.dp,
+                    shadowElevation = 6.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .padding(vertical = KapsulaDimens.space1, horizontal = KapsulaDimens.space1)
+                            .semantics { contentDescription = "Attachment options" },
+                        verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space1),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        InsertIconButton(
+                            icon = Icons.Default.Image,
+                            label = stringResource(R.string.fmt_add_image),
+                            onClick = {
+                                expanded = false
+                                onPickImage()
+                            }
+                        )
+                        InsertIconButton(
+                            icon = Icons.Default.Mic,
+                            label = stringResource(R.string.fmt_audio),
+                            onClick = {
+                                expanded = false
+                                onRecordAudio()
+                            }
+                        )
+                        InsertIconButton(
+                            icon = Icons.Default.CameraAlt,
+                            label = stringResource(R.string.fmt_take_photo),
+                            onClick = {
+                                expanded = false
+                                onTakePhoto()
+                            }
+                        )
+                    }
+                }
             }
         }
     }

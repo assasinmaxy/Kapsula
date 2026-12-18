@@ -6,6 +6,8 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
@@ -25,7 +27,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.fragment.app.FragmentActivity
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -314,8 +320,17 @@ class KapsulaUiTest {
         val addBlockBar = hasScrollToNodeAction() and hasContentDescription("Add block bar")
         composeRule.onNode(addBlockBar).performScrollToNode(hasContentDescription("Insert table"))
         composeRule.onNodeWithContentDescription("Insert table").assertIsDisplayed()
-        composeRule.onNode(addBlockBar).performScrollToNode(hasContentDescription("Voice note"))
+        composeRule.onNode(addBlockBar).performScrollToNode(hasContentDescription("Attach file"))
+        composeRule.onNodeWithContentDescription("Attach file").assertIsDisplayed()
+        // Image, audio, and photo buttons are inside the paperclip popup, not directly in the bar.
+        composeRule.onAllNodesWithContentDescription("Voice note").assertCountEquals(0)
+        composeRule.onNodeWithContentDescription("Attach file").performClick()
+        composeRule.onNodeWithContentDescription("Attachment options").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Add image").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Voice note").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Take photo").assertIsDisplayed()
+        // Dismiss popup by toggling the paperclip.
+        composeRule.onNodeWithContentDescription("Attach file").performClick()
 
         // Table icon opens the dropdown; inserting a table from the menu.
         composeRule.onNode(addBlockBar).performScrollToNode(hasContentDescription("Insert table"))
@@ -731,6 +746,123 @@ class KapsulaUiTest {
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, saveKeyIntent.action)
         } finally {
             controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun mainScreenMovesTrashIntoOverflowMenuAsTextItem() {
+        crypto.generateAndSaveNewMasterKey()
+        var openedTrash = false
+        composeRule.setContent {
+            MaterialTheme {
+                MainScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    currentFolderId = null,
+                    onOpenFolder = {},
+                    onOpenNote = {},
+                    onOpenSettings = {},
+                    onOpenTrash = { openedTrash = true }
+                )
+            }
+        }
+        // Top bar no longer has a dedicated Trash icon button.
+        composeRule.onAllNodesWithContentDescription("Trash").assertCountEquals(0)
+        // Trash is a text entry inside the overflow menu.
+        composeRule.onNodeWithContentDescription("Menu").performClick()
+        composeRule.onNodeWithText("Trash").assertIsDisplayed().performClick()
+        assertTrue(openedTrash)
+    }
+
+    @Test
+    fun trashScreenSystemBackReturnsToPreviousScreenAndLeavesSubfolderFirst() {
+        crypto.generateAndSaveNewMasterKey()
+        val folder = runBlocking {
+            val f = repo.createFolder(null, "DelFolder")
+            repo.deleteFolderRecursive(f.id)
+            f
+        }
+        var trashFolderId by androidx.compose.runtime.mutableStateOf<String?>(folder.id)
+        var backCalled = false
+        var dispatcher: androidx.activity.OnBackPressedDispatcher? = null
+        composeRule.setContent {
+            dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            MaterialTheme {
+                TrashScreen(
+                    repo = repo,
+                    currentTrashFolderId = trashFolderId,
+                    onOpenTrashFolder = { trashFolderId = it },
+                    onBack = { backCalled = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        // First system back inside a trashed folder returns to trash root.
+        composeRule.runOnUiThread { dispatcher!!.onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals(null, trashFolderId)
+        assertFalse(backCalled)
+
+        // Second system back at trash root returns to the browser instead of exiting.
+        composeRule.runOnUiThread { dispatcher!!.onBackPressed() }
+        composeRule.waitForIdle()
+        assertTrue(backCalled)
+    }
+
+    @Test
+    fun editorInsertsListAtCaretPositionAndAfterFocusedTable() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(null, "Insert", "Alpha Beta\n\n| H1 | H2 |\n| --- | --- |\n| c1 | c2 |").id
+        }
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val para = composeRule.onNodeWithText("Alpha Beta")
+        para.performClick()
+        para.performSemanticsAction(SemanticsActions.SetSelection) { it(6, 6, true) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Bullet list").performClick()
+        composeRule.waitForIdle()
+
+        // Verify exact split in the saved markdown (Alpha  -> bullet -> Beta -> table -> ...).
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            val md = runBlocking { repo.getNote(noteId)?.content ?: "" }
+            val parsed = MarkdownDocument.parse(md)
+            parsed.size >= 4 && parsed[1].kind == BlockKind.BULLET
+        }
+        val md = runBlocking { repo.getNote(noteId)?.content ?: "" }
+        val parsed = MarkdownDocument.parse(md)
+        assertEquals(
+            listOf(BlockKind.PARAGRAPH, BlockKind.BULLET, BlockKind.PARAGRAPH, BlockKind.TABLE),
+            parsed.map { it.kind }
+        )
+        assertEquals("Alpha", parsed[0].text)
+        assertEquals("Beta", parsed[2].text)
+
+        // Focus a cell inside the table, then insert a numbered list -> placed after the table.
+        val cell = composeRule.onNodeWithContentDescription("Cell 1 0")
+        cell.performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Numbered list").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            val md = runBlocking { repo.getNote(noteId)?.content ?: "" }
+            val parsed = MarkdownDocument.parse(md)
+            val tableIdx = parsed.indexOfFirst { it.kind == BlockKind.TABLE }
+            val numIdx = parsed.indexOfFirst { it.kind == BlockKind.NUMBERED }
+            tableIdx >= 0 && numIdx == tableIdx + 1
         }
     }
 }

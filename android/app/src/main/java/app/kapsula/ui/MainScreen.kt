@@ -368,9 +368,6 @@ fun MainScreen(
                         IconButton(onClick = { searchActive = true }) {
                             Icon(Icons.Default.Search, contentDescription = stringResource(R.string.search))
                         }
-                        IconButton(onClick = onOpenTrash) {
-                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.trash_title))
-                        }
                         IconButton(onClick = onOpenSettings) {
                             Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings))
                         }
@@ -379,6 +376,13 @@ fun MainScreen(
                         }
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.trash_title)) },
+                            onClick = {
+                                showMenu = false
+                                onOpenTrash()
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.export_current_folder)) },
                             leadingIcon = { Icon(Icons.Default.Upload, contentDescription = null) },

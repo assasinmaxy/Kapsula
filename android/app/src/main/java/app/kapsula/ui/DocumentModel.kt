@@ -499,6 +499,86 @@ object MarkdownDocument {
     }
 
     /**
+     * Inserts [newBlock] relative to the current cursor inside the document:
+     * - If the cursor is inside a text block (e.g. a paragraph) with a caret
+     *   offset, splits that text block at the caret and inserts [newBlock] right
+     *   there (discarding empty halves so an empty paragraph does not leave a gap).
+     * - If the cursor is inside a non-text block (e.g. a table, list, code,
+     *   quote, image, audio, divider), inserts [newBlock] immediately after that
+     *   block.
+     * - If no block is focused, appends at the end.
+     */
+    fun insertBlockAtCaret(
+        blocks: List<MdBlock>,
+        focusedBlockIndex: Int,
+        caretOffset: Int?,
+        newBlock: MdBlock
+    ): EnterSplitResult {
+        val updated = blocks.toMutableList()
+        if (focusedBlockIndex !in updated.indices) {
+            updated.add(newBlock)
+            val normalized = ensureTextBlocks(updated)
+            val focusKey = if (newBlock.isList) newBlock.listItems().firstOrNull()?.id else newBlock.uid
+            val finalIdx = normalized.indexOfFirst { it.uid == newBlock.uid }.takeIf { it >= 0 } ?: 0
+            return EnterSplitResult(blocks = normalized, focusItemId = focusKey, focusBlockUid = newBlock.uid)
+        }
+
+        val current = updated[focusedBlockIndex]
+        val isSplitTextBlock = current.kind == BlockKind.PARAGRAPH ||
+            current.kind == BlockKind.HEADING_1 ||
+            current.kind == BlockKind.HEADING_2 ||
+            current.kind == BlockKind.HEADING_3
+
+        var insertAt: Int
+        if (isSplitTextBlock) {
+            val text = current.text
+            val offset = (caretOffset ?: text.length).coerceIn(0, text.length)
+            val before = text.substring(0, offset).trimEnd('\n')
+            val after = text.substring(offset).trimStart('\n')
+            when {
+                before.isEmpty() && after.isEmpty() -> {
+                    // Replace the empty paragraph right at this spot.
+                    updated[focusedBlockIndex] = newBlock
+                    insertAt = focusedBlockIndex
+                }
+                before.isEmpty() -> {
+                    // Caret at start: insert before the current text block.
+                    updated[focusedBlockIndex] = current.copy(text = after)
+                    updated.add(focusedBlockIndex, newBlock)
+                    insertAt = focusedBlockIndex
+                }
+                after.isEmpty() -> {
+                    // Caret at end: insert after the current text block.
+                    updated[focusedBlockIndex] = current.copy(text = before)
+                    updated.add(focusedBlockIndex + 1, newBlock)
+                    insertAt = focusedBlockIndex + 1
+                }
+                else -> {
+                    // Caret in the middle: split into before -> newBlock -> after.
+                    updated[focusedBlockIndex] = current.copy(text = before)
+                    updated.add(focusedBlockIndex + 1, newBlock)
+                    updated.add(focusedBlockIndex + 2, MdBlock(BlockKind.PARAGRAPH, text = after))
+                    insertAt = focusedBlockIndex + 1
+                }
+            }
+        } else {
+            // Cursor is inside a table, list, quote, code, image, audio, or divider:
+            // insert right after that block.
+            insertAt = focusedBlockIndex + 1
+            updated.add(insertAt, newBlock)
+        }
+
+        val normalized = ensureTextBlocks(updated)
+        val newBlockIdx = normalized.indexOfFirst { it.uid == newBlock.uid }.takeIf { it >= 0 } ?: insertAt
+        val focusKey = when {
+            newBlock.isList -> newBlock.listItems().firstOrNull()?.id
+            newBlock.kind == BlockKind.PARAGRAPH || newBlock.kind == BlockKind.QUOTE || newBlock.kind == BlockKind.CODE -> newBlock.uid
+            else -> normalized.getOrNull(newBlockIdx + 1)?.uid ?: newBlock.uid
+        }
+        return EnterSplitResult(blocks = normalized, focusItemId = focusKey, focusBlockUid = newBlock.uid)
+    }
+
+    /**
      * Inserts an empty editable paragraph around structured blocks (tables,
      * images, audio, dividers) so text can always be typed before and after
      * them. Empty paragraphs serialize to nothing, leaving the stored Markdown

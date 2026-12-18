@@ -1,5 +1,10 @@
 package app.kapsula
 
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -37,9 +42,22 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         val app = application as KapsulaApp
 
+        val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val screenLockReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                    SecureSession.onScreenLocked()
+                }
+            }
+        }
+        registerReceiver(screenLockReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 super.onStart(owner)
+                if (keyguardManager?.isKeyguardLocked == true) {
+                    SecureSession.onScreenLocked()
+                }
                 SecureSession.onAppForegrounded()
                 if (SecureSession.consumeLockRequest()) {
                     vaultLockedSignal += 1
@@ -49,6 +67,11 @@ class MainActivity : FragmentActivity() {
             override fun onStop(owner: LifecycleOwner) {
                 super.onStop(owner)
                 SecureSession.onAppBackgrounded()
+            }
+
+            override fun onDestroy(owner: LifecycleOwner) {
+                runCatching { unregisterReceiver(screenLockReceiver) }
+                super.onDestroy(owner)
             }
         })
 

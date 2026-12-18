@@ -1,13 +1,14 @@
 package app.kapsula.security
 
 /**
- * Bounded handoff between Kapsula and a system picker/viewer, plus a short
- * grace period so brief app switches do not immediately demand biometrics.
+ * Bounded handoff between Kapsula and a system picker/viewer, plus a grace
+ * period so brief app switches do not immediately demand biometrics. The vault
+ * also locks immediately when the device screen turns off / locks.
  */
 object SecureSession {
     const val DEFAULT_HANDOFF_MS = 120_000L
-    /** Returning within this window does not re-lock the vault. */
-    const val IDLE_GRACE_MS = 60_000L
+    /** Returning within this window (5 minutes) does not re-lock the vault. */
+    const val IDLE_GRACE_MS = 5 * 60_000L
 
     @Volatile
     private var handoffUntilMs: Long = 0L
@@ -43,6 +44,16 @@ object SecureSession {
     fun onAppBackgrounded(nowMs: Long = System.currentTimeMillis()) {
         if (isHandoffActive(nowMs)) return
         backgroundedAtMs = nowMs
+    }
+
+    /**
+     * Called when the device screen turns off or the keyguard locks.
+     * Immediately arms a lock request so returning requires fresh authentication.
+     */
+    fun onScreenLocked() {
+        handoffUntilMs = 0L
+        backgroundedAtMs = 0L
+        lockRequested = true
     }
 
     /**

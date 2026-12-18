@@ -24,6 +24,12 @@ interface KapsulaDao {
     @Query("SELECT * FROM notes WHERE deleted = 0 AND favorite = 1 ORDER BY pinned DESC, updatedAt DESC")
     fun observeFavoriteNotes(): Flow<List<NoteEntity>>
 
+    @Query("SELECT * FROM notes WHERE deleted = 0 AND folderId IS NULL")
+    suspend fun getActiveRootNotes(): List<NoteEntity>
+
+    @Query("SELECT * FROM notes WHERE deleted = 0 AND folderId = :folderId")
+    suspend fun getActiveFolderNotes(folderId: String): List<NoteEntity>
+
     @Query("SELECT * FROM folders WHERE deleted = 0")
     suspend fun getAllActiveFolders(): List<FolderEntity>
 

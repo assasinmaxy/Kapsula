@@ -1,6 +1,7 @@
 package app.kapsula.ui
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -86,6 +87,15 @@ fun TrashScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var entryToPurge by remember { mutableStateOf<VaultRepository.TrashEntry?>(null) }
     var showEmptyConfirm by remember { mutableStateOf(false) }
+
+    BackHandler {
+        when {
+            entryToPurge != null -> entryToPurge = null
+            showEmptyConfirm -> showEmptyConfirm = false
+            currentTrashFolderId != null -> onOpenTrashFolder(null)
+            else -> onBack()
+        }
+    }
 
     val entries: List<VaultRepository.TrashEntry> = if (currentTrashFolderId != null) {
         repo.observeTrashFolderContents(currentTrashFolderId).collectAsState(initial = emptyList()).value
