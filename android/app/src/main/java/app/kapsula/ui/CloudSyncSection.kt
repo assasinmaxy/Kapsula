@@ -380,9 +380,14 @@ fun CloudSyncPanel(
                                     onStatusMessage(context.getString(R.string.cloud_enter_code))
                                     return@Button
                                 }
+                                if (password.isEmpty()) {
+                                    authStep = CloudAuthStep.SIGN_IN
+                                    onStatusMessage(context.getString(R.string.cloud_enter_password))
+                                    return@Button
+                                }
                                 onBusyChange(true)
                                 scope.launch {
-                                    repo.cloudVerify(email, code)
+                                    repo.cloudVerify(email, code, password)
                                         .onSuccess { info ->
                                             accountInfo = info
                                             isSignedIn = true

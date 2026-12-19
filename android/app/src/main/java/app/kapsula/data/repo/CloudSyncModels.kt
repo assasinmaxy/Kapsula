@@ -10,6 +10,14 @@ enum class CloudErrorCode {
     STORAGE_LIMIT_EXCEEDED,
     SUBSCRIPTION_EXPIRED,
     CANNOT_REVOKE_CURRENT_DEVICE,
+    WEAK_PASSWORD,
+    INVALID_EMAIL,
+    INVALID_OR_EXPIRED_CODE,
+    ALREADY_VERIFIED,
+    EMAIL_ALREADY_REGISTERED,
+    TOO_MANY_REQUESTS,
+    EMAIL_NOT_CONFIGURED,
+    DEVICE_NOT_FOUND,
     SERVER_UNREACHABLE,
     HTTP_ERROR
 }
@@ -19,7 +27,8 @@ class CloudSyncException(
     val httpCode: Int = 0,
     val usedBytes: Long? = null,
     val limitBytes: Long? = null,
-    message: String = code.name,
+    val serverMessage: String? = null,
+    message: String = serverMessage?.takeIf { it.isNotBlank() } ?: code.name,
     cause: Throwable? = null
 ) : RuntimeException(message, cause)
 
@@ -43,11 +52,13 @@ data class CloudAccountInfo(
 fun buildSyncV2Url(baseUrl: String, sinceCursor: String, limit: Int = 500): String {
     val cleanBase = baseUrl.trim().trimEnd('/')
     val clampedLimit = limit.coerceIn(1, 500)
-    return if (sinceCursor.isBlank()) {
+    val cleanCursor = sinceCursor.trim()
+    return if (cleanCursor.isBlank()) {
         "$cleanBase/api/v2/sync?limit=$clampedLimit"
     } else {
-        val encoded = URLEncoder.encode(sinceCursor, "UTF-8")
-        "$cleanBase/api/v2/sync?since=$encoded&limit=$clampedLimit"
+        val sinceParam = cleanCursor.toLongOrNull()?.toString()
+            ?: URLEncoder.encode(cleanCursor, "UTF-8")
+        "$cleanBase/api/v2/sync?since=$sinceParam&limit=$clampedLimit"
     }
 }
 
@@ -61,6 +72,7 @@ fun buildSyncV2Url(baseUrl: String, sinceCursor: String, limit: Int = 500): Stri
  */
 fun parseCloudError(httpCode: Int, responseBody: String?): CloudSyncException {
     var detailCode = ""
+    var serverMessage: String? = null
     var usedBytes: Long? = null
     var limitBytes: Long? = null
 
@@ -70,10 +82,14 @@ fun parseCloudError(httpCode: Int, responseBody: String?): CloudSyncException {
             val detailObj = root.optJSONObject("detail")
             if (detailObj != null) {
                 detailCode = detailObj.optString("code", "").lowercase()
+                serverMessage = detailObj.optString("message", "").takeIf { it.isNotBlank() }
                 if (detailObj.has("used_bytes")) usedBytes = detailObj.optLong("used_bytes")
                 if (detailObj.has("limit_bytes")) limitBytes = detailObj.optLong("limit_bytes")
             } else {
                 detailCode = root.optString("detail", root.optString("code", "")).lowercase()
+            }
+            if (serverMessage == null) {
+                serverMessage = root.optString("message", "").takeIf { it.isNotBlank() }
             }
         }
     }
@@ -83,8 +99,18 @@ fun parseCloudError(httpCode: Int, responseBody: String?): CloudSyncException {
         httpCode == 402 || detailCode == "subscription_expired" -> CloudErrorCode.SUBSCRIPTION_EXPIRED
         httpCode == 401 || detailCode == "invalid_credentials" -> CloudErrorCode.INVALID_CREDENTIALS
         detailCode == "email_not_verified" -> CloudErrorCode.EMAIL_NOT_VERIFIED
-        detailCode == "blocked" -> CloudErrorCode.ACCOUNT_BLOCKED
+        detailCode == "blocked" || detailCode == "account_blocked" -> CloudErrorCode.ACCOUNT_BLOCKED
         httpCode == 403 -> CloudErrorCode.ACCOUNT_BLOCKED
+        detailCode == "weak_password" -> CloudErrorCode.WEAK_PASSWORD
+        detailCode == "invalid_email" -> CloudErrorCode.INVALID_EMAIL
+        detailCode == "invalid_or_expired_code" -> CloudErrorCode.INVALID_OR_EXPIRED_CODE
+        detailCode == "already_verified" -> CloudErrorCode.ALREADY_VERIFIED
+        httpCode == 409 || detailCode == "email_already_registered" -> CloudErrorCode.EMAIL_ALREADY_REGISTERED
+        httpCode == 429 || detailCode == "code_cooldown" || detailCode == "rate_limit_exceeded" ->
+            CloudErrorCode.TOO_MANY_REQUESTS
+        httpCode == 503 || detailCode == "smtp_not_configured" || detailCode == "smtp_delivery_failed" ->
+            CloudErrorCode.EMAIL_NOT_CONFIGURED
+        detailCode == "device_not_found" -> CloudErrorCode.DEVICE_NOT_FOUND
         httpCode == 400 && (detailCode.contains("current") || detailCode.contains("revoke")) ->
             CloudErrorCode.CANNOT_REVOKE_CURRENT_DEVICE
         else -> CloudErrorCode.HTTP_ERROR
@@ -95,7 +121,8 @@ fun parseCloudError(httpCode: Int, responseBody: String?): CloudSyncException {
         httpCode = httpCode,
         usedBytes = usedBytes,
         limitBytes = limitBytes,
-        message = "HTTP $httpCode ($errorCode)"
+        serverMessage = serverMessage,
+        message = serverMessage ?: "HTTP $httpCode ($errorCode)"
     )
 }
 

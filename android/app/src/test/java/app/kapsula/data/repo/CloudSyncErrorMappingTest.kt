@@ -58,6 +58,54 @@ class CloudSyncErrorMappingTest {
             "https://cloud.kapsula.app/api/v2/sync?since=cur%3A123&limit=500",
             buildSyncV2Url("https://cloud.kapsula.app", "cur:123", 500)
         )
+        assertEquals(
+            "https://cloud.kapsula.app/api/v2/sync?since=42&limit=500",
+            buildSyncV2Url("https://cloud.kapsula.app", "42", 500)
+        )
+    }
+
+    @Test
+    fun mapsAuthValidationRateLimitSmtpAndDeviceErrors() {
+        val weak = parseCloudError(400, """{"detail":{"code":"weak_password","message":"Too short"}}""")
+        assertEquals(CloudErrorCode.WEAK_PASSWORD, weak.code)
+        assertEquals("Too short", weak.serverMessage)
+
+        assertEquals(
+            CloudErrorCode.INVALID_EMAIL,
+            parseCloudError(400, """{"detail":{"code":"invalid_email"}}""").code
+        )
+        assertEquals(
+            CloudErrorCode.INVALID_OR_EXPIRED_CODE,
+            parseCloudError(400, """{"detail":{"code":"invalid_or_expired_code"}}""").code
+        )
+        assertEquals(
+            CloudErrorCode.ALREADY_VERIFIED,
+            parseCloudError(400, """{"detail":{"code":"already_verified"}}""").code
+        )
+        assertEquals(
+            CloudErrorCode.EMAIL_ALREADY_REGISTERED,
+            parseCloudError(409, """{"detail":{"code":"email_already_registered"}}""").code
+        )
+        assertEquals(
+            CloudErrorCode.TOO_MANY_REQUESTS,
+            parseCloudError(429, """{"detail":{"code":"code_cooldown"}}""").code
+        )
+        assertEquals(
+            CloudErrorCode.TOO_MANY_REQUESTS,
+            parseCloudError(429, """{"detail":{"code":"rate_limit_exceeded"}}""").code
+        )
+        assertEquals(
+            CloudErrorCode.EMAIL_NOT_CONFIGURED,
+            parseCloudError(503, """{"detail":{"code":"smtp_not_configured"}}""").code
+        )
+        assertEquals(
+            CloudErrorCode.EMAIL_NOT_CONFIGURED,
+            parseCloudError(503, """{"detail":{"code":"smtp_delivery_failed"}}""").code
+        )
+        assertEquals(
+            CloudErrorCode.DEVICE_NOT_FOUND,
+            parseCloudError(404, """{"detail":{"code":"device_not_found"}}""").code
+        )
     }
 
     @Test

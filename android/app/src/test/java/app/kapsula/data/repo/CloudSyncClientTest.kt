@@ -44,6 +44,10 @@ class CloudSyncClientTest {
     private val seenAuthHeaders = CopyOnWriteArrayList<String?>()
     private val seenVaultHeaders = CopyOnWriteArrayList<String?>()
     private val uploadedAttachmentIds = CopyOnWriteArrayList<String>()
+    private val seenPaths = CopyOnWriteArrayList<String>()
+
+    @Volatile
+    private var pullZeroCursorFirst = false
 
     @Volatile
     private var pushHadAttachmentBase64 = false
@@ -61,21 +65,36 @@ class CloudSyncClientTest {
         repo = VaultRepository(context, crypto, db)
 
         server = FakeHttpServer { req ->
+            seenPaths.add("${req.method} ${req.path}")
             when {
+                req.path == "/api/v2/auth/verify-email" && req.method == "POST" -> {
+                    FakeResponse(200, """{"status":"verified","email":"user@example.com"}""".toByteArray())
+                }
+
+                req.path == "/api/v2/auth/resend-code" && req.method == "POST" -> {
+                    FakeResponse(200, """{"status":"sent","email":"user@example.com"}""".toByteArray())
+                }
+
+                req.path == "/api/v2/auth/password-reset/request" && req.method == "POST" -> {
+                    FakeResponse(200, """{"status":"ok"}""".toByteArray())
+                }
+
+                req.path == "/api/v2/auth/password-reset/confirm" && req.method == "POST" -> {
+                    FakeResponse(200, """{"status":"password_updated"}""".toByteArray())
+                }
+
                 req.path == "/api/v2/auth/login" && req.method == "POST" -> {
                     FakeResponse(
                         200,
                         """
                         {
-                          "device_token": "tok_256bit_secret",
+                          "token": "tok_256bit_secret",
                           "device_id": "dev_1",
-                          "account": {
-                            "email": "user@example.com",
-                            "plan": "pro",
-                            "subscription_expires_at": 1900000000000,
-                            "storage_used_bytes": 1024,
-                            "storage_limit_bytes": 262144000
-                          }
+                          "user_id": "usr_1",
+                          "email": "user@example.com",
+                          "plan": "pro",
+                          "subscription_expires_at": 1900000000000,
+                          "storage_limit_bytes": 262144000
                         }
                         """.trimIndent().toByteArray()
                     )
@@ -124,8 +143,17 @@ class CloudSyncClientTest {
                 }
 
                 req.path == "/api/v2/sync" && req.method == "GET" -> {
-                    val isFirstPage = !req.query.contains("since=page1")
-                    val resp = if (isFirstPage) {
+                    val resp = (if (pullZeroCursorFirst && !req.query.contains("since=0") && !req.query.contains("since=2")) {
+                        JSONObject()
+                            .put("folders", JSONArray())
+                            .put("notes", JSONArray())
+                            .put("backups", JSONArray())
+                            .put("attachments", JSONArray())
+                            .put("next_cursor", 0)
+                            .put("has_more", true)
+                            .put("server_time", 1500L)
+                            .toString()
+                    } else if (!req.query.contains("since=2")) {
                         JSONObject()
                             .put("folders", JSONArray())
                             .put(
@@ -144,7 +172,7 @@ class CloudSyncClientTest {
                             )
                             .put("backups", JSONArray())
                             .put("attachments", JSONArray())
-                            .put("next_cursor", "page1")
+                            .put("next_cursor", 2)
                             .put("has_more", true)
                             .put("server_time", 2000L)
                             .toString()
@@ -154,11 +182,11 @@ class CloudSyncClientTest {
                             .put("notes", JSONArray())
                             .put("backups", JSONArray())
                             .put("attachments", JSONArray())
-                            .put("next_cursor", "page2")
+                            .put("next_cursor", 5)
                             .put("has_more", false)
                             .put("server_time", 3000L)
                             .toString()
-                    }.toByteArray()
+                    }).toByteArray()
                     FakeResponse(200, resp)
                 }
 
@@ -179,8 +207,14 @@ class CloudSyncClientTest {
     fun cloudLoginAndSyncV2PushesMetadataUploadsAttachmentsAndPullsPaginatedCursor() = runBlocking {
         val loginRes = repo.cloudLogin("user@example.com", "secret123")
         assertTrue(loginRes.isSuccess)
+        val account = loginRes.getOrThrow()
+        assertEquals("user@example.com", account.email)
+        assertEquals("pro", account.plan)
+        assertEquals(1900000000000L, account.subscriptionExpiresAt)
+        assertEquals(262144000L, account.storageLimitBytes)
         assertEquals(CryptoManager.SYNC_MODE_CLOUD, crypto.syncMode)
         assertEquals("tok_256bit_secret", crypto.cloudDeviceToken)
+        assertEquals("dev_1", crypto.cloudDeviceId)
 
         val note = repo.createNote(null, "Local Note", "Body")
         val att = repo.addAudioAttachment(note.id, byteArrayOf(1, 2, 3, 4), "voice.m4a", "audio/mp4")
@@ -191,10 +225,34 @@ class CloudSyncClientTest {
         assertEquals(listOf(att.id), uploadedAttachmentIds.toList())
         assertTrue(seenAuthHeaders.all { it == "Bearer tok_256bit_secret" })
         assertTrue(seenVaultHeaders.all { it == crypto.getVaultId() })
-        assertEquals("page2", crypto.cloudCursor)
+        assertEquals("5", crypto.cloudCursor)
         assertEquals("Remote Title", repo.getNote("remote_note_1")?.title)
         assertTrue(db.dao().getDirtyNotes().isEmpty())
         assertTrue(db.dao().getDirtyAttachments().isEmpty())
+    }
+
+    @Test
+    fun cloudVerifyCallsVerifyEmailThenLoginAndParsesFlatAccount() = runBlocking {
+        val verifyRes = repo.cloudVerify("user@example.com", "123456", "secret123")
+        assertTrue(verifyRes.isSuccess)
+        val account = verifyRes.getOrThrow()
+        assertEquals("user@example.com", account.email)
+        assertEquals("pro", account.plan)
+        assertEquals("tok_256bit_secret", crypto.cloudDeviceToken)
+        assertEquals(
+            listOf("POST /api/v2/auth/verify-email", "POST /api/v2/auth/login"),
+            seenPaths.toList()
+        )
+    }
+
+    @Test
+    fun cloudSyncPullContinuesWhenNextCursorIsZeroAndHasMoreIsTrue() = runBlocking {
+        repo.cloudLogin("user@example.com", "secret123")
+        pullZeroCursorFirst = true
+        val syncRes = repo.syncNow()
+        assertTrue(syncRes.isSuccess)
+        assertEquals("5", crypto.cloudCursor)
+        assertEquals("Remote Title", repo.getNote("remote_note_1")?.title)
     }
 
     @Test

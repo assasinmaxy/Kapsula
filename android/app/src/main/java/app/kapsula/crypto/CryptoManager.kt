@@ -577,7 +577,7 @@ class CryptoManager(
         const val SYNC_MODE_SELF = "self"
         const val SYNC_MODE_CLOUD = "cloud"
         /** Default cloud sync server URL (local LAN server for testing). */
-        const val DEFAULT_CLOUD_SERVER_URL = "http://192.168.3.4:8099"
+        const val DEFAULT_CLOUD_SERVER_URL = "http://kiselev.sytes.net:8099"
 
         const val MIN_VAULT_PASSWORD_LENGTH = 6
 

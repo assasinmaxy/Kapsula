@@ -1664,7 +1664,7 @@ class VaultRepository(
         }
     }
 
-    suspend fun cloudVerify(email: String, code: String): Result<CloudAccountInfo> = withContext(Dispatchers.IO) {
+    suspend fun cloudVerify(email: String, code: String, password: String): Result<CloudAccountInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val baseUrl = crypto.cloudServerUrl
             serverPolicyError(baseUrl)?.let { error(it) }
@@ -1673,11 +1673,11 @@ class VaultRepository(
                 put("code", code.trim())
             }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
             val req = Request.Builder()
-                .url("$baseUrl/api/v2/auth/verify")
+                .url("$baseUrl/api/v2/auth/verify-email")
                 .post(body)
                 .build()
-            val json = executeCloudJson(req)
-            saveCloudSessionFromAuthJson(json)
+            executeCloudJson(req)
+            cloudLogin(email, password).getOrThrow()
         }
     }
 
@@ -1700,9 +1700,10 @@ class VaultRepository(
     }
 
     private fun saveCloudSessionFromAuthJson(json: JSONObject): CloudAccountInfo {
-        val token = json.getString("device_token")
+        val token = json.optString("token").takeIf { it.isNotBlank() }
+            ?: json.getString("device_token")
         val deviceId = json.getString("device_id")
-        val accountJson = json.getJSONObject("account")
+        val accountJson = json.optJSONObject("account") ?: json
         val account = parseAccountInfoJson(accountJson)
         crypto.cloudDeviceToken = token
         crypto.cloudDeviceId = deviceId
@@ -1721,7 +1722,7 @@ class VaultRepository(
                 put("email", email.trim())
             }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
             val req = Request.Builder()
-                .url("$baseUrl/api/v2/auth/resend")
+                .url("$baseUrl/api/v2/auth/resend-code")
                 .post(body)
                 .build()
             executeCloudJson(req)
@@ -1737,7 +1738,7 @@ class VaultRepository(
                 put("email", email.trim())
             }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
             val req = Request.Builder()
-                .url("$baseUrl/api/v2/auth/reset-request")
+                .url("$baseUrl/api/v2/auth/password-reset/request")
                 .post(body)
                 .build()
             executeCloudJson(req)
@@ -1755,7 +1756,7 @@ class VaultRepository(
                 put("new_password", newPassword)
             }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
             val req = Request.Builder()
-                .url("$baseUrl/api/v2/auth/reset")
+                .url("$baseUrl/api/v2/auth/password-reset/confirm")
                 .post(body)
                 .build()
             executeCloudJson(req)
@@ -1809,8 +1810,17 @@ class VaultRepository(
             CloudErrorCode.STORAGE_LIMIT_EXCEEDED -> context.getString(R.string.cloud_err_storage_limit)
             CloudErrorCode.SUBSCRIPTION_EXPIRED -> context.getString(R.string.cloud_err_subscription_expired)
             CloudErrorCode.CANNOT_REVOKE_CURRENT_DEVICE -> context.getString(R.string.cloud_err_cannot_revoke_current)
+            CloudErrorCode.WEAK_PASSWORD -> context.getString(R.string.cloud_err_weak_password)
+            CloudErrorCode.INVALID_EMAIL -> context.getString(R.string.cloud_err_invalid_email)
+            CloudErrorCode.INVALID_OR_EXPIRED_CODE -> context.getString(R.string.cloud_err_invalid_code)
+            CloudErrorCode.ALREADY_VERIFIED -> context.getString(R.string.cloud_err_already_verified)
+            CloudErrorCode.EMAIL_ALREADY_REGISTERED -> context.getString(R.string.cloud_err_email_taken)
+            CloudErrorCode.TOO_MANY_REQUESTS -> context.getString(R.string.cloud_err_too_many_requests)
+            CloudErrorCode.EMAIL_NOT_CONFIGURED -> context.getString(R.string.cloud_err_email_not_configured)
+            CloudErrorCode.DEVICE_NOT_FOUND -> context.getString(R.string.cloud_err_device_not_found)
             CloudErrorCode.SERVER_UNREACHABLE -> context.getString(R.string.cloud_err_server_unreachable)
-            CloudErrorCode.HTTP_ERROR -> context.getString(R.string.err_server_http, cloudErr.httpCode)
+            CloudErrorCode.HTTP_ERROR -> cloudErr.serverMessage?.takeIf { it.isNotBlank() }
+                ?: context.getString(R.string.err_server_http, cloudErr.httpCode)
         }
     }
 
@@ -2135,7 +2145,16 @@ class VaultRepository(
                     }
                 }
 
-                val nextCursor = json.optString("next_cursor", "")
+                val nextCursor = if (json.has("next_cursor") && !json.isNull("next_cursor")) {
+                    val raw = json.opt("next_cursor")
+                    when (raw) {
+                        is Number -> raw.toLong().toString()
+                        is String -> raw.trim()
+                        else -> ""
+                    }
+                } else {
+                    ""
+                }
                 val serverHasMore = json.optBoolean("has_more", false)
                 if (nextCursor.isNotEmpty()) {
                     crypto.cloudCursor = nextCursor
