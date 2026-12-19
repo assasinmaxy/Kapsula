@@ -133,6 +133,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -739,7 +740,7 @@ fun EditorScreen(
                                     showMenu = false
                                     if (showSource) {
                                         showSource = false
-                                        blocks = MarkdownDocument.parse(sourceText)
+                                        blocks = MarkdownDocument.ensureTextBlocks(MarkdownDocument.parse(sourceText))
                                     } else {
                                         onSourceChanged(MarkdownDocument.serialize(blocks))
                                         showSource = true
@@ -1500,17 +1501,6 @@ private fun VerticalTableCellDivider() {
 }
 
 @Composable
-private fun VerticalCellDivider() {
-    Box(
-        modifier = Modifier
-            .width(1.dp)
-            .fillMaxHeight()
-            .heightIn(min = 44.dp)
-            .background(MaterialTheme.colorScheme.outline)
-    )
-}
-
-@Composable
 private fun SourceView(
     value: String,
     onValueChange: (String) -> Unit,
@@ -1777,6 +1767,24 @@ private fun EditContent(
                             false
                         }
                     },
+                    onEnterSplitQuote = { newText ->
+                        if (locked) return@BlockEditorItem false
+                        val split = MarkdownDocument.splitQuoteOnBlankLine(blocks, index, newText)
+                        if (split != null) {
+                            val normalized = MarkdownDocument.ensureTextBlocks(split.blocks)
+                            val focusUid = split.focusBlockUid
+                            pendingFocusKey = focusUid
+                            pendingFocusBlockIndex = if (focusUid != null) {
+                                normalized.indexOfFirst { it.uid == focusUid }.takeIf { it >= 0 } ?: (index + 1)
+                            } else {
+                                index + 1
+                            }
+                            onBlocksChanged(normalized)
+                            true
+                        } else {
+                            false
+                        }
+                    },
                     onBackspaceEmptyItem = { itemIndex ->
                         if (locked) return@BlockEditorItem false
                         val removed = MarkdownDocument.removeEmptyListItem(blocks, index, itemIndex)
@@ -1990,6 +1998,7 @@ private fun BlockEditorItem(
     onCaretChanged: (Int) -> Unit = {},
     registerFocusKey: (String, FocusRequester?) -> Unit,
     onEnterSplitItem: (Int, String) -> Boolean,
+    onEnterSplitQuote: (String) -> Boolean = { false },
     onBackspaceEmptyItem: (Int) -> Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -2231,7 +2240,11 @@ private fun BlockEditorItem(
                                 onUpdate(gk) { it.copy(text = value) }
                             },
                             onFocused = onFocused,
-                            fieldKey = block.uid
+                            onCaretChanged = onCaretChanged,
+                            fieldKey = block.uid,
+                            focusRequester = blockRequester,
+                            registerFocusRequester = { req -> registerFocusKey(block.uid, req) },
+                            onEnterSplit = onEnterSplitQuote
                         )
                     }
                     BlockKind.CODE -> Surface(
@@ -2531,7 +2544,11 @@ private fun InlineFormattedField(
                 if (onEnterSplit != null && next.text.contains('\n')) {
                     val handled = onEnterSplit(next.text)
                     if (handled) {
-                        val before = next.text.substringBefore('\n')
+                        val before = if (next.text.contains("\n\n")) {
+                            next.text.substringBefore("\n\n").trimEnd('\n')
+                        } else {
+                            next.text.substringBefore('\n')
+                        }
                         field = TextFieldValue(before, TextRange(before.length))
                         return@BasicTextField
                     }
@@ -2639,102 +2656,165 @@ private fun BlockTableEditor(
     registerCellFocusRequester: (String, FocusRequester?) -> Unit = { _, _ -> }
 ) {
     val colors = MaterialTheme.colorScheme
+    val cols = table.columns.coerceAtLeast(1)
     val totalRows = table.rows.size + 1
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
-            .border(1.dp, colors.outlineVariant, RoundedCornerShape(KapsulaDimens.cornerSmall))
-    ) {
-        Column {
-            for (row in 0 until totalRows) {
-                if (row > 0) HorizontalDivider(thickness = 1.dp, color = colors.outline)
-                Row(
-                    modifier = Modifier.background(
-                        if (row == 0) colors.surfaceContainerHigh else Color.Transparent
-                    ),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    for (col in 0 until table.columns.coerceAtLeast(1)) {
-                        val cellValue = table.cell(row, col)
-                        val cellFocusKey = "table_${blockUid}_${row}_${col}"
-                        val cellRequester = remember(cellFocusKey) { FocusRequester() }
-                        DisposableEffect(cellFocusKey) {
-                            registerCellFocusRequester(cellFocusKey, cellRequester)
-                            onDispose { registerCellFocusRequester(cellFocusKey, null) }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(140.dp)
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            BasicTextField(
-                                value = cellValue,
-                                onValueChange = { newValue ->
-                                    if (!locked) onUpdate(table.withCell(row, col, newValue))
-                                },
-                                enabled = !locked,
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = if (row == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = colors.onSurface
-                                ),
-                                cursorBrush = SolidColor(colors.primary),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp)
-                                    .focusRequester(cellRequester)
-                                    .onFocusChanged { if (it.isFocused) onCellFocused(row, col) }
-                                    .semantics {
-                                        contentDescription = "Cell $row $col"
-                                    }
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val textMeasurer = rememberTextMeasurer()
+    val headerStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontWeight = FontWeight.SemiBold,
+        color = colors.onSurface
+    )
+    val bodyStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontWeight = FontWeight.Normal,
+        color = colors.onBackground
+    )
+    val minCharWidthPx = remember(textMeasurer, headerStyle) {
+        textMeasurer.measure(
+            text = "M",
+            style = headerStyle,
+            softWrap = false,
+            maxLines = 1
+        ).size.width.coerceAtLeast(1)
+    }
+    val screenWidthPx = with(density) { configuration.screenWidthDp.dp.roundToPx() }
+    val hPadPx = with(density) { TablePreviewDefaults.CellHorizontalPadding.roundToPx() }
+    val borderPx = with(density) { TablePreviewDefaults.DividerThickness.roundToPx() }
+    val edgeMarginPx = with(density) { TablePreviewDefaults.ScreenEdgeMargin.roundToPx() } + borderPx * 2
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val maxColWidthPx = computeMaxTableColumnWidthPx(
+            containerMaxWidthPx = constraints.maxWidth,
+            hasBoundedWidth = constraints.hasBoundedWidth,
+            screenWidthPx = screenWidthPx,
+            marginPx = edgeMarginPx
+        )
+        val colWidthsPx = remember(
+            table,
+            headerStyle,
+            bodyStyle,
+            minCharWidthPx,
+            maxColWidthPx,
+            hPadPx
+        ) {
+            val cellWidths = List(totalRows) { row ->
+                val style = if (row == 0) headerStyle else bodyStyle
+                List(cols) { col ->
+                    val text = table.cell(row, col)
+                    if (text.isEmpty()) 0
+                    else textMeasurer.measure(
+                        text = text,
+                        style = style,
+                        softWrap = false,
+                        maxLines = 1
+                    ).size.width
+                }
+            }
+            computeTableColumnWidthsPx(
+                columnCount = cols,
+                cellTextWidthsPx = cellWidths,
+                minCharWidthPx = minCharWidthPx,
+                maxColumnWidthPx = maxColWidthPx,
+                cellHorizontalPaddingTotalPx = hPadPx * 2
+            )
+        }
+        val colWidthsDp = colWidthsPx.map { with(density) { it.toDp() } }
+        val vPadPx = with(density) { TablePreviewDefaults.CellVerticalPadding.roundToPx() }
+        val rowHeightsPx = remember(
+            table,
+            colWidthsPx,
+            headerStyle,
+            bodyStyle,
+            vPadPx
+        ) {
+            List(totalRows) { row ->
+                val style = if (row == 0) headerStyle else bodyStyle
+                val maxTextHeightPx = (0 until cols).maxOf { col ->
+                    val contentWidthPx = (colWidthsPx[col] - hPadPx * 2).coerceAtLeast(1)
+                    val measuredText = table.cell(row, col).ifEmpty { " " }
+                    textMeasurer.measure(
+                        text = measuredText,
+                        style = style,
+                        softWrap = true,
+                        constraints = Constraints(maxWidth = contentWidthPx)
+                    ).size.height
+                }
+                maxTextHeightPx + vPadPx * 2
+            }
+        }
+        val rowHeightsDp = rowHeightsPx.map { with(density) { it.toDp() } }
+        val totalTableWidthDp = colWidthsDp.fold(0.dp) { acc, w -> acc + w } +
+            TablePreviewDefaults.DividerThickness * (cols - 1).coerceAtLeast(0)
+
+        Box(
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
+                .border(
+                    TablePreviewDefaults.DividerThickness,
+                    colors.outlineVariant,
+                    RoundedCornerShape(KapsulaDimens.cornerSmall)
+                )
+                .testTag(TableTestTags.EDITOR_TABLE)
+        ) {
+            Column(modifier = Modifier.width(totalTableWidthDp)) {
+                for (row in 0 until totalRows) {
+                    if (row > 0) HorizontalDivider(color = colors.outline)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(rowHeightsDp[row])
+                            .then(
+                                if (row == 0) Modifier.background(colors.surfaceContainerHigh)
+                                else Modifier
                             )
+                    ) {
+                        for (col in 0 until cols) {
+                            val cellValue = table.cell(row, col)
+                            val cellFocusKey = "table_${blockUid}_${row}_${col}"
+                            val cellRequester = remember(cellFocusKey) { FocusRequester() }
+                            DisposableEffect(cellFocusKey) {
+                                registerCellFocusRequester(cellFocusKey, cellRequester)
+                                onDispose { registerCellFocusRequester(cellFocusKey, null) }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(colWidthsDp[col])
+                                    .fillMaxHeight()
+                                    .then(
+                                        if (row == 0) Modifier.background(colors.surfaceContainerHigh)
+                                        else Modifier
+                                    )
+                                    .padding(
+                                        horizontal = TablePreviewDefaults.CellHorizontalPadding,
+                                        vertical = TablePreviewDefaults.CellVerticalPadding
+                                    )
+                                    .testTag(TableTestTags.editorCell(row, col))
+                            ) {
+                                BasicTextField(
+                                    value = cellValue,
+                                    onValueChange = { newValue ->
+                                        if (!locked) onUpdate(table.withCell(row, col, newValue))
+                                    },
+                                    enabled = !locked,
+                                    singleLine = false,
+                                    textStyle = if (row == 0) headerStyle else bodyStyle,
+                                    cursorBrush = SolidColor(colors.primary),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(cellRequester)
+                                        .onFocusChanged { if (it.isFocused) onCellFocused(row, col) }
+                                        .semantics {
+                                            contentDescription = "Cell $row $col"
+                                        }
+                                )
+                            }
+                            if (col < cols - 1) VerticalTableCellDivider()
                         }
-                        if (col < table.columns - 1) VerticalCellDivider()
                     }
                 }
             }
-            HorizontalDivider(color = colors.outlineVariant)
-            if (!locked) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
-                ) {
-                    TableActionButton(
-                        icon = Icons.Default.Add,
-                        label = stringResource(R.string.fmt_add_row),
-                        contentDesc = stringResource(R.string.fmt_add_row),
-                        onClick = { onUpdate(table.addRow()) }
-                    )
-                    TableActionButton(
-                        icon = Icons.Default.TableChart,
-                        label = stringResource(R.string.fmt_add_column),
-                        contentDesc = stringResource(R.string.fmt_add_column),
-                        onClick = { onUpdate(table.addColumn()) }
-                    )
-                }
-            }
         }
-    }
-}
-
-@Composable
-private fun TableActionButton(
-    icon: ImageVector,
-    label: String,
-    contentDesc: String,
-    onClick: () -> Unit
-) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier.semantics { contentDescription = contentDesc }
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(KapsulaDimens.space1))
-        Text(label, style = MaterialTheme.typography.labelMedium)
     }
 }
 

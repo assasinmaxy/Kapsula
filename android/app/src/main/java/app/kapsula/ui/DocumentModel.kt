@@ -529,6 +529,36 @@ object MarkdownDocument {
     }
 
     /**
+     * Exits a quote block when the user enters a blank line (two consecutive
+     * newlines, `\n\n`). A single newline inside the quote returns `null` so
+     * normal multi-line quotes continue working. When `\n\n` is present, the
+     * quote keeps the text before the blank line (without trailing `\n`), and
+     * a new PARAGRAPH block is created immediately after with focus moved to it.
+     */
+    fun splitQuoteOnBlankLine(
+        blocks: List<MdBlock>,
+        blockIndex: Int,
+        newText: String
+    ): EnterSplitResult? {
+        val block = blocks.getOrNull(blockIndex) ?: return null
+        if (block.kind != BlockKind.QUOTE) return null
+        val breakAt = newText.indexOf("\n\n")
+        if (breakAt < 0) return null
+
+        val before = newText.substring(0, breakAt).trimEnd('\n')
+        val after = newText.substring(breakAt + 2).trimStart('\n')
+        val paragraph = MdBlock(kind = BlockKind.PARAGRAPH, text = after)
+        val updated = blocks.toMutableList()
+        if (before.isEmpty()) {
+            updated[blockIndex] = paragraph
+        } else {
+            updated[blockIndex] = block.copy(text = before)
+            updated.add(blockIndex + 1, paragraph)
+        }
+        return EnterSplitResult(blocks = updated, focusBlockUid = paragraph.uid)
+    }
+
+    /**
      * Inserts [newBlock] relative to the current cursor inside the document:
      * - If the cursor is inside a text block (e.g. a paragraph) with a caret
      *   offset, splits that text block at the caret and inserts [newBlock] right
@@ -609,10 +639,31 @@ object MarkdownDocument {
     }
 
     /**
+     * Collapses consecutive empty (blank/whitespace-only) PARAGRAPH blocks into a
+     * single PARAGRAPH block, preserving the first block of each run so focus keys
+     * pointing to a newly inserted paragraph remain valid.
+     */
+    fun mergeAdjacentEmptyParagraphs(blocks: List<MdBlock>): List<MdBlock> {
+        if (blocks.size <= 1) return blocks
+        val out = ArrayList<MdBlock>(blocks.size)
+        for (block in blocks) {
+            val prev = out.lastOrNull()
+            val isEmptyParagraph = block.kind == BlockKind.PARAGRAPH && block.text.isBlank()
+            val prevIsEmptyParagraph = prev != null && prev.kind == BlockKind.PARAGRAPH && prev.text.isBlank()
+            if (isEmptyParagraph && prevIsEmptyParagraph) {
+                continue
+            }
+            out.add(block)
+        }
+        return out
+    }
+
+    /**
      * Inserts an empty editable paragraph around structured blocks (code, tables,
      * images, audio, dividers) so text can always be typed before and after
-     * them. Empty paragraphs serialize to nothing, leaving the stored Markdown
-     * unchanged.
+     * them, ensures a trailing text block after non-text blocks, and collapses
+     * consecutive empty paragraphs into one. Empty paragraphs serialize to
+     * nothing, leaving the stored Markdown unchanged.
      */
     fun ensureTextBlocks(blocks: List<MdBlock>): List<MdBlock> {
         fun isStructured(kind: BlockKind): Boolean = kind == BlockKind.CODE ||
@@ -632,7 +683,10 @@ object MarkdownDocument {
                 }
             }
         }
-        return out
+        if (out.isEmpty() || !out.last().isPlainText) {
+            out.add(MdBlock(BlockKind.PARAGRAPH))
+        }
+        return mergeAdjacentEmptyParagraphs(out)
     }
 
     /**

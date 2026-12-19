@@ -13,6 +13,7 @@ internal object TablePreviewDefaults {
 
 internal object TableTestTags {
     const val PREVIEW_TABLE = "table_preview_box"
+    const val EDITOR_TABLE = "table_editor_box"
     const val TABLE_OPTIONS_POPUP = "table_options_popup"
     const val ACTION_INSERT_TABLE = "table_action_insert"
     const val ACTION_ADD_COLUMN = "table_action_add_column"
@@ -21,6 +22,7 @@ internal object TableTestTags {
     const val ACTION_ADD_ROW = "table_action_add_row"
 
     fun previewCell(row: Int, col: Int): String = "table_preview_cell_${row}_${col}"
+    fun editorCell(row: Int, col: Int): String = "table_editor_cell_${row}_${col}"
 }
 
 internal data class TableCellFocus(

@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Density
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -401,5 +402,71 @@ class DocumentV13Test {
 
         // Empty trailing paragraph does not alter canonical serialized Markdown.
         assertEquals("Intro\n\n```\nval x = 1\n```", MarkdownDocument.serialize(parsed))
+    }
+
+    @Test
+    fun splitQuoteOnBlankLineKeepsSingleNewlineAndExitsOnDoubleNewline() {
+        val quote = MdBlock(BlockKind.QUOTE, text = "First line")
+        val blocks = listOf(quote)
+
+        // Single Enter inside quote must NOT split: stays multi-line inside QUOTE.
+        assertNull(MarkdownDocument.splitQuoteOnBlankLine(blocks, 0, "First line\n"))
+
+        // Second consecutive Enter (\n\n) exits QUOTE into a new PARAGRAPH.
+        val exited = MarkdownDocument.splitQuoteOnBlankLine(blocks, 0, "First line\n\n")
+        assertNotNull(exited)
+        assertEquals(2, exited!!.blocks.size)
+        assertEquals(BlockKind.QUOTE, exited.blocks[0].kind)
+        assertEquals("First line", exited.blocks[0].text)
+        assertEquals(BlockKind.PARAGRAPH, exited.blocks[1].kind)
+        assertEquals("", exited.blocks[1].text)
+        assertEquals(exited.blocks[1].uid, exited.focusBlockUid)
+
+        // Text after \n\n is moved into the new PARAGRAPH.
+        val withTrailing = MarkdownDocument.splitQuoteOnBlankLine(blocks, 0, "Line 1\nLine 2\n\nAfter")
+        assertNotNull(withTrailing)
+        assertEquals("Line 1\nLine 2", withTrailing!!.blocks[0].text)
+        assertEquals("After", withTrailing.blocks[1].text)
+        assertEquals(withTrailing.blocks[1].uid, withTrailing.focusBlockUid)
+
+        // Empty quote exited via double Enter turns into a PARAGRAPH without leaving an empty quote.
+        val emptyQuote = listOf(MdBlock(BlockKind.QUOTE, text = ""))
+        val exitedEmpty = MarkdownDocument.splitQuoteOnBlankLine(emptyQuote, 0, "\n\n")
+        assertNotNull(exitedEmpty)
+        assertEquals(1, exitedEmpty!!.blocks.size)
+        assertEquals(BlockKind.PARAGRAPH, exitedEmpty.blocks[0].kind)
+    }
+
+    @Test
+    fun mergeAdjacentEmptyParagraphsCollapsesConsecutiveBlankParagraphs() {
+        val p1 = MdBlock(BlockKind.PARAGRAPH, text = "")
+        val p2 = MdBlock(BlockKind.PARAGRAPH, text = "   ")
+        val p3 = MdBlock(BlockKind.PARAGRAPH, text = "\t")
+        val nonEmpty = MdBlock(BlockKind.PARAGRAPH, text = "Content")
+        val p4 = MdBlock(BlockKind.PARAGRAPH, text = "")
+        val p5 = MdBlock(BlockKind.PARAGRAPH, text = "")
+
+        val merged = MarkdownDocument.mergeAdjacentEmptyParagraphs(listOf(p1, p2, p3, nonEmpty, p4, p5))
+        assertEquals(3, merged.size)
+        // Keeps the first empty paragraph of each run (preserving its uid for focus).
+        assertEquals(p1.uid, merged[0].uid)
+        assertEquals("Content", merged[1].text)
+        assertEquals(p4.uid, merged[2].uid)
+    }
+
+    @Test
+    fun ensureTextBlocksGuaranteesTrailingParagraphAndMergesEmptyOnes() {
+        val table = MdBlock(BlockKind.TABLE, table = MdTable(listOf("A", "B"), listOf(listOf("1", "2"))))
+        val p1 = MdBlock(BlockKind.PARAGRAPH, text = "")
+        val p2 = MdBlock(BlockKind.PARAGRAPH, text = "  ")
+        val normalized = MarkdownDocument.ensureTextBlocks(listOf(p1, p2, table))
+
+        assertEquals(
+            listOf(BlockKind.PARAGRAPH, BlockKind.TABLE, BlockKind.PARAGRAPH),
+            normalized.map { it.kind }
+        )
+        assertEquals(p1.uid, normalized[0].uid)
+        assertEquals("", normalized.last().text)
+        assertEquals("| A | B |\n| --- | --- |\n| 1 | 2 |", MarkdownDocument.serialize(normalized))
     }
 }

@@ -375,14 +375,14 @@ class KapsulaUiTest {
         composeRule.onNodeWithText("Insert table").performClick()
         composeRule.waitForIdle()
 
-        // Table is rendered as visual cells with editable content, not pipe syntax.
+        // Table is rendered as visual cells with editable content, not pipe syntax,
+        // and without in-table Add row / Add column buttons.
         val blockList = hasScrollToNodeAction() and hasContentDescription("Add block bar").not()
         composeRule.onNode(blockList).performScrollToNode(hasText("Column 1"))
         composeRule.onAllNodesWithText("Column 1").assertCountEquals(1)
         composeRule.onAllNodesWithText("Column 2").assertCountEquals(1)
-        composeRule.onNode(blockList).performScrollToNode(hasText("Add row"))
-        composeRule.onAllNodesWithText("Add row").assertCountEquals(1)
-        composeRule.onAllNodesWithText("Add column").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Add row").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Add column").assertCountEquals(0)
 
         // Markdown source is available only from the editor overflow menu.
         composeRule.onNodeWithContentDescription("Menu").performClick()
@@ -2514,6 +2514,142 @@ class KapsulaUiTest {
         composeRule.onNodeWithText("Unlock").performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) { unlocked }
         assertTrue(unlocked)
+    }
+
+    @Test
+    fun quoteBlockDoubleEnterExitsToParagraphAndAcceptsTyping() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking { repo.createNote(null, "Quote Exit", "> First line").id }
+        composeRule.setContent {
+            KapsulaTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val quoteField = composeRule.onNode(hasContentDescription("Quote") and hasSetTextAction())
+        quoteField.performClick()
+        // Single Enter stays inside the quote block.
+        quoteField.performTextInput("\n")
+        composeRule.waitForIdle()
+        composeRule.onAllNodes(hasContentDescription("Write something...") and hasSetTextAction())
+            .assertCountEquals(0)
+
+        // Second Enter exits the quote into a new Paragraph block and moves focus there.
+        quoteField.performTextInput("\n")
+        composeRule.waitForIdle()
+        val paragraphField = composeRule.onNode(
+            hasContentDescription("Write something...") and hasSetTextAction()
+        )
+        paragraphField.assertIsDisplayed()
+        paragraphField.performTextInput("Outside quote")
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("First line").assertIsDisplayed()
+        composeRule.onNodeWithText("Outside quote").assertIsDisplayed()
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun editorTableMatchesPreviewLayoutWithoutInternalButtonsAndWrapsLongText() {
+        crypto.generateAndSaveNewMasterKey()
+        val longCell = "This is a very long editable table cell value that should wrap across multiple lines"
+        val noteId = runBlocking {
+            repo.createNote(
+                null,
+                "Editor Table Layout",
+                "| A | B |\n| --- | --- |\n| $longCell | X |"
+            ).id
+        }
+        composeRule.setContent {
+            KapsulaTheme {
+                Box(modifier = Modifier.width(320.dp)) {
+                    EditorScreen(
+                        repo = repo,
+                        importExport = importExport,
+                        noteId = noteId,
+                        onBack = {},
+                        startInEdit = true
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag(TableTestTags.EDITOR_TABLE).assertIsDisplayed()
+        composeRule.onAllNodesWithText("Add row").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Add column").assertCountEquals(0)
+
+        val headerCol0 = composeRule.onNodeWithTag(TableTestTags.editorCell(0, 0))
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val bodyCol0 = composeRule.onNodeWithTag(TableTestTags.editorCell(1, 0))
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val headerCol1 = composeRule.onNodeWithTag(TableTestTags.editorCell(0, 1))
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val bodyCol1 = composeRule.onNodeWithTag(TableTestTags.editorCell(1, 1))
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+
+        // Column widths match between header and body, and wrap long text.
+        assertEquals(bodyCol0.width, headerCol0.width, 1.5f)
+        assertEquals(bodyCol1.width, headerCol1.width, 1.5f)
+        assertTrue(headerCol0.width > headerCol1.width * 1.5f)
+        assertTrue(
+            "Expected wrapped cell height (${bodyCol0.height}) to exceed single-line header (${headerCol0.height})",
+            bodyCol0.height > headerCol0.height * 1.5f
+        )
+        assertEquals(bodyCol0.height, bodyCol1.height, 1.5f)
+    }
+
+    @Test
+    fun editorAlwaysHasTrailingParagraphAfterTableAndCollapsesAdjacentEmptyParagraphs() {
+        crypto.generateAndSaveNewMasterKey()
+        val noteId = runBlocking {
+            repo.createNote(
+                null,
+                "Trailing Paragraph",
+                "| A | B |\n| --- | --- |\n| 1 | 2 |"
+            ).id
+        }
+        composeRule.setContent {
+            KapsulaTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = true
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // ensureTextBlocks places an empty paragraph before and after the table.
+        val tableBounds = composeRule.onNodeWithTag(TableTestTags.EDITOR_TABLE)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val paragraphs = composeRule.onAllNodes(
+            hasContentDescription("Write something...") and hasSetTextAction()
+        )
+        paragraphs.assertCountEquals(2)
+        val trailingParagraph = paragraphs[1]
+        val trailingBounds = trailingParagraph.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Expected trailing paragraph (${trailingBounds.top}) below table (${tableBounds.bottom})",
+            trailingBounds.top >= tableBounds.bottom - 1f
+        )
+        trailingParagraph.performTextInput("Text below table")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Text below table").assertIsDisplayed()
     }
 
     private fun findInputConnection(view: View, outAttrs: EditorInfo): InputConnection? {
