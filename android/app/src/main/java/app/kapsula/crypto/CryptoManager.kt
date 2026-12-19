@@ -576,7 +576,8 @@ class CryptoManager(
         const val SYNC_MODE_OFF = "off"
         const val SYNC_MODE_SELF = "self"
         const val SYNC_MODE_CLOUD = "cloud"
-        const val DEFAULT_CLOUD_SERVER_URL = "https://cloud.kapsula.app"
+        /** Default cloud sync server URL (local LAN server for testing). */
+        const val DEFAULT_CLOUD_SERVER_URL = "http://192.168.3.4:8099"
 
         const val MIN_VAULT_PASSWORD_LENGTH = 6
 

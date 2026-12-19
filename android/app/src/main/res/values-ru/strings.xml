@@ -340,4 +340,6 @@
     <string name="cloud_err_cannot_revoke_current">Нельзя отключить текущее устройство</string>
     <string name="cloud_err_server_unreachable">Сервер недоступен</string>
     <string name="cloud_err_unknown">Ошибка облачной синхронизации</string>
+    <string name="cloud_server_url_label">Адрес облака</string>
+    <string name="cloud_server_url_placeholder">http://192.168.3.4:8099</string>
 </resources>

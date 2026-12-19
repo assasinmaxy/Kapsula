@@ -338,4 +338,6 @@
     <string name="cloud_err_cannot_revoke_current">Cannot revoke the current device</string>
     <string name="cloud_err_server_unreachable">Cloud server is unreachable</string>
     <string name="cloud_err_unknown">Cloud sync error</string>
+    <string name="cloud_server_url_label">Cloud server URL</string>
+    <string name="cloud_server_url_placeholder">http://192.168.3.4:8099</string>
 </resources>

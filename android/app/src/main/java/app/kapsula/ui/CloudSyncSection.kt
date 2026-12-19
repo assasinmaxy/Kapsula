@@ -104,10 +104,21 @@ fun CloudSyncPanel(
     var accountInfo by remember { mutableStateOf<CloudAccountInfo?>(null) }
     var authStep by remember { mutableStateOf(CloudAuthStep.SIGN_IN) }
 
+    var cloudUrl by remember { mutableStateOf(crypto.cloudServerUrl) }
     var email by remember { mutableStateOf(crypto.cloudEmail) }
     var password by remember { mutableStateOf("") }
     var repeatPassword by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
+
+    fun applyCloudServerUrl(): Boolean {
+        val policyError = repo.serverUrlPolicyError(cloudUrl)
+        if (policyError != null) {
+            onStatusMessage(context.getString(R.string.error_prefix, policyError))
+            return false
+        }
+        crypto.cloudServerUrl = cloudUrl.trim()
+        return true
+    }
 
     LaunchedEffect(isSignedIn) {
         if (isSignedIn) {
@@ -176,6 +187,17 @@ fun CloudSyncPanel(
                         )
                         Spacer(Modifier.height(KapsulaDimens.space2))
                         OutlinedTextField(
+                            value = cloudUrl,
+                            onValueChange = { cloudUrl = it },
+                            label = { Text(stringResource(R.string.cloud_server_url_label)) },
+                            placeholder = { Text(stringResource(R.string.cloud_server_url_placeholder)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            singleLine = true,
+                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(KapsulaDimens.space2))
+                        OutlinedTextField(
                             value = email,
                             onValueChange = { email = it },
                             label = { Text(stringResource(R.string.cloud_email_label)) },
@@ -208,6 +230,7 @@ fun CloudSyncPanel(
                                     onStatusMessage(context.getString(R.string.cloud_enter_password))
                                     return@Button
                                 }
+                                if (!applyCloudServerUrl()) return@Button
                                 onBusyChange(true)
                                 onStatusMessage(null)
                                 scope.launch {
@@ -254,6 +277,17 @@ fun CloudSyncPanel(
                         )
                         Spacer(Modifier.height(KapsulaDimens.space2))
                         OutlinedTextField(
+                            value = cloudUrl,
+                            onValueChange = { cloudUrl = it },
+                            label = { Text(stringResource(R.string.cloud_server_url_label)) },
+                            placeholder = { Text(stringResource(R.string.cloud_server_url_placeholder)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            singleLine = true,
+                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(KapsulaDimens.space2))
+                        OutlinedTextField(
                             value = email,
                             onValueChange = { email = it },
                             label = { Text(stringResource(R.string.cloud_email_label)) },
@@ -293,6 +327,7 @@ fun CloudSyncPanel(
                                     password.isEmpty() -> onStatusMessage(context.getString(R.string.cloud_enter_password))
                                     password != repeatPassword -> onStatusMessage(context.getString(R.string.cloud_password_mismatch))
                                     else -> {
+                                        if (!applyCloudServerUrl()) return@Button
                                         onBusyChange(true)
                                         onStatusMessage(null)
                                         scope.launch {
@@ -417,6 +452,7 @@ fun CloudSyncPanel(
                                     onStatusMessage(context.getString(R.string.cloud_enter_email))
                                     return@Button
                                 }
+                                if (!applyCloudServerUrl()) return@Button
                                 onBusyChange(true)
                                 scope.launch {
                                     repo.cloudResetRequest(email)
@@ -478,6 +514,7 @@ fun CloudSyncPanel(
                                     code.length < 6 -> onStatusMessage(context.getString(R.string.cloud_enter_code))
                                     password.isEmpty() -> onStatusMessage(context.getString(R.string.cloud_enter_password))
                                     else -> {
+                                        if (!applyCloudServerUrl()) return@Button
                                         onBusyChange(true)
                                         scope.launch {
                                             repo.cloudResetPassword(email, code, password)

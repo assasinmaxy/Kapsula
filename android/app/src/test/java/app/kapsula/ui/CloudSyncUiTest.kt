@@ -1,5 +1,6 @@
 package app.kapsula.ui
 
+import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,9 +9,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
 import app.kapsula.crypto.CryptoManager
+import app.kapsula.data.db.KapsulaDatabase
 import app.kapsula.data.repo.CloudAccountInfo
 import app.kapsula.data.repo.CloudDeviceInfo
+import app.kapsula.data.repo.VaultRepository
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -91,5 +97,41 @@ class CloudSyncUiTest {
 
         composeRule.onNodeWithText("Log out").performClick()
         assertEquals(true, loggedOut)
+    }
+
+    @Test
+    fun cloudSyncPanelShowsAndEditsCloudServerUrl() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        val db = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val crypto = CryptoManager(context, useKeyStore = false)
+            assertEquals("http://192.168.3.4:8099", crypto.cloudServerUrl)
+            val repo = VaultRepository(context, crypto, db)
+
+            composeRule.setContent {
+                MaterialTheme {
+                    CloudSyncPanel(
+                        crypto = crypto,
+                        repo = repo,
+                        busy = false,
+                        onBusyChange = {},
+                        onStatusMessage = {}
+                    )
+                }
+            }
+
+            composeRule.onNodeWithText("Cloud server URL").assertIsDisplayed()
+            composeRule.onNodeWithText("http://192.168.3.4:8099").assertIsDisplayed()
+
+            composeRule.onNodeWithText("Cloud server URL")
+                .performTextReplacement("http://192.168.1.50:8099")
+            composeRule.onNodeWithText("http://192.168.1.50:8099").assertIsDisplayed()
+        } finally {
+            db.close()
+        }
     }
 }
