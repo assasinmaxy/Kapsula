@@ -1,6 +1,7 @@
 package app.kapsula.crypto
 
 import android.content.Context
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -350,6 +351,65 @@ class CryptoManager(
         get() = prefs.getInt(KEY_BACKUP_LIMIT, 3).coerceIn(1, 50)
         set(value) = prefs.edit().putInt(KEY_BACKUP_LIMIT, value.coerceIn(1, 50)).apply()
 
+    var syncMode: String
+        get() {
+            val saved = prefs.getString(KEY_SYNC_MODE, null)
+            if (saved == SYNC_MODE_OFF || saved == SYNC_MODE_SELF || saved == SYNC_MODE_CLOUD) {
+                return saved
+            }
+            return if (syncEnabled && serverUrl.isNotBlank()) SYNC_MODE_SELF else SYNC_MODE_OFF
+        }
+        set(value) {
+            val normalized = when (value) {
+                SYNC_MODE_SELF, SYNC_MODE_CLOUD -> value
+                else -> SYNC_MODE_OFF
+            }
+            prefs.edit().putString(KEY_SYNC_MODE, normalized).apply()
+        }
+
+    var cloudDeviceToken: String
+        get() = prefs.getString(KEY_CLOUD_DEVICE_TOKEN, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_CLOUD_DEVICE_TOKEN, value.trim()).apply()
+
+    var cloudDeviceId: String
+        get() = prefs.getString(KEY_CLOUD_DEVICE_ID, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_CLOUD_DEVICE_ID, value.trim()).apply()
+
+    var cloudEmail: String
+        get() = prefs.getString(KEY_CLOUD_EMAIL, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_CLOUD_EMAIL, value.trim()).apply()
+
+    var cloudDeviceName: String
+        get() {
+            val saved = prefs.getString(KEY_CLOUD_DEVICE_NAME, null)
+            if (!saved.isNullOrBlank()) return saved
+            return Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+        }
+        set(value) = prefs.edit().putString(KEY_CLOUD_DEVICE_NAME, value.trim()).apply()
+
+    var cloudCursor: String
+        get() = prefs.getString(KEY_CLOUD_CURSOR, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_CLOUD_CURSOR, value).apply()
+
+    var cloudServerUrl: String
+        get() = prefs.getString(KEY_CLOUD_SERVER_URL, DEFAULT_CLOUD_SERVER_URL) ?: DEFAULT_CLOUD_SERVER_URL
+        set(value) = prefs.edit().putString(KEY_CLOUD_SERVER_URL, value.trim().trimEnd('/').ifEmpty { DEFAULT_CLOUD_SERVER_URL }).apply()
+
+    fun isSyncConfigured(): Boolean = when (syncMode) {
+        SYNC_MODE_SELF -> syncEnabled && serverUrl.isNotBlank()
+        SYNC_MODE_CLOUD -> cloudDeviceToken.isNotBlank()
+        else -> false
+    }
+
+    fun clearCloudAuth() {
+        prefs.edit()
+            .remove(KEY_CLOUD_DEVICE_TOKEN)
+            .remove(KEY_CLOUD_DEVICE_ID)
+            .remove(KEY_CLOUD_EMAIL)
+            .remove(KEY_CLOUD_CURSOR)
+            .apply()
+    }
+
     var syncEnabled: Boolean
         get() = prefs.getBoolean(KEY_SYNC_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_SYNC_ENABLED, value).apply()
@@ -501,10 +561,22 @@ class CryptoManager(
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         private const val KEY_BACKUP_LIMIT = "backup_limit"
         private const val KEY_SYNC_ENABLED = "sync_enabled"
+        private const val KEY_SYNC_MODE = "sync_mode"
+        private const val KEY_CLOUD_DEVICE_TOKEN = "cloud_device_token"
+        private const val KEY_CLOUD_DEVICE_ID = "cloud_device_id"
+        private const val KEY_CLOUD_EMAIL = "cloud_email"
+        private const val KEY_CLOUD_DEVICE_NAME = "cloud_device_name"
+        private const val KEY_CLOUD_CURSOR = "cloud_cursor"
+        private const val KEY_CLOUD_SERVER_URL = "cloud_server_url"
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_SERVER_TOKEN = "server_token"
         private const val KEY_LAST_SYNC = "last_sync"
         private const val KEY_SNAPSHOT_NEEDS_UPLOAD = "snapshot_needs_upload"
+
+        const val SYNC_MODE_OFF = "off"
+        const val SYNC_MODE_SELF = "self"
+        const val SYNC_MODE_CLOUD = "cloud"
+        const val DEFAULT_CLOUD_SERVER_URL = "https://cloud.kapsula.app"
 
         const val MIN_VAULT_PASSWORD_LENGTH = 6
 

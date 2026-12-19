@@ -1,13 +1,44 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: kapsula-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-kapsula}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-kapsula}
+      - POSTGRES_DB=${POSTGRES_DB:-kapsula}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kapsula} -d ${POSTGRES_DB:-kapsula}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   kapsula-server:
     build: .
     container_name: kapsula-server
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "${KAPSULA_PORT:-8080}:8080"
     environment:
+      - KAPSULA_DATABASE_URL=${KAPSULA_DATABASE_URL:-postgresql://kapsula:kapsula@postgres:5432/kapsula}
+      - KAPSULA_WORKERS=${KAPSULA_WORKERS:-2}
       - KAPSULA_SERVER_TOKEN=${KAPSULA_SERVER_TOKEN:-}
-      - KAPSULA_DB_PATH=/data/kapsula.db
+      - KAPSULA_CLOUD_MODE=${KAPSULA_CLOUD_MODE:-0}
+      - KAPSULA_DEV_MODE=${KAPSULA_DEV_MODE:-0}
       - KAPSULA_SNAPSHOTS_DIR=/data/snapshots
+      - KAPSULA_SMTP_HOST=${KAPSULA_SMTP_HOST:-}
+      - KAPSULA_SMTP_PORT=${KAPSULA_SMTP_PORT:-587}
+      - KAPSULA_SMTP_USER=${KAPSULA_SMTP_USER:-}
+      - KAPSULA_SMTP_PASSWORD=${KAPSULA_SMTP_PASSWORD:-}
+      - KAPSULA_SMTP_FROM=${KAPSULA_SMTP_FROM:-}
+      - KAPSULA_SMTP_TLS=${KAPSULA_SMTP_TLS:-1}
     volumes:
       - ./data:/data
+
+volumes:
+  pgdata:

@@ -1,0 +1,44 @@
+import os
+import re
+
+DATABASE_URL = os.environ.get(
+    "KAPSULA_DATABASE_URL",
+    "postgresql://kapsula:kapsula@localhost:5432/kapsula",
+).strip()
+
+SNAPSHOTS_DIR = os.environ.get("KAPSULA_SNAPSHOTS_DIR", "/data/snapshots")
+DB_PATH = os.environ.get("KAPSULA_DB_PATH", "/data/kapsula.db")
+
+SERVER_TOKEN = os.environ.get("KAPSULA_SERVER_TOKEN", "").strip()
+CLOUD_MODE = os.environ.get("KAPSULA_CLOUD_MODE", "0").strip() in ("1", "true", "TRUE", "yes")
+DEV_MODE = os.environ.get("KAPSULA_DEV_MODE", "0").strip() in ("1", "true", "TRUE", "yes")
+
+VAULT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
+
+# Payload limits (bytes)
+MAX_SNAPSHOT_BYTES = int(os.environ.get("KAPSULA_MAX_SNAPSHOT_BYTES", str(64 * 1024 * 1024)))
+MAX_PUSH_BODY_BYTES = int(os.environ.get("KAPSULA_MAX_PUSH_BODY_BYTES", str(96 * 1024 * 1024)))
+MAX_ATTACHMENT_B64_LEN = int(os.environ.get("KAPSULA_MAX_ATTACHMENT_B64_LEN", str(32 * 1024 * 1024)))
+MAX_V2_ATTACHMENT_BYTES = int(os.environ.get("KAPSULA_MAX_V2_ATTACHMENT_BYTES", str(24 * 1024 * 1024)))
+
+DEFAULT_STORAGE_LIMIT_BYTES = int(
+    os.environ.get("KAPSULA_DEFAULT_STORAGE_LIMIT_BYTES", str(250 * 1024 * 1024))
+)
+
+# Verification / reset code settings
+CODE_TTL_SECONDS = int(os.environ.get("KAPSULA_CODE_TTL_SECONDS", str(15 * 60)))
+CODE_RESEND_COOLDOWN_SECONDS = int(os.environ.get("KAPSULA_CODE_RESEND_COOLDOWN_SECONDS", "60"))
+
+# Rate limits (in-DB)
+RATE_LIMIT_WINDOW_SECONDS = int(os.environ.get("KAPSULA_RATE_LIMIT_WINDOW_SECONDS", "3600"))
+RATE_LIMIT_REGISTER = int(os.environ.get("KAPSULA_RATE_LIMIT_REGISTER", "20"))
+RATE_LIMIT_LOGIN = int(os.environ.get("KAPSULA_RATE_LIMIT_LOGIN", "30"))
+RATE_LIMIT_CODE = int(os.environ.get("KAPSULA_RATE_LIMIT_CODE", "15"))
+
+# SMTP settings
+SMTP_HOST = os.environ.get("KAPSULA_SMTP_HOST", "").strip()
+SMTP_PORT = int(os.environ.get("KAPSULA_SMTP_PORT", "587"))
+SMTP_USER = os.environ.get("KAPSULA_SMTP_USER", "").strip()
+SMTP_PASSWORD = os.environ.get("KAPSULA_SMTP_PASSWORD", "").strip()
+SMTP_FROM = os.environ.get("KAPSULA_SMTP_FROM", "").strip() or SMTP_USER or "noreply@kapsula.app"
+SMTP_TLS = os.environ.get("KAPSULA_SMTP_TLS", "1").strip()

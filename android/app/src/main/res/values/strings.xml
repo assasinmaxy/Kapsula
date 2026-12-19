@@ -297,4 +297,45 @@
     <string name="code_del">Delete</string>
     <string name="code_cursor_left">Move cursor left</string>
     <string name="code_cursor_right">Move cursor right</string>
+
+    <!-- Kapsula Cloud & Sync modes -->
+    <string name="sync_mode_off">Do not sync</string>
+    <string name="sync_mode_self">My server</string>
+    <string name="sync_mode_cloud">Kapsula Cloud</string>
+    <string name="cloud_sign_in">Sign in</string>
+    <string name="cloud_register">Register</string>
+    <string name="cloud_forgot_password">Forgot password?</string>
+    <string name="cloud_email_label">Email</string>
+    <string name="cloud_password_label">Password</string>
+    <string name="cloud_repeat_password_label">Repeat password</string>
+    <string name="cloud_new_password_label">New password</string>
+    <string name="cloud_code_label">6-digit code from email</string>
+    <string name="cloud_send_code">Send code</string>
+    <string name="cloud_verify_code">Verify</string>
+    <string name="cloud_resend_code">Resend code</string>
+    <string name="cloud_reset_password">Reset password</string>
+    <string name="cloud_back_to_sign_in">Back to sign in</string>
+    <string name="cloud_verification_sent">Verification code sent to %1$s</string>
+    <string name="cloud_reset_code_sent">Reset code sent to %1$s</string>
+    <string name="cloud_password_reset_done">Password updated. You can now sign in.</string>
+    <string name="cloud_subscription_active">Subscription active until %1$s</string>
+    <string name="cloud_subscription_inactive">Subscription inactive</string>
+    <string name="cloud_storage_usage">Used %1$s MB of %2$s MB</string>
+    <string name="cloud_devices_title">Devices</string>
+    <string name="cloud_this_device">This phone</string>
+    <string name="cloud_revoke_device">Revoke</string>
+    <string name="cloud_device_revoked">Device disconnected</string>
+    <string name="cloud_logout">Log out</string>
+    <string name="cloud_password_mismatch">Passwords do not match</string>
+    <string name="cloud_enter_email">Enter email</string>
+    <string name="cloud_enter_password">Enter password</string>
+    <string name="cloud_enter_code">Enter 6-digit code</string>
+    <string name="cloud_err_invalid_credentials">Invalid email or password</string>
+    <string name="cloud_err_email_not_verified">Email is not verified</string>
+    <string name="cloud_err_account_blocked">Account is blocked</string>
+    <string name="cloud_err_storage_limit">Cloud storage limit exceeded</string>
+    <string name="cloud_err_subscription_expired">Cloud subscription has expired</string>
+    <string name="cloud_err_cannot_revoke_current">Cannot revoke the current device</string>
+    <string name="cloud_err_server_unreachable">Cloud server is unreachable</string>
+    <string name="cloud_err_unknown">Cloud sync error</string>
 </resources>

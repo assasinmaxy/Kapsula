@@ -1,358 +1,64 @@
 import html
 import os
-import re
 import sqlite3
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
-from typing import List, Optional
+import uuid
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel, Field
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi.responses import FileResponse, HTMLResponse, Response
 
-DB_PATH = os.environ.get("KAPSULA_DB_PATH", "/data/kapsula.db")
-SNAPSHOTS_DIR = os.environ.get(
-    "KAPSULA_SNAPSHOTS_DIR",
-    os.path.join(os.path.dirname(DB_PATH), "snapshots"),
+from . import auth, config, db, v2_routes
+from .models import (
+    AttachmentItem,
+    BackupItem,
+    FolderConflict,
+    FolderItem,
+    NoteConflict,
+    NoteItem,
+    SyncPullResponse,
+    SyncPushRequest,
+    SyncPushResponse,
 )
-SERVER_TOKEN = os.environ.get("KAPSULA_SERVER_TOKEN", "").strip()
-WRITE_LOCK = threading.Lock()
-VAULT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 
-# Payload limits (bytes). Snapshots are OpenSSL-encrypted vault exports;
-# attachments travel base64-encoded inside push payloads. Overridable via env
-# so deployments (and tests) can tune them.
-MAX_SNAPSHOT_BYTES = int(os.environ.get("KAPSULA_MAX_SNAPSHOT_BYTES", str(64 * 1024 * 1024)))
-MAX_PUSH_BODY_BYTES = int(os.environ.get("KAPSULA_MAX_PUSH_BODY_BYTES", str(96 * 1024 * 1024)))
-MAX_ATTACHMENT_B64_LEN = int(os.environ.get("KAPSULA_MAX_ATTACHMENT_B64_LEN", str(32 * 1024 * 1024)))
-
-app = FastAPI(title="Kapsula Sync Server", version="1.1.1")
+app = FastAPI(title="Kapsula Sync Server", version="1.10.0")
+app.include_router(v2_routes.router)
 
 
-def init_db() -> None:
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute("PRAGMA foreign_keys=ON;")
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS folders (
-                vault_id TEXT NOT NULL,
-                id TEXT NOT NULL,
-                parent_id TEXT,
-                encrypted_name TEXT NOT NULL,
-                depth INTEGER NOT NULL DEFAULT 0,
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL,
-                server_updated_at INTEGER NOT NULL,
-                deleted INTEGER NOT NULL DEFAULT 0,
-                version INTEGER NOT NULL DEFAULT 1,
-                PRIMARY KEY (vault_id, id)
-            );
-            """
-        )
-        conn.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_folders_sync
-            ON folders (vault_id, server_updated_at);
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS notes (
-                vault_id TEXT NOT NULL,
-                id TEXT NOT NULL,
-                folder_id TEXT,
-                encrypted_title TEXT NOT NULL,
-                encrypted_content TEXT NOT NULL,
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL,
-                server_updated_at INTEGER NOT NULL,
-                deleted INTEGER NOT NULL DEFAULT 0,
-                version INTEGER NOT NULL DEFAULT 1,
-                PRIMARY KEY (vault_id, id)
-            );
-            """
-        )
-        conn.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_notes_sync
-            ON notes (vault_id, server_updated_at);
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS note_backups (
-                vault_id TEXT NOT NULL,
-                id TEXT NOT NULL,
-                note_id TEXT NOT NULL,
-                encrypted_title TEXT NOT NULL,
-                encrypted_content TEXT NOT NULL,
-                created_at INTEGER NOT NULL,
-                server_updated_at INTEGER NOT NULL,
-                deleted INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (vault_id, id)
-            );
-            """
-        )
-        conn.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_backups_sync
-            ON note_backups (vault_id, server_updated_at);
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS attachments (
-                vault_id TEXT NOT NULL,
-                id TEXT NOT NULL,
-                note_id TEXT NOT NULL,
-                mime_type TEXT NOT NULL,
-                encrypted_file_name TEXT NOT NULL,
-                encrypted_data_b64 TEXT NOT NULL,
-                created_at INTEGER NOT NULL,
-                server_updated_at INTEGER NOT NULL,
-                deleted INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (vault_id, id)
-            );
-            """
-        )
-        conn.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_attachments_sync
-            ON attachments (vault_id, server_updated_at);
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS server_meta (
-                key TEXT PRIMARY KEY,
-                value INTEGER NOT NULL
-            );
-            """
-        )
-        # Seed the monotonic clock from any existing rows so new writes always
-        # sort strictly after previously served data.
-        existing = conn.execute(
-            "SELECT value FROM server_meta WHERE key = 'server_clock'"
-        ).fetchone()
-        if existing is None:
-            max_seen = 0
-            for table in ("folders", "notes", "note_backups", "attachments"):
-                row = conn.execute(
-                    f"SELECT COALESCE(MAX(server_updated_at), 0) AS m FROM {table}"
-                ).fetchone()
-                max_seen = max(max_seen, row[0] if row else 0)
-            conn.execute(
-                "INSERT INTO server_meta (key, value) VALUES ('server_clock', ?)",
-                (max_seen,),
-            )
-        conn.commit()
+def _is_cloud_mode() -> bool:
+    return os.environ.get("KAPSULA_CLOUD_MODE", "0").strip() in ("1", "true", "TRUE", "yes")
 
 
-@contextmanager
-def get_db(write: bool = False):
-    conn = sqlite3.connect(DB_PATH, timeout=30.0, isolation_level=None if write else "")
-    conn.row_factory = sqlite3.Row
-    try:
-        if write:
-            conn.execute("BEGIN IMMEDIATE")
-        yield conn
-        if write:
-            conn.execute("COMMIT")
-    except Exception:
-        if write:
-            try:
-                conn.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-        raise
-    finally:
-        conn.close()
+def snapshot_path(vault_id: str) -> str:
+    safe_id = auth.sanitize_vault_id(vault_id)
+    return os.path.join(config.SNAPSHOTS_DIR, f"{safe_id}.enc")
 
 
 @app.on_event("startup")
 def on_startup() -> None:
-    init_db()
-
-
-def next_server_ms(conn) -> int:
-    """Strictly monotonic millisecond timestamp shared by all writes.
-
-    Two writes in the same millisecond would otherwise collide on
-    `server_updated_at`, and a pull cursor could skip one of them.
-    """
-    now_ms = int(time.time() * 1000)
-    row = conn.execute(
-        "SELECT value FROM server_meta WHERE key = 'server_clock'"
-    ).fetchone()
-    last = row["value"] if row else 0
-    nxt = now_ms if now_ms > last else last + 1
-    conn.execute(
-        "INSERT INTO server_meta (key, value) VALUES ('server_clock', ?) "
-        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        (nxt,),
-    )
-    return nxt
-
-
-def sanitize_vault_id(raw_vault_id: Optional[str]) -> str:
-    if not raw_vault_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Missing or invalid X-Vault-Id header",
-        )
-    cleaned = raw_vault_id.strip()
-    if not VAULT_ID_RE.match(cleaned):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Missing or invalid X-Vault-Id header",
-        )
-    return cleaned
-
-
-def verify_auth(
-    authorization: Optional[str] = Header(default=None),
-    x_vault_id: Optional[str] = Header(default=None),
-) -> str:
-    if SERVER_TOKEN:
-        if not authorization or not authorization.startswith("Bearer "):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Missing Bearer token",
-            )
-        token = authorization.removeprefix("Bearer ").strip()
-        if token != SERVER_TOKEN:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Invalid server token",
-            )
-    return sanitize_vault_id(x_vault_id)
-
-
-def verify_auth_optional(
-    authorization: Optional[str] = Header(default=None),
-) -> None:
-    """Guards download/index pages: when a server token is configured, the
-    same Bearer credential is required; with no token the endpoints stay
-    public for self-hosted installs that opted out of authentication."""
-    if not SERVER_TOKEN:
-        return
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing Bearer token",
-        )
-    token = authorization.removeprefix("Bearer ").strip()
-    if token != SERVER_TOKEN:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Invalid server token",
-        )
-
-
-def snapshot_path(vault_id: str) -> str:
-    safe_id = sanitize_vault_id(vault_id)
-    return os.path.join(SNAPSHOTS_DIR, f"{safe_id}.enc")
-
-
-class FolderItem(BaseModel):
-    id: str
-    parent_id: Optional[str] = None
-    encrypted_name: str
-    depth: int = Field(ge=0, le=100)
-    created_at: int
-    updated_at: int
-    deleted: bool = False
-    version: int = 1
-    base_version: Optional[int] = None
-
-
-class NoteItem(BaseModel):
-    id: str
-    folder_id: Optional[str] = None
-    encrypted_title: str
-    encrypted_content: str
-    created_at: int
-    updated_at: int
-    deleted: bool = False
-    version: int = 1
-    base_version: Optional[int] = None
-
-
-class BackupItem(BaseModel):
-    id: str
-    note_id: str
-    encrypted_title: str
-    encrypted_content: str
-    created_at: int
-    deleted: bool = False
-
-
-class AttachmentItem(BaseModel):
-    id: str
-    note_id: str
-    mime_type: str
-    encrypted_file_name: str
-    encrypted_data_b64: str = ""
-    created_at: int
-    deleted: bool = False
-
-
-class SyncPullResponse(BaseModel):
-    server_time: int
-    sync_cursor: int
-    folders: List[FolderItem]
-    notes: List[NoteItem]
-    backups: List[BackupItem]
-    attachments: List[AttachmentItem] = Field(default_factory=list)
-
-
-class SyncPushRequest(BaseModel):
-    folders: List[FolderItem] = Field(default_factory=list)
-    notes: List[NoteItem] = Field(default_factory=list)
-    backups: List[BackupItem] = Field(default_factory=list)
-    attachments: List[AttachmentItem] = Field(default_factory=list)
-
-
-class NoteConflict(BaseModel):
-    note_id: str
-    server_note: NoteItem
-
-
-class FolderConflict(BaseModel):
-    folder_id: str
-    server_folder: FolderItem
-
-
-class SyncPushResponse(BaseModel):
-    server_time: int
-    applied_folders: List[dict]
-    applied_notes: List[dict]
-    applied_backups: List[str]
-    applied_attachments: List[str] = Field(default_factory=list)
-    conflicts: List[NoteConflict]
-    folder_conflicts: List[FolderConflict] = Field(default_factory=list)
+    db.init_db()
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "kapsula-server", "version": "1.1.1"}
+    return {"status": "ok", "service": "kapsula-server", "version": "1.10.0"}
 
 
 @app.get("/", response_class=HTMLResponse)
-def index_page(_: None = Depends(verify_auth_optional)):
-    """Simple zero-knowledge download page so server owners can easily download the encrypted DB."""
-    os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
+def index_page(_: None = Depends(auth.verify_auth_optional)):
+    """Simple zero-knowledge download page for self-hosted mode."""
+    if _is_cloud_mode():
+        raise HTTPException(status_code=404, detail="Not found")
+    os.makedirs(config.SNAPSHOTS_DIR, exist_ok=True)
     snapshots = sorted(
-        f for f in os.listdir(SNAPSHOTS_DIR) if f.endswith(".enc") and os.path.isfile(os.path.join(SNAPSHOTS_DIR, f))
+        f
+        for f in os.listdir(config.SNAPSHOTS_DIR)
+        if f.endswith(".enc") and os.path.isfile(os.path.join(config.SNAPSHOTS_DIR, f))
     )
     rows = []
     for fname in snapshots:
-        fpath = os.path.join(SNAPSHOTS_DIR, fname)
+        fpath = os.path.join(config.SNAPSHOTS_DIR, fname)
         size_kb = max(1, os.path.getsize(fpath) // 1024)
         mtime = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(os.path.getmtime(fpath)))
         escaped = html.escape(fname)
@@ -363,7 +69,7 @@ def index_page(_: None = Depends(verify_auth_optional)):
     snapshots_html = "\n".join(rows) if rows else "<li>No encrypted snapshots uploaded yet.</li>"
     db_link = (
         '<p><a href="/download/kapsula.db">Download raw encrypted SQLite database (kapsula.db)</a></p>'
-        if os.path.isfile(DB_PATH)
+        if os.path.isfile(config.DB_PATH)
         else ""
     )
     page = f"""<!doctype html>
@@ -388,7 +94,7 @@ def index_page(_: None = Depends(verify_auth_optional)):
   <p>Step 1 — decrypt your master key from <code>kapsula-key.enc.txt</code>:</p>
   <pre>KEY=$(grep '^U2FsdGVkX1' kapsula-key.enc.txt | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)</pre>
   <p>Step 2 — decrypt both layers of the vault archive:</p>
-  <pre>openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | \
+  <pre>openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | \\
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</pre>
 </body>
 </html>"""
@@ -396,16 +102,36 @@ def index_page(_: None = Depends(verify_auth_optional)):
 
 
 @app.get("/download/kapsula.db")
-def download_raw_db(_: None = Depends(verify_auth_optional)):
-    if not os.path.isfile(DB_PATH):
-        raise HTTPException(status_code=404, detail="Database file not found")
-    # Create a consistent snapshot copy via sqlite backup API so WAL state is included safely
+def download_raw_db(_: None = Depends(auth.verify_auth_optional)):
+    if _is_cloud_mode():
+        raise HTTPException(status_code=404, detail="Not found")
     tmp = tempfile.NamedTemporaryFile(prefix="kapsula_export_", suffix=".db", delete=False)
     tmp_path = tmp.name
     tmp.close()
     try:
-        with sqlite3.connect(DB_PATH) as src, sqlite3.connect(tmp_path) as dst:
-            src.backup(dst)
+        if os.path.isfile(config.DB_PATH):
+            src = sqlite3.connect(config.DB_PATH)
+            dst = sqlite3.connect(tmp_path)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+                src.close()
+        else:
+            conn = sqlite3.connect(tmp_path)
+            try:
+                conn.execute("CREATE TABLE kapsula_meta (key TEXT, value TEXT)")
+                conn.execute(
+                    "INSERT INTO kapsula_meta (key, value) VALUES (?, ?)",
+                    ("server_version", app.version),
+                )
+                conn.execute(
+                    "INSERT INTO kapsula_meta (key, value) VALUES (?, ?)",
+                    ("created_at", str(int(time.time()))),
+                )
+                conn.commit()
+            finally:
+                conn.close()
         with open(tmp_path, "rb") as f:
             data = f.read()
     finally:
@@ -413,8 +139,6 @@ def download_raw_db(_: None = Depends(verify_auth_optional)):
             os.remove(tmp_path)
         except OSError:
             pass
-    from fastapi.responses import Response
-
     return Response(
         content=data,
         media_type="application/x-sqlite3",
@@ -423,7 +147,7 @@ def download_raw_db(_: None = Depends(verify_auth_optional)):
 
 
 @app.get("/download/snapshots/{filename}")
-def download_snapshot_by_name(filename: str, _: None = Depends(verify_auth_optional)):
+def download_snapshot_by_name(filename: str, _: None = Depends(auth.verify_auth_optional)):
     if not filename.endswith(".enc"):
         raise HTTPException(status_code=400, detail="Invalid snapshot name")
     vault_id = filename[:-4]
@@ -440,19 +164,19 @@ def download_snapshot_by_name(filename: str, _: None = Depends(verify_auth_optio
 @app.post("/api/v1/vault/snapshot")
 async def upload_vault_snapshot(
     request: Request,
-    vault_id: str = Depends(verify_auth),
+    vault_id: str = Depends(auth.verify_auth),
 ):
     content_length = request.headers.get("content-length")
-    if content_length and int(content_length) > MAX_SNAPSHOT_BYTES:
+    if content_length and int(content_length) > config.MAX_SNAPSHOT_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"Snapshot exceeds the {MAX_SNAPSHOT_BYTES}-byte limit",
+            detail=f"Snapshot exceeds the {config.MAX_SNAPSHOT_BYTES}-byte limit",
         )
     body = await request.body()
-    if len(body) > MAX_SNAPSHOT_BYTES:
+    if len(body) > config.MAX_SNAPSHOT_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"Snapshot exceeds the {MAX_SNAPSHOT_BYTES}-byte limit",
+            detail=f"Snapshot exceeds the {config.MAX_SNAPSHOT_BYTES}-byte limit",
         )
     if len(body) < 16 or body[:8] != b"Salted__":
         raise HTTPException(
@@ -460,12 +184,11 @@ async def upload_vault_snapshot(
             detail="Snapshot must be an OpenSSL Salted__ encrypted payload",
         )
     target = snapshot_path(vault_id)
-    os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
-    tmp_path = f"{target}.tmp.{os.getpid()}.{threading.get_ident()}"
-    with WRITE_LOCK:
-        with open(tmp_path, "wb") as f:
-            f.write(body)
-        os.replace(tmp_path, target)
+    os.makedirs(config.SNAPSHOTS_DIR, exist_ok=True)
+    tmp_path = f"{target}.tmp.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}"
+    with open(tmp_path, "wb") as f:
+        f.write(body)
+    os.replace(tmp_path, target)
     return {
         "status": "ok",
         "vault_id": vault_id,
@@ -475,7 +198,7 @@ async def upload_vault_snapshot(
 
 
 @app.get("/api/v1/vault/snapshot")
-def download_vault_snapshot(vault_id: str = Depends(verify_auth)):
+def download_vault_snapshot(vault_id: str = Depends(auth.verify_auth)):
     path = snapshot_path(vault_id)
     if not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="Encrypted vault snapshot not found yet")
@@ -489,18 +212,16 @@ def download_vault_snapshot(vault_id: str = Depends(verify_auth)):
 @app.get("/api/v1/sync", response_model=SyncPullResponse)
 def sync_pull(
     since: int = Query(default=0, ge=0),
-    vault_id: str = Depends(verify_auth),
+    vault_id: str = Depends(auth.verify_auth),
 ):
     now_ms = int(time.time() * 1000)
-    # Holding WRITE_LOCK makes the read and the cursor watermark a single
-    # consistent snapshot: every row with server_updated_at <= sync_cursor is
-    # in this response, and later writes get strictly larger stamps.
-    with WRITE_LOCK, get_db() as conn:
+    with db.get_conn() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         folders_rows = conn.execute(
             """
             SELECT id, parent_id, encrypted_name, depth, created_at, updated_at, deleted, version
             FROM folders
-            WHERE vault_id = ? AND server_updated_at > ?
+            WHERE owner_id = '' AND vault_id = %s AND server_updated_at > %s
             ORDER BY depth ASC, updated_at ASC
             """,
             (vault_id, since),
@@ -510,7 +231,7 @@ def sync_pull(
             """
             SELECT id, folder_id, encrypted_title, encrypted_content, created_at, updated_at, deleted, version
             FROM notes
-            WHERE vault_id = ? AND server_updated_at > ?
+            WHERE owner_id = '' AND vault_id = %s AND server_updated_at > %s
             ORDER BY updated_at ASC
             """,
             (vault_id, since),
@@ -520,7 +241,7 @@ def sync_pull(
             """
             SELECT id, note_id, encrypted_title, encrypted_content, created_at, deleted
             FROM note_backups
-            WHERE vault_id = ? AND server_updated_at > ?
+            WHERE owner_id = '' AND vault_id = %s AND server_updated_at > %s
             ORDER BY created_at ASC
             """,
             (vault_id, since),
@@ -530,7 +251,7 @@ def sync_pull(
             """
             SELECT id, note_id, mime_type, encrypted_file_name, encrypted_data_b64, created_at, deleted
             FROM attachments
-            WHERE vault_id = ? AND server_updated_at > ?
+            WHERE owner_id = '' AND vault_id = %s AND server_updated_at > %s
             ORDER BY created_at ASC
             """,
             (vault_id, since),
@@ -539,9 +260,7 @@ def sync_pull(
         clock_row = conn.execute(
             "SELECT value FROM server_meta WHERE key = 'server_clock'"
         ).fetchone()
-        # Every row returned above has server_updated_at <= clock, and the next
-        # write always gets last+1 or later, so the clock is a safe cursor.
-        sync_cursor = clock_row["value"] if clock_row else 0
+        sync_cursor = int(clock_row["value"]) if clock_row else 0
 
     return SyncPullResponse(
         server_time=now_ms,
@@ -602,13 +321,13 @@ def sync_pull(
 def sync_push(
     payload: SyncPushRequest,
     request: Request,
-    vault_id: str = Depends(verify_auth),
+    vault_id: str = Depends(auth.verify_auth),
 ):
     content_length = request.headers.get("content-length")
-    if content_length and int(content_length) > MAX_PUSH_BODY_BYTES:
+    if content_length and int(content_length) > config.MAX_PUSH_BODY_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"Push payload exceeds the {MAX_PUSH_BODY_BYTES}-byte limit",
+            detail=f"Push payload exceeds the {config.MAX_PUSH_BODY_BYTES}-byte limit",
         )
     applied_folders = []
     applied_notes = []
@@ -617,19 +336,25 @@ def sync_push(
     conflicts = []
     folder_conflicts = []
 
-    with WRITE_LOCK, get_db(write=True) as conn:
-        now_ms = next_server_ms(conn)
+    with db.get_conn() as conn:
+        db.acquire_owner_lock(conn, "", "")
+        now_ms = db.next_server_ms(conn)
+
         for f in payload.folders:
             existing = conn.execute(
-                "SELECT id, parent_id, encrypted_name, depth, created_at, updated_at, deleted, version FROM folders WHERE vault_id = ? AND id = ?",
+                """
+                SELECT id, parent_id, encrypted_name, depth, created_at, updated_at, deleted, version
+                FROM folders WHERE owner_id = '' AND vault_id = %s AND id = %s
+                """,
                 (vault_id, f.id),
             ).fetchone()
             if existing is None:
                 new_ver = 1
+                seq = db.next_sync_seq(conn)
                 conn.execute(
                     """
-                    INSERT INTO folders (vault_id, id, parent_id, encrypted_name, depth, created_at, updated_at, server_updated_at, deleted, version)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO folders (owner_id, vault_id, id, parent_id, encrypted_name, depth, created_at, updated_at, server_updated_at, seq, deleted, version)
+                    VALUES ('', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         vault_id,
@@ -640,65 +365,68 @@ def sync_push(
                         f.created_at,
                         f.updated_at,
                         now_ms,
-                        int(f.deleted),
+                        seq,
+                        bool(f.deleted),
                         new_ver,
                     ),
                 )
                 applied_folders.append({"id": f.id, "version": new_ver})
+            elif f.base_version == existing["version"]:
+                new_ver = int(existing["version"]) + 1
+                seq = db.next_sync_seq(conn)
+                conn.execute(
+                    """
+                    UPDATE folders
+                    SET parent_id = %s, encrypted_name = %s, depth = %s, updated_at = %s,
+                        server_updated_at = %s, seq = %s, deleted = %s, version = %s
+                    WHERE owner_id = '' AND vault_id = %s AND id = %s
+                    """,
+                    (
+                        f.parent_id,
+                        f.encrypted_name,
+                        f.depth,
+                        f.updated_at,
+                        now_ms,
+                        seq,
+                        bool(f.deleted),
+                        new_ver,
+                        vault_id,
+                        f.id,
+                    ),
+                )
+                applied_folders.append({"id": f.id, "version": new_ver})
             else:
-                if f.base_version == existing["version"]:
-                    new_ver = existing["version"] + 1
-                    conn.execute(
-                        """
-                        UPDATE folders
-                        SET parent_id = ?, encrypted_name = ?, depth = ?, updated_at = ?, server_updated_at = ?, deleted = ?, version = ?
-                        WHERE vault_id = ? AND id = ?
-                        """,
-                        (
-                            f.parent_id,
-                            f.encrypted_name,
-                            f.depth,
-                            f.updated_at,
-                            now_ms,
-                            int(f.deleted),
-                            new_ver,
-                            vault_id,
-                            f.id,
+                folder_conflicts.append(
+                    FolderConflict(
+                        folder_id=f.id,
+                        server_folder=FolderItem(
+                            id=existing["id"],
+                            parent_id=existing["parent_id"],
+                            encrypted_name=existing["encrypted_name"],
+                            depth=existing["depth"],
+                            created_at=existing["created_at"],
+                            updated_at=existing["updated_at"],
+                            deleted=bool(existing["deleted"]),
+                            version=existing["version"],
                         ),
                     )
-                    applied_folders.append({"id": f.id, "version": new_ver})
-                else:
-                    folder_conflicts.append(
-                        FolderConflict(
-                            folder_id=f.id,
-                            server_folder=FolderItem(
-                                id=existing["id"],
-                                parent_id=existing["parent_id"],
-                                encrypted_name=existing["encrypted_name"],
-                                depth=existing["depth"],
-                                created_at=existing["created_at"],
-                                updated_at=existing["updated_at"],
-                                deleted=bool(existing["deleted"]),
-                                version=existing["version"],
-                            ),
-                        )
-                    )
+                )
 
         for n in payload.notes:
             existing = conn.execute(
                 """
                 SELECT id, folder_id, encrypted_title, encrypted_content, created_at, updated_at, deleted, version
-                FROM notes WHERE vault_id = ? AND id = ?
+                FROM notes WHERE owner_id = '' AND vault_id = %s AND id = %s
                 """,
                 (vault_id, n.id),
             ).fetchone()
-
             if existing is None:
                 new_ver = 1
+                seq = db.next_sync_seq(conn)
                 conn.execute(
                     """
-                    INSERT INTO notes (vault_id, id, folder_id, encrypted_title, encrypted_content, created_at, updated_at, server_updated_at, deleted, version)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO notes (owner_id, vault_id, id, folder_id, encrypted_title, encrypted_content, created_at, updated_at, server_updated_at, seq, deleted, version)
+                    VALUES ('', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         vault_id,
@@ -709,58 +437,63 @@ def sync_push(
                         n.created_at,
                         n.updated_at,
                         now_ms,
-                        int(n.deleted),
+                        seq,
+                        bool(n.deleted),
                         new_ver,
                     ),
                 )
                 applied_notes.append({"id": n.id, "version": new_ver})
+            elif n.base_version == existing["version"]:
+                new_ver = int(existing["version"]) + 1
+                seq = db.next_sync_seq(conn)
+                conn.execute(
+                    """
+                    UPDATE notes
+                    SET folder_id = %s, encrypted_title = %s, encrypted_content = %s, updated_at = %s,
+                        server_updated_at = %s, seq = %s, deleted = %s, version = %s
+                    WHERE owner_id = '' AND vault_id = %s AND id = %s
+                    """,
+                    (
+                        n.folder_id,
+                        n.encrypted_title,
+                        n.encrypted_content,
+                        n.updated_at,
+                        now_ms,
+                        seq,
+                        bool(n.deleted),
+                        new_ver,
+                        vault_id,
+                        n.id,
+                    ),
+                )
+                applied_notes.append({"id": n.id, "version": new_ver})
             else:
-                if n.base_version == existing["version"]:
-                    new_ver = existing["version"] + 1
-                    conn.execute(
-                        """
-                        UPDATE notes
-                        SET folder_id = ?, encrypted_title = ?, encrypted_content = ?, updated_at = ?, server_updated_at = ?, deleted = ?, version = ?
-                        WHERE vault_id = ? AND id = ?
-                        """,
-                        (
-                            n.folder_id,
-                            n.encrypted_title,
-                            n.encrypted_content,
-                            n.updated_at,
-                            now_ms,
-                            int(n.deleted),
-                            new_ver,
-                            vault_id,
-                            n.id,
+                conflicts.append(
+                    NoteConflict(
+                        note_id=n.id,
+                        server_note=NoteItem(
+                            id=existing["id"],
+                            folder_id=existing["folder_id"],
+                            encrypted_title=existing["encrypted_title"],
+                            encrypted_content=existing["encrypted_content"],
+                            created_at=existing["created_at"],
+                            updated_at=existing["updated_at"],
+                            deleted=bool(existing["deleted"]),
+                            version=existing["version"],
                         ),
                     )
-                    applied_notes.append({"id": n.id, "version": new_ver})
-                else:
-                    conflicts.append(
-                        NoteConflict(
-                            note_id=n.id,
-                            server_note=NoteItem(
-                                id=existing["id"],
-                                folder_id=existing["folder_id"],
-                                encrypted_title=existing["encrypted_title"],
-                                encrypted_content=existing["encrypted_content"],
-                                created_at=existing["created_at"],
-                                updated_at=existing["updated_at"],
-                                deleted=bool(existing["deleted"]),
-                                version=existing["version"],
-                            ),
-                        )
-                    )
+                )
 
         for b in payload.backups:
+            seq = db.next_sync_seq(conn)
             conn.execute(
                 """
-                INSERT INTO note_backups (vault_id, id, note_id, encrypted_title, encrypted_content, created_at, server_updated_at, deleted)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(vault_id, id) DO UPDATE SET
-                    deleted = excluded.deleted,
-                    server_updated_at = excluded.server_updated_at
+                INSERT INTO note_backups (owner_id, vault_id, id, note_id, encrypted_title, encrypted_content, created_at, server_updated_at, seq, deleted)
+                VALUES ('', %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (owner_id, vault_id, id) DO UPDATE SET
+                    deleted = EXCLUDED.deleted,
+                    server_updated_at = EXCLUDED.server_updated_at,
+                    seq = EXCLUDED.seq
                 """,
                 (
                     vault_id,
@@ -770,25 +503,28 @@ def sync_push(
                     b.encrypted_content,
                     b.created_at,
                     now_ms,
-                    int(b.deleted),
+                    seq,
+                    bool(b.deleted),
                 ),
             )
             applied_backups.append(b.id)
 
         for a in payload.attachments:
-            if len(a.encrypted_data_b64) > MAX_ATTACHMENT_B64_LEN:
+            if len(a.encrypted_data_b64) > config.MAX_ATTACHMENT_B64_LEN:
                 raise HTTPException(
                     status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                    detail=f"Attachment {a.id} exceeds the {MAX_ATTACHMENT_B64_LEN}-byte base64 limit",
+                    detail=f"Attachment {a.id} exceeds the {config.MAX_ATTACHMENT_B64_LEN}-byte base64 limit",
                 )
+            seq = db.next_sync_seq(conn)
             conn.execute(
                 """
-                INSERT INTO attachments (vault_id, id, note_id, mime_type, encrypted_file_name, encrypted_data_b64, created_at, server_updated_at, deleted)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(vault_id, id) DO UPDATE SET
-                    deleted = excluded.deleted,
-                    encrypted_data_b64 = CASE WHEN excluded.deleted = 1 THEN '' ELSE excluded.encrypted_data_b64 END,
-                    server_updated_at = excluded.server_updated_at
+                INSERT INTO attachments (owner_id, vault_id, id, note_id, mime_type, encrypted_file_name, encrypted_data_b64, size_bytes, created_at, server_updated_at, seq, deleted)
+                VALUES ('', %s, %s, %s, %s, %s, %s, 0, %s, %s, %s, %s)
+                ON CONFLICT (owner_id, vault_id, id) DO UPDATE SET
+                    deleted = EXCLUDED.deleted,
+                    encrypted_data_b64 = CASE WHEN EXCLUDED.deleted THEN '' ELSE EXCLUDED.encrypted_data_b64 END,
+                    server_updated_at = EXCLUDED.server_updated_at,
+                    seq = EXCLUDED.seq
                 """,
                 (
                     vault_id,
@@ -799,7 +535,8 @@ def sync_push(
                     "" if a.deleted else a.encrypted_data_b64,
                     a.created_at,
                     now_ms,
-                    int(a.deleted),
+                    seq,
+                    bool(a.deleted),
                 ),
             )
             applied_attachments.append(a.id)

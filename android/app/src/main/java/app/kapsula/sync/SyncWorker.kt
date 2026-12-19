@@ -37,11 +37,13 @@ class SyncWorker(
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(
-                UNIQUE_ONE_TIME,
-                ExistingWorkPolicy.REPLACE,
-                req
-            )
+            runCatching {
+                WorkManager.getInstance(context).enqueueUniqueWork(
+                    UNIQUE_ONE_TIME,
+                    ExistingWorkPolicy.REPLACE,
+                    req
+                )
+            }
         }
 
         fun schedulePeriodic(context: Context) {
@@ -51,11 +53,13 @@ class SyncWorker(
             val req = PeriodicWorkRequestBuilder<SyncWorker>(15, TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                UNIQUE_PERIODIC,
-                ExistingPeriodicWorkPolicy.KEEP,
-                req
-            )
+            runCatching {
+                WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                    UNIQUE_PERIODIC,
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    req
+                )
+            }
         }
     }
 }

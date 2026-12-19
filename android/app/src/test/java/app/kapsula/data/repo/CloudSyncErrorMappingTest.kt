@@ -1,0 +1,91 @@
+package app.kapsula.data.repo
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class CloudSyncErrorMappingTest {
+
+    @Test
+    fun maps413StorageLimitExceededWithBytes() {
+        val body = """{"detail":{"code":"storage_limit_exceeded","used_bytes":262144000,"limit_bytes":262144000}}"""
+        val err = parseCloudError(413, body)
+        assertEquals(CloudErrorCode.STORAGE_LIMIT_EXCEEDED, err.code)
+        assertEquals(413, err.httpCode)
+        assertEquals(262144000L, err.usedBytes)
+        assertEquals(262144000L, err.limitBytes)
+    }
+
+    @Test
+    fun maps402SubscriptionExpired() {
+        val body = """{"detail":{"code":"subscription_expired"}}"""
+        val err = parseCloudError(402, body)
+        assertEquals(CloudErrorCode.SUBSCRIPTION_EXPIRED, err.code)
+        assertEquals(402, err.httpCode)
+    }
+
+    @Test
+    fun maps401InvalidCredentialsAnd403Variants() {
+        assertEquals(
+            CloudErrorCode.INVALID_CREDENTIALS,
+            parseCloudError(401, """{"detail":"invalid_credentials"}""").code
+        )
+        assertEquals(
+            CloudErrorCode.EMAIL_NOT_VERIFIED,
+            parseCloudError(403, """{"detail":"email_not_verified"}""").code
+        )
+        assertEquals(
+            CloudErrorCode.ACCOUNT_BLOCKED,
+            parseCloudError(403, """{"detail":"blocked"}""").code
+        )
+    }
+
+    @Test
+    fun buildsSyncV2UrlWithAndWithoutCursor() {
+        assertEquals(
+            "https://cloud.kapsula.app/api/v2/sync?limit=500",
+            buildSyncV2Url("https://cloud.kapsula.app/", "", 500)
+        )
+        assertEquals(
+            "https://cloud.kapsula.app/api/v2/sync?since=cur%3A123&limit=500",
+            buildSyncV2Url("https://cloud.kapsula.app", "cur:123", 500)
+        )
+    }
+
+    @Test
+    fun parsesAccountAndDevicesJson() {
+        val json = JSONObject(
+            """
+            {
+              "email": "user@example.com",
+              "plan": "pro",
+              "subscription_expires_at": 1800000000000,
+              "storage_used_bytes": 10485760,
+              "storage_limit_bytes": 262144000,
+              "devices": [
+                {"id": "d1", "name": "Pixel", "created_at": 1000, "last_seen_at": 2000, "current": true},
+                {"id": "d2", "name": "Tablet", "created_at": 1500, "last_seen_at": 1800, "current": false}
+              ]
+            }
+            """.trimIndent()
+        )
+        val info = parseAccountInfoJson(json, json)
+        assertEquals("user@example.com", info.email)
+        assertEquals("pro", info.plan)
+        assertEquals(1800000000000L, info.subscriptionExpiresAt)
+        assertEquals(10485760L, info.storageUsedBytes)
+        assertEquals(262144000L, info.storageLimitBytes)
+        assertEquals(2, info.devices.size)
+        assertTrue(info.devices[0].current)
+        assertFalse(info.devices[1].current)
+        assertNull(parseAccountInfoJson(JSONObject("""{"email":"a@b.c","subscription_expires_at":null}""")).subscriptionExpiresAt)
+    }
+}

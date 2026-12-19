@@ -75,6 +75,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var syncMode by remember { mutableStateOf(crypto.syncMode) }
     var syncEnabled by remember { mutableStateOf(crypto.syncEnabled) }
     var serverUrl by remember { mutableStateOf(crypto.serverUrl) }
     var serverToken by remember { mutableStateOf(crypto.serverToken) }
@@ -262,158 +263,185 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = KapsulaDimens.space1, vertical = KapsulaDimens.space1)
                 )
-                KapsulaCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                stringResource(R.string.auto_sync),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                            Switch(
-                                checked = syncEnabled,
-                                onCheckedChange = { syncEnabled = it }
-                            )
+                SyncModeSelector(
+                    selectedMode = syncMode,
+                    onModeSelected = { newMode ->
+                        syncMode = newMode
+                        crypto.syncMode = newMode
+                        connectionStatus = null
+                        if (crypto.isSyncConfigured()) {
+                            SyncWorker.schedulePeriodic(context)
+                            repo.scheduleSync()
                         }
                     }
-                }
-                Spacer(Modifier.height(KapsulaDimens.space2))
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = { serverUrl = it },
-                    label = { Text(stringResource(R.string.server_url_label)) },
-                    placeholder = { Text(stringResource(R.string.server_url_placeholder)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                    modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(KapsulaDimens.space2))
-                OutlinedTextField(
-                    value = serverToken,
-                    onValueChange = { serverToken = it },
-                    label = { Text(stringResource(R.string.server_token_label)) },
-                    placeholder = { Text(stringResource(R.string.server_token_placeholder)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(KapsulaDimens.space2))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
-                ) {
-                    OutlinedButton(
-                        enabled = !busy,
-                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        modifier = Modifier.weight(1f).height(KapsulaDimens.touchTarget),
-                        onClick = {
-                            scope.launch {
-                                connectionStatus = context.getString(R.string.testing_connection)
-                                repo.testConnection(serverUrl, serverToken)
-                                    .onSuccess { connectionStatus = it }
-                                    .onFailure {
-                                        connectionStatus = context.getString(R.string.error_prefix, it.message ?: "")
-                                    }
+
+                if (syncMode == CryptoManager.SYNC_MODE_SELF) {
+                    KapsulaCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    stringResource(R.string.auto_sync),
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                                Switch(
+                                    checked = syncEnabled,
+                                    onCheckedChange = { syncEnabled = it }
+                                )
                             }
                         }
-                    ) {
-                        Text(stringResource(R.string.test_connection))
                     }
-                    Button(
-                        enabled = !busy,
+                    Spacer(Modifier.height(KapsulaDimens.space2))
+                    OutlinedTextField(
+                        value = serverUrl,
+                        onValueChange = { serverUrl = it },
+                        label = { Text(stringResource(R.string.server_url_label)) },
+                        placeholder = { Text(stringResource(R.string.server_url_placeholder)) },
+                        singleLine = true,
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        modifier = Modifier.weight(1f).height(KapsulaDimens.touchTarget),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(KapsulaDimens.space2))
+                    OutlinedTextField(
+                        value = serverToken,
+                        onValueChange = { serverToken = it },
+                        label = { Text(stringResource(R.string.server_token_label)) },
+                        placeholder = { Text(stringResource(R.string.server_token_placeholder)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(KapsulaDimens.space2))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                    ) {
+                        OutlinedButton(
+                            enabled = !busy,
+                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            modifier = Modifier.weight(1f).height(KapsulaDimens.touchTarget),
+                            onClick = {
+                                scope.launch {
+                                    connectionStatus = context.getString(R.string.testing_connection)
+                                    repo.testConnection(serverUrl, serverToken)
+                                        .onSuccess { connectionStatus = it }
+                                        .onFailure {
+                                            connectionStatus = context.getString(R.string.error_prefix, it.message ?: "")
+                                        }
+                                }
+                            }
+                        ) {
+                            Text(stringResource(R.string.test_connection))
+                        }
+                        Button(
+                            enabled = !busy,
+                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            modifier = Modifier.weight(1f).height(KapsulaDimens.touchTarget),
+                            onClick = {
+                                val policyError = repo.serverUrlPolicyError(serverUrl)
+                                if (policyError != null) {
+                                    connectionStatus = context.getString(R.string.error_prefix, policyError)
+                                    return@Button
+                                }
+                                crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+                                crypto.syncEnabled = syncEnabled
+                                crypto.serverUrl = serverUrl
+                                crypto.serverToken = serverToken
+                                if (syncEnabled && serverUrl.isNotBlank()) {
+                                    SyncWorker.schedulePeriodic(context)
+                                    repo.scheduleSync()
+                                }
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.server_settings_saved),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        ) {
+                            Text(stringResource(R.string.save))
+                        }
+                    }
+                    Spacer(Modifier.height(KapsulaDimens.space2))
+                    OutlinedButton(
+                        enabled = !busy && serverUrl.isNotBlank(),
+                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
                         onClick = {
                             val policyError = repo.serverUrlPolicyError(serverUrl)
                             if (policyError != null) {
                                 connectionStatus = context.getString(R.string.error_prefix, policyError)
-                                return@Button
+                                return@OutlinedButton
                             }
-                            crypto.syncEnabled = syncEnabled
+                            busy = true
+                            crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+                            crypto.syncEnabled = true
+                            syncEnabled = true
                             crypto.serverUrl = serverUrl
                             crypto.serverToken = serverToken
-                            if (syncEnabled && serverUrl.isNotBlank()) {
-                                SyncWorker.schedulePeriodic(context)
-                                repo.scheduleSync()
+                            scope.launch {
+                                repo.syncNow()
+                                    .onSuccess {
+                                        connectionStatus = context.getString(R.string.sync_completed)
+                                    }
+                                    .onFailure {
+                                        connectionStatus = context.getString(R.string.error_prefix, it.message ?: "")
+                                    }
+                                busy = false
                             }
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.server_settings_saved),
-                                Toast.LENGTH_SHORT
-                            ).show()
                         }
                     ) {
-                        Text(stringResource(R.string.save))
+                        Text(stringResource(R.string.sync_now_button))
                     }
-                }
-                Spacer(Modifier.height(KapsulaDimens.space2))
-                OutlinedButton(
-                    enabled = !busy && serverUrl.isNotBlank(),
-                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                    modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
-                    onClick = {
-                        val policyError = repo.serverUrlPolicyError(serverUrl)
-                        if (policyError != null) {
-                            connectionStatus = context.getString(R.string.error_prefix, policyError)
-                            return@OutlinedButton
+                    Spacer(Modifier.height(KapsulaDimens.space2))
+                    OutlinedButton(
+                        enabled = !busy && serverUrl.isNotBlank(),
+                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                        onClick = {
+                            busy = true
+                            connectionStatus = context.getString(R.string.downloading_db)
+                            scope.launch {
+                                repo.downloadEncryptedDbFromServer(serverUrl, serverToken)
+                                    .onSuccess { bytes ->
+                                        pendingDbBytes = bytes
+                                        connectionStatus = null
+                                        SecureSession.beginHandoff()
+                                        runCatching { saveEncryptedDbLauncher.launch("kapsula-vault.enc") }
+                                            .onFailure {
+                                                SecureSession.endHandoff()
+                                                pendingDbBytes = null
+                                                saveDbFallback(bytes, "kapsula-vault.enc")
+                                            }
+                                    }
+                                    .onFailure { err ->
+                                        connectionStatus = context.getString(R.string.error_prefix, err.message ?: "")
+                                    }
+                                busy = false
+                            }
                         }
-                        busy = true
-                        crypto.syncEnabled = true
-                        syncEnabled = true
-                        crypto.serverUrl = serverUrl
-                        crypto.serverToken = serverToken
-                        scope.launch {
-                            repo.syncNow()
-                                .onSuccess {
-                                    connectionStatus = context.getString(R.string.sync_completed)
-                                }
-                                .onFailure {
-                                    connectionStatus = context.getString(R.string.error_prefix, it.message ?: "")
-                                }
-                            busy = false
-                        }
+                    ) {
+                        Text(stringResource(R.string.download_encrypted_db_server))
                     }
-                ) {
-                    Text(stringResource(R.string.sync_now_button))
+                } else if (syncMode == CryptoManager.SYNC_MODE_CLOUD) {
+                    CloudSyncPanel(
+                        crypto = crypto,
+                        repo = repo,
+                        busy = busy,
+                        onBusyChange = { busy = it },
+                        onStatusMessage = { connectionStatus = it }
+                    )
                 }
+
                 if (connectionStatus != null) {
                     Spacer(Modifier.height(KapsulaDimens.space2))
                     StatusBanner(text = connectionStatus!!)
-                }
-                Spacer(Modifier.height(KapsulaDimens.space2))
-                OutlinedButton(
-                    enabled = !busy && serverUrl.isNotBlank(),
-                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                    modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
-                    onClick = {
-                        busy = true
-                        connectionStatus = context.getString(R.string.downloading_db)
-                        scope.launch {
-                            repo.downloadEncryptedDbFromServer(serverUrl, serverToken)
-                                .onSuccess { bytes ->
-                                    pendingDbBytes = bytes
-                                    connectionStatus = null
-                                    SecureSession.beginHandoff()
-                                    runCatching { saveEncryptedDbLauncher.launch("kapsula-vault.enc") }
-                                        .onFailure {
-                                            SecureSession.endHandoff()
-                                            pendingDbBytes = null
-                                            saveDbFallback(bytes, "kapsula-vault.enc")
-                                        }
-                                }
-                                .onFailure { err ->
-                                    connectionStatus = context.getString(R.string.error_prefix, err.message ?: "")
-                                }
-                            busy = false
-                        }
-                    }
-                ) {
-                    Text(stringResource(R.string.download_encrypted_db_server))
                 }
                 Spacer(Modifier.height(KapsulaDimens.space2))
                 OutlinedButton(

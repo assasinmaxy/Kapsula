@@ -898,6 +898,8 @@ class KapsulaUiTest {
 
         composeRule.onNodeWithText("Settings").assertIsDisplayed()
         composeRule.onNodeWithText("Encrypted database sync").assertIsDisplayed()
+        composeRule.onNodeWithText("Do not sync").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("My server").performScrollTo().performClick()
         composeRule.onNodeWithText("Download encrypted DB from server").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Export encrypted DB (.enc)").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Import encrypted DB (.enc)").performScrollTo().assertIsDisplayed()
@@ -2423,6 +2425,9 @@ class KapsulaUiTest {
         assertEquals(0, runBlocking { repo.getBackups(noteId).size })
         composeRule.onNodeWithContentDescription("Properties and backups").performClick()
         composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            composeRule.onAllNodesWithText("Backup history", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Backup history (0):").assertExists()
         composeRule.onNodeWithText("Close").performClick()
         composeRule.waitForIdle()

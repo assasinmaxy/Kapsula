@@ -23,7 +23,7 @@ class KapsulaApp : Application() {
         database = KapsulaDatabase.getInstance(this)
         repository = VaultRepository(this, crypto, database)
         importExport = ImportExportManager(this, repository)
-        if (crypto.syncEnabled && crypto.serverUrl.isNotBlank()) {
+        if (crypto.isSyncConfigured()) {
             SyncWorker.schedulePeriodic(this)
         }
     }
