@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.kapsula.R
 import app.kapsula.crypto.CryptoManager
@@ -207,13 +206,10 @@ fun CloudSyncPanel(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(KapsulaDimens.space2))
-                        OutlinedTextField(
+                        PasswordTextField(
                             value = password,
                             onValueChange = { password = it },
                             label = { Text(stringResource(R.string.cloud_password_label)) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(KapsulaDimens.space2))
@@ -297,23 +293,20 @@ fun CloudSyncPanel(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(KapsulaDimens.space2))
-                        OutlinedTextField(
+                        val registerPasswordsMismatch = isPasswordMismatch(password, repeatPassword)
+                        PasswordTextField(
                             value = password,
                             onValueChange = { password = it },
                             label = { Text(stringResource(R.string.cloud_password_label)) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            isMismatch = registerPasswordsMismatch,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(KapsulaDimens.space2))
-                        OutlinedTextField(
+                        PasswordTextField(
                             value = repeatPassword,
                             onValueChange = { repeatPassword = it },
                             label = { Text(stringResource(R.string.cloud_repeat_password_label)) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            isMismatch = registerPasswordsMismatch,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(KapsulaDimens.space2))
@@ -500,13 +493,10 @@ fun CloudSyncPanel(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(KapsulaDimens.space2))
-                        OutlinedTextField(
+                        PasswordTextField(
                             value = password,
                             onValueChange = { password = it },
                             label = { Text(stringResource(R.string.cloud_new_password_label)) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(KapsulaDimens.space2))

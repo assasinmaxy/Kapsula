@@ -39,7 +39,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.kapsula.R
 import app.kapsula.crypto.CryptoManager
@@ -434,23 +433,20 @@ internal fun SecuritySettingsSection(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(KapsulaDimens.space2))
-                    OutlinedTextField(
+                    val vaultPasswordsMismatch = isPasswordMismatch(newVaultPassword, repeatVaultPassword)
+                    PasswordTextField(
                         value = newVaultPassword,
                         onValueChange = { onNewVaultPasswordChange(it); onPasswordErrorChange(null) },
                         label = { Text(stringResource(R.string.new_vault_password_label)) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        isMismatch = vaultPasswordsMismatch,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(KapsulaDimens.space2))
-                    OutlinedTextField(
+                    PasswordTextField(
                         value = repeatVaultPassword,
                         onValueChange = { onRepeatVaultPasswordChange(it); onPasswordErrorChange(null) },
                         label = { Text(stringResource(R.string.repeat_new_vault_password_label)) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        isMismatch = vaultPasswordsMismatch,
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (passwordError != null) {

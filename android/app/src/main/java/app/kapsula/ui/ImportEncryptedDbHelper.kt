@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.kapsula.R
 import app.kapsula.data.repo.ImportSnapshotResult
@@ -127,12 +125,10 @@ fun rememberEncryptedDbImporter(
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
+                    PasswordTextField(
                         value = dialogPassword,
                         onValueChange = { dialogPassword = it; dialogError = null },
                         label = { Text(stringResource(R.string.import_db_password_label)) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (dialogError != null) {

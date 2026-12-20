@@ -15,22 +15,41 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import app.kapsula.R
 
 /** Flat, tonal card with a hairline border. No elevation, no blur. */
 @Composable
@@ -225,4 +244,78 @@ fun MetaPill(
             fontWeight = FontWeight.Medium
         )
     }
+}
+
+/** Returns true when both password fields are non-empty and do not match. */
+fun isPasswordMismatch(password: String, repeatPassword: String): Boolean =
+    password.isNotEmpty() && repeatPassword.isNotEmpty() && password != repeatPassword
+
+/** Keyboard options for password/PIN inputs so IMEs (e.g. Gboard) disable suggestions and learning. */
+fun passwordKeyboardOptions(
+    keyboardType: KeyboardType = KeyboardType.Password,
+    imeAction: ImeAction = ImeAction.Default
+): KeyboardOptions = KeyboardOptions(
+    keyboardType = keyboardType,
+    imeAction = imeAction,
+    autoCorrectEnabled = false
+)
+
+/**
+ * Reusable password/PIN input field with:
+ * - explicit password [KeyboardType] so IMEs treat it as a password field,
+ * - show/hide visibility toggle trailing icon,
+ * - dark-red error styling when [isError] or [isMismatch] is true.
+ */
+@Composable
+fun PasswordTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: @Composable (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Password,
+    imeAction: ImeAction = ImeAction.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    isError: Boolean = false,
+    isMismatch: Boolean = false,
+    enabled: Boolean = true,
+    shape: Shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+    showPasswordInitial: Boolean = false
+) {
+    var showPassword by remember { mutableStateOf(showPasswordInitial) }
+    val hasError = isError || isMismatch
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val errorAccent = if (isDarkTheme) Color(0xFFB54139) else MaterialTheme.colorScheme.error
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        errorContainerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+        errorBorderColor = errorAccent,
+        errorLabelColor = MaterialTheme.colorScheme.error,
+        errorTextColor = MaterialTheme.colorScheme.error,
+        errorTrailingIconColor = MaterialTheme.colorScheme.error,
+        errorCursorColor = MaterialTheme.colorScheme.error
+    )
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = label,
+        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = passwordKeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+        keyboardActions = keyboardActions,
+        trailingIcon = {
+            IconButton(onClick = { showPassword = !showPassword }) {
+                Icon(
+                    imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    contentDescription = stringResource(
+                        if (showPassword) R.string.hide_password else R.string.show_password
+                    )
+                )
+            }
+        },
+        isError = hasError,
+        enabled = enabled,
+        singleLine = true,
+        shape = shape,
+        colors = fieldColors,
+        modifier = modifier
+    )
 }

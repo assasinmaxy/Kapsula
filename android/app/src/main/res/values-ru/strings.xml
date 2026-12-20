@@ -370,4 +370,6 @@
     <string name="about_github_project">Проект на GitHub</string>
     <string name="about_github_releases">Все релизы</string>
     <string name="about_open_link_failed">Не удалось открыть ссылку</string>
+    <string name="show_password">Показать пароль</string>
+    <string name="hide_password">Скрыть пароль</string>
 </resources>

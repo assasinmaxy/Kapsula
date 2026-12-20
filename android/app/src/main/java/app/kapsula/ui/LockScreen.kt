@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
@@ -61,7 +60,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -272,18 +270,13 @@ fun LockScreen(
         )
         Spacer(Modifier.height(KapsulaDimens.space4))
 
-        OutlinedTextField(
+        PasswordTextField(
             value = pin,
             onValueChange = { if (it.length <= 12) pin = it; error = null },
             label = { Text(stringResource(R.string.pin_field_label)) },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.NumberPassword,
-                imeAction = ImeAction.Done
-            ),
+            keyboardType = KeyboardType.NumberPassword,
+            imeAction = ImeAction.Done,
             keyboardActions = KeyboardActions(onDone = { submitPin() }),
-            singleLine = true,
-            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
             modifier = Modifier.fillMaxWidth()
         )
         error?.let { message ->
@@ -474,13 +467,10 @@ private fun OnboardingFlow(
                         val needsPassword = OpenSslCrypto.isEncryptedKeyFormat(importKeyText)
                         if (needsPassword) {
                             Spacer(Modifier.height(KapsulaDimens.space2))
-                            OutlinedTextField(
+                            PasswordTextField(
                                 value = importPassword,
                                 onValueChange = { importPassword = it; error = null },
                                 label = { Text(stringResource(R.string.key_password_unlock_label)) },
-                                visualTransformation = PasswordVisualTransformation(),
-                                singleLine = true,
-                                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -563,23 +553,20 @@ private fun OnboardingFlow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(KapsulaDimens.space3))
-                OutlinedTextField(
+                val onboardingPasswordsMismatch = isPasswordMismatch(vaultPassword1, vaultPassword2)
+                PasswordTextField(
                     value = vaultPassword1,
                     onValueChange = { vaultPassword1 = it; error = null },
                     label = { Text(stringResource(R.string.vault_password_required_label)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                    isMismatch = onboardingPasswordsMismatch,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(KapsulaDimens.space2))
-                OutlinedTextField(
+                PasswordTextField(
                     value = vaultPassword2,
                     onValueChange = { vaultPassword2 = it; error = null },
                     label = { Text(stringResource(R.string.vault_password_repeat_label)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                    isMismatch = onboardingPasswordsMismatch,
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (error != null) {
@@ -740,25 +727,22 @@ private fun OnboardingFlow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(KapsulaDimens.space3))
-                OutlinedTextField(
+                val pinsMismatch = isPasswordMismatch(pin1, pin2)
+                PasswordTextField(
                     value = pin1,
                     onValueChange = { if (it.length <= 12) pin1 = it; error = null },
                     label = { Text(stringResource(R.string.pin_label)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    singleLine = true,
-                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                    keyboardType = KeyboardType.NumberPassword,
+                    isMismatch = pinsMismatch,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(KapsulaDimens.space2))
-                OutlinedTextField(
+                PasswordTextField(
                     value = pin2,
                     onValueChange = { if (it.length <= 12) pin2 = it; error = null },
                     label = { Text(stringResource(R.string.pin_repeat_label)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    singleLine = true,
-                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                    keyboardType = KeyboardType.NumberPassword,
+                    isMismatch = pinsMismatch,
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (error != null) {
