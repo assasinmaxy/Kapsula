@@ -101,6 +101,7 @@ fun CloudSyncPanel(
 
     var isSignedIn by remember { mutableStateOf(crypto.cloudDeviceToken.isNotBlank()) }
     var accountInfo by remember { mutableStateOf<CloudAccountInfo?>(null) }
+    var lastSyncAt by remember { mutableStateOf(crypto.cloudLastSyncAt) }
     var authStep by remember { mutableStateOf(CloudAuthStep.SIGN_IN) }
 
     var cloudUrl by remember { mutableStateOf(crypto.cloudServerUrl) }
@@ -121,13 +122,18 @@ fun CloudSyncPanel(
 
     LaunchedEffect(isSignedIn) {
         if (isSignedIn) {
+            lastSyncAt = crypto.cloudLastSyncAt
             repo.cloudGetAccount()
-                .onSuccess { accountInfo = it }
+                .onSuccess {
+                    accountInfo = it
+                    lastSyncAt = crypto.cloudLastSyncAt
+                }
                 .onFailure { err ->
                     onStatusMessage(repo.formatCloudError(err))
                 }
         } else {
             accountInfo = null
+            lastSyncAt = crypto.cloudLastSyncAt
         }
     }
 
@@ -135,12 +141,14 @@ fun CloudSyncPanel(
         CloudAccountCard(
             account = accountInfo,
             emailFallback = crypto.cloudEmail,
+            lastSyncAt = lastSyncAt,
             busy = busy,
             onSyncNow = {
                 onBusyChange(true)
                 scope.launch {
                     repo.syncNow()
                         .onSuccess {
+                            lastSyncAt = crypto.cloudLastSyncAt
                             onStatusMessage(context.getString(R.string.sync_completed))
                             repo.cloudGetAccount().onSuccess { accountInfo = it }
                         }
@@ -168,6 +176,7 @@ fun CloudSyncPanel(
                 repo.cloudLogout()
                 isSignedIn = false
                 accountInfo = null
+                lastSyncAt = crypto.cloudLastSyncAt
                 password = ""
                 repeatPassword = ""
                 code = ""
@@ -545,6 +554,7 @@ fun CloudSyncPanel(
 fun CloudAccountCard(
     account: CloudAccountInfo?,
     emailFallback: String,
+    lastSyncAt: Long = 0L,
     busy: Boolean,
     onSyncNow: () -> Unit,
     onRevokeDevice: (String) -> Unit,
@@ -563,6 +573,12 @@ fun CloudAccountCard(
     }
     val usedMb = formatBytesToMb(account?.storageUsedBytes ?: 0L)
     val limitMb = formatBytesToMb(account?.storageLimitBytes ?: (250L * 1024L * 1024L))
+    val lastSyncText = if (lastSyncAt > 0L) {
+        val formatted = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(lastSyncAt))
+        stringResource(R.string.cloud_last_sync, formatted)
+    } else {
+        stringResource(R.string.cloud_never_synced)
+    }
 
     KapsulaCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(KapsulaDimens.space3)) {
@@ -579,6 +595,12 @@ fun CloudAccountCard(
             Spacer(Modifier.height(KapsulaDimens.space1))
             Text(
                 text = stringResource(R.string.cloud_storage_usage, usedMb, limitMb),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(KapsulaDimens.space1))
+            Text(
+                text = lastSyncText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

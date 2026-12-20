@@ -2201,6 +2201,8 @@ class VaultRepository(
                 hasMore = serverHasMore && nextCursor.isNotEmpty() && nextCursor != cursor
                 cursor = nextCursor
             } while (hasMore)
+
+            crypto.cloudLastSyncAt = System.currentTimeMillis()
         }
     }
 

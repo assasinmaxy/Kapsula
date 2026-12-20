@@ -328,6 +328,8 @@
     <string name="cloud_subscription_inactive">Подписка не активна</string>
     <string name="cloud_subscription_never">Бессрочно</string>
     <string name="cloud_storage_usage">Использовано %1$s МБ из %2$s МБ</string>
+    <string name="cloud_last_sync">Последняя синхронизация: %1$s</string>
+    <string name="cloud_never_synced">Ещё не синхронизировалось</string>
     <string name="cloud_devices_title">Устройства</string>
     <string name="cloud_this_device">Этот телефон</string>
     <string name="cloud_revoke_device">Отключить</string>

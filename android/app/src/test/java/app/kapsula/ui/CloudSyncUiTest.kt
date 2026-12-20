@@ -23,6 +23,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en")
@@ -160,5 +163,64 @@ class CloudSyncUiTest {
         } finally {
             db.close()
         }
+    }
+
+    @Test
+    fun cloudAccountCardShowsNeverSyncedWhenLastSyncAtIsZero() {
+        val account = CloudAccountInfo(
+            email = "free@kapsula.app",
+            plan = "free",
+            subscriptionExpiresAt = null,
+            storageUsedBytes = 0L,
+            storageLimitBytes = 250L * 1024L * 1024L,
+            devices = emptyList()
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                CloudAccountCard(
+                    account = account,
+                    emailFallback = "free@kapsula.app",
+                    lastSyncAt = 0L,
+                    busy = false,
+                    onSyncNow = {},
+                    onRevokeDevice = {},
+                    onLogout = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Never synced").assertIsDisplayed()
+    }
+
+    @Test
+    fun cloudAccountCardShowsFormattedLastSyncWhenLastSyncAtIsNonZero() {
+        val syncTime = 1_700_000_000_000L
+        val expectedFormatted = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+            .format(Date(syncTime))
+        val account = CloudAccountInfo(
+            email = "pro@kapsula.app",
+            plan = "pro",
+            subscriptionExpiresAt = null,
+            storageUsedBytes = 0L,
+            storageLimitBytes = 250L * 1024L * 1024L,
+            devices = emptyList()
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                CloudAccountCard(
+                    account = account,
+                    emailFallback = "pro@kapsula.app",
+                    lastSyncAt = syncTime,
+                    busy = false,
+                    onSyncNow = {},
+                    onRevokeDevice = {},
+                    onLogout = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Last sync: $expectedFormatted").assertIsDisplayed()
     }
 }

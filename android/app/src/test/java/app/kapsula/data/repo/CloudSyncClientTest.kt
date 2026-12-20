@@ -276,6 +276,28 @@ class CloudSyncClientTest {
         assertEquals("Remote Title", repo.getNote("remote_note_1")?.title)
         assertTrue(db.dao().getDirtyNotes().isEmpty())
         assertTrue(db.dao().getDirtyAttachments().isEmpty())
+        assertTrue(crypto.cloudLastSyncAt > 0L)
+    }
+
+    @Test
+    fun cloudSyncUpdatesLastSyncAtAndClearCloudAuthResetsIt() = runBlocking {
+        assertEquals(0L, crypto.cloudLastSyncAt)
+
+        val loginRes = repo.cloudLogin("user@example.com", "secret123")
+        assertTrue(loginRes.isSuccess)
+
+        val syncRes = repo.syncNow()
+        assertTrue(syncRes.isSuccess)
+        val recordedSyncAt = crypto.cloudLastSyncAt
+        assertTrue(recordedSyncAt > 0L)
+
+        // Changing cloudCursor must not reset cloudLastSyncAt
+        crypto.cloudCursor = "42"
+        assertEquals(recordedSyncAt, crypto.cloudLastSyncAt)
+
+        // Clearing cloud auth resets cloudLastSyncAt to 0
+        crypto.clearCloudAuth()
+        assertEquals(0L, crypto.cloudLastSyncAt)
     }
 
     @Test

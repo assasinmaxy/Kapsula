@@ -326,6 +326,8 @@
     <string name="cloud_subscription_inactive">Subscription inactive</string>
     <string name="cloud_subscription_never">No expiration</string>
     <string name="cloud_storage_usage">Used %1$s MB of %2$s MB</string>
+    <string name="cloud_last_sync">Last sync: %1$s</string>
+    <string name="cloud_never_synced">Never synced</string>
     <string name="cloud_devices_title">Devices</string>
     <string name="cloud_this_device">This phone</string>
     <string name="cloud_revoke_device">Revoke</string>
