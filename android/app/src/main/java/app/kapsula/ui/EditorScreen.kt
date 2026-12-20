@@ -65,6 +65,8 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.AlertDialog
@@ -211,6 +213,7 @@ fun EditorScreen(
     var pendingExportNote by remember { mutableStateOf<NoteItem?>(null) }
     var showAudioRecorder by remember { mutableStateOf(false) }
     var recordingActive by remember { mutableStateOf(false) }
+    var recordingPaused by remember { mutableStateOf(false) }
     val audioRecorder = remember { AudioRecorder(context) }
     val undoHistory = remember(noteId) { EditorUndoHistory() }
     var canUndo by remember(noteId) { mutableStateOf(false) }
@@ -483,6 +486,7 @@ fun EditorScreen(
     fun stopRecordingAndAttach() {
         val file = audioRecorder.stop()
         recordingActive = false
+        recordingPaused = false
         showAudioRecorder = false
         if (file == null) return
         scope.launch {
@@ -514,6 +518,7 @@ fun EditorScreen(
     fun cancelRecording() {
         audioRecorder.cancel()
         recordingActive = false
+        recordingPaused = false
         showAudioRecorder = false
     }
 
@@ -954,14 +959,16 @@ fun EditorScreen(
 
     if (showAudioRecorder) {
         AudioRecorderDialog(
-            recorder = audioRecorder,
             recording = recordingActive,
+            paused = recordingPaused,
             onStart = {
                 runCatching {
                     audioRecorder.start()
                     recordingActive = true
+                    recordingPaused = false
                 }.onFailure { err ->
                     recordingActive = false
+                    recordingPaused = false
                     showAudioRecorder = false
                     Toast.makeText(
                         context,
@@ -970,8 +977,21 @@ fun EditorScreen(
                     ).show()
                 }
             },
+            onPause = {
+                runCatching {
+                    audioRecorder.pause()
+                    recordingPaused = true
+                }
+            },
+            onResume = {
+                runCatching {
+                    audioRecorder.resume()
+                    recordingPaused = false
+                }
+            },
             onStop = { stopRecordingAndAttach() },
-            onCancel = { cancelRecording() }
+            onCancel = { cancelRecording() },
+            amplitudeProvider = { audioRecorder.amplitude() }
         )
     }
 
@@ -3400,22 +3420,22 @@ private fun ToolbarIconButton(
 }
 
 @Composable
-private fun AudioRecorderDialog(
-    recorder: AudioRecorder,
+internal fun AudioRecorderDialog(
     recording: Boolean,
+    paused: Boolean,
     onStart: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
     onStop: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    amplitudeProvider: () -> Int = { 0 }
 ) {
-    LaunchedEffect(Unit) {
-        if (!recording) onStart()
-    }
-    // Sample loudness every 100ms while recording; the meter shows the last 5s.
+    // Sample loudness every 100ms while recording and not paused; the meter shows the last 5s.
     var levels by remember { mutableStateOf<List<Float>>(emptyList()) }
-    LaunchedEffect(recording) {
-        if (!recording) return@LaunchedEffect
+    LaunchedEffect(recording, paused) {
+        if (!recording || paused) return@LaunchedEffect
         while (true) {
-            levels = levels + normalizeAmplitude(recorder.amplitude())
+            levels = levels + normalizeAmplitude(amplitudeProvider())
             delay(100L)
         }
     }
@@ -3435,8 +3455,11 @@ private fun AudioRecorderDialog(
                         modifier = Modifier.size(24.dp)
                     )
                     Text(
-                        text = if (recording) stringResource(R.string.audio_recording_title)
-                        else stringResource(R.string.loading),
+                        text = if (recording && paused) {
+                            "${stringResource(R.string.audio_recording_title)} (${stringResource(R.string.audio_pause)})"
+                        } else {
+                            stringResource(R.string.audio_recording_title)
+                        },
                         style = MaterialTheme.typography.bodyLarge
                     )
                 }
@@ -3452,8 +3475,33 @@ private fun AudioRecorderDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (recording) onStop() }) {
-                Text(stringResource(R.string.audio_stop))
+            Row(horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)) {
+                val actionLabel = when {
+                    !recording -> stringResource(R.string.audio_start)
+                    paused -> stringResource(R.string.audio_resume)
+                    else -> stringResource(R.string.audio_pause)
+                }
+                val actionIcon = if (recording && !paused) Icons.Default.Pause else Icons.Default.PlayArrow
+                val actionClick = when {
+                    !recording -> onStart
+                    paused -> onResume
+                    else -> onPause
+                }
+                TextButton(onClick = actionClick) {
+                    Icon(
+                        actionIcon,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(actionLabel)
+                }
+                TextButton(
+                    onClick = { if (recording) onStop() },
+                    enabled = recording
+                ) {
+                    Text(stringResource(R.string.audio_stop))
+                }
             }
         },
         dismissButton = {

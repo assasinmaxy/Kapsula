@@ -279,6 +279,8 @@
     <string name="audio_attach_failed">Не удалось прикрепить аудио: %1$s</string>
     <string name="audio_record_permission">Для записи аудио нужно разрешение на микрофон</string>
     <string name="audio_recording_title">Запись аудио</string>
+    <string name="audio_start">Старт</string>
+    <string name="audio_resume">Продолжить</string>
     <string name="audio_stop">Остановить</string>
     <string name="audio_cancel">Отмена</string>
     <string name="audio_play">Воспроизвести</string>

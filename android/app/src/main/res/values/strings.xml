@@ -277,6 +277,8 @@
     <string name="audio_attach_failed">Could not attach audio: %1$s</string>
     <string name="audio_record_permission">Microphone permission is required to record audio</string>
     <string name="audio_recording_title">Recording audio</string>
+    <string name="audio_start">Start</string>
+    <string name="audio_resume">Resume</string>
     <string name="audio_stop">Stop</string>
     <string name="audio_cancel">Cancel</string>
     <string name="audio_play">Play</string>

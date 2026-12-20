@@ -71,6 +71,9 @@ class AudioRecorder(private val context: Context) {
     private var outputFile: File? = null
     private var startedAtMs: Long = 0L
 
+    var isPaused: Boolean = false
+        private set
+
     fun start(): File {
         val file = File(File(context.cacheDir, "audio").apply { mkdirs() }, "rec_${System.currentTimeMillis()}.m4a")
         val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -90,13 +93,29 @@ class AudioRecorder(private val context: Context) {
         recorder = mr
         outputFile = file
         startedAtMs = System.currentTimeMillis()
+        isPaused = false
         return file
+    }
+
+    fun pause() {
+        val mr = recorder ?: return
+        if (isPaused) return
+        mr.pause()
+        isPaused = true
+    }
+
+    fun resume() {
+        val mr = recorder ?: return
+        if (!isPaused) return
+        mr.resume()
+        isPaused = false
     }
 
     /** Stops recording and returns the recorded file, or null on failure. */
     fun stop(): File? {
         val mr = recorder ?: return null
         recorder = null
+        isPaused = false
         val file = outputFile
         outputFile = null
         runCatching { mr.stop() }
@@ -109,14 +128,15 @@ class AudioRecorder(private val context: Context) {
     fun cancel() {
         val mr = recorder ?: return
         recorder = null
+        isPaused = false
         runCatching { mr.stop() }
         runCatching { mr.release() }
         outputFile?.delete()
         outputFile = null
     }
 
-    /** Current microphone level (0 when not recording). */
-    fun amplitude(): Int = recorder?.maxAmplitude ?: 0
+    /** Current microphone level (0 when not recording or paused). */
+    fun amplitude(): Int = if (isPaused) 0 else recorder?.maxAmplitude ?: 0
 }
 
 /** Returns duration in milliseconds for an audio file, or 0 if unknown. */
