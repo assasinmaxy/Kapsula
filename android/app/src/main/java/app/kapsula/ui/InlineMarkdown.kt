@@ -26,7 +26,8 @@ data class InlineSegment(
     val strike: Boolean = false,
     val code: Boolean = false,
     val linkUrl: String? = null,
-    val wikiTarget: String? = null
+    val wikiTarget: String? = null,
+    val tag: String? = null
 )
 
 data class DetailedInlineSegment(
@@ -66,7 +67,8 @@ object InlineMarkdown {
             "(\\*\\*[^*]+\\*\\*)|" +
             "(~~[^~]+~~)|" +
             "(`[^`]+`)|" +
-            "(\\*[^*\\n]+\\*)"
+            "(\\*[^*\\n]+\\*)|" +
+            "((?<![\\p{L}\\p{N}_/:#])#[\\p{L}\\p{N}_][\\p{L}\\p{N}_-]*)"
     )
 
     fun linkDefMap(defs: List<MdLinkDef>): Map<String, String> =
@@ -231,6 +233,13 @@ object InlineMarkdown {
                         inner, InlineSegment(inner, 0, 0, italic = true)
                     )
                 }
+                token.startsWith("#") && token.length > 1 -> {
+                    val tagName = token.substring(1)
+                    addStyled(
+                        rawStart, rawEnd, rawStart, rawEnd,
+                        token, InlineSegment(token, 0, 0, tag = tagName)
+                    )
+                }
                 else -> addPlain(rawStart, rawEnd, token)
             }
             idx = rawEnd
@@ -247,7 +256,8 @@ object InlineMarkdown {
         linkColor: Color,
         codeBackground: Color,
         onLinkClick: ((String) -> Unit)? = null,
-        onWikiLinkClick: ((String) -> Unit)? = null
+        onWikiLinkClick: ((String) -> Unit)? = null,
+        onTagClick: ((String) -> Unit)? = null
     ): AnnotatedString = buildAnnotatedString {
         parse.segments.forEach { detailed ->
             val seg = detailed.segment
@@ -264,6 +274,12 @@ object InlineMarkdown {
             val isLink = !seg.linkUrl.isNullOrEmpty() || !seg.wikiTarget.isNullOrEmpty()
             if (isLink) {
                 span = span.copy(color = linkColor, textDecoration = TextDecoration.Underline)
+            } else if (!seg.tag.isNullOrEmpty()) {
+                span = span.copy(
+                    color = linkColor,
+                    fontWeight = FontWeight.Medium,
+                    background = linkColor.copy(alpha = 0.12f)
+                )
             }
             if (span != SpanStyle()) addStyle(span, start, end)
             if (!seg.linkUrl.isNullOrEmpty()) {
@@ -286,6 +302,20 @@ object InlineMarkdown {
                     linkInteractionListener = { onWikiLinkClick?.invoke(target) }
                 )
                 addLink(link, start, end)
+            } else if (!seg.tag.isNullOrEmpty()) {
+                val tag = seg.tag
+                val link = LinkAnnotation.Clickable(
+                    tag = "tag:$tag",
+                    styles = TextLinkStyles(
+                        style = SpanStyle(
+                            color = linkColor,
+                            fontWeight = FontWeight.Medium,
+                            background = linkColor.copy(alpha = 0.12f)
+                        )
+                    ),
+                    linkInteractionListener = { onTagClick?.invoke(tag) }
+                )
+                addLink(link, start, end)
             }
         }
     }
@@ -296,14 +326,53 @@ object InlineMarkdown {
         codeBackground: Color,
         onLinkClick: ((String) -> Unit)? = null,
         linkDefs: Map<String, String> = emptyMap(),
-        onWikiLinkClick: ((String) -> Unit)? = null
+        onWikiLinkClick: ((String) -> Unit)? = null,
+        onTagClick: ((String) -> Unit)? = null
     ): AnnotatedString = styledPlain(
         parseDetailed(markdown, linkDefs),
         linkColor,
         codeBackground,
         onLinkClick,
-        onWikiLinkClick
+        onWikiLinkClick,
+        onTagClick
     )
+
+    /**
+     * Returns normalized (lowercase) `#tag` names (without leading `#`) found in [markdown],
+     * excluding Markdown headings (`# Title`, `## Heading`), fenced/indented code blocks,
+     * inline code, and URLs.
+     */
+    fun extractTags(markdown: String): Set<String> {
+        if (markdown.isBlank()) return emptySet()
+        val tags = linkedSetOf<String>()
+        fun collectFromInline(text: String) {
+            if (!text.contains('#')) return
+            parseDetailed(text).segments.forEach { detailed ->
+                val t = detailed.segment.tag?.trim()?.lowercase()
+                if (!t.isNullOrEmpty()) tags.add(t)
+            }
+        }
+        val blocks = MarkdownDocument.parse(markdown)
+        for (block in blocks) {
+            when (block.kind) {
+                BlockKind.CODE,
+                BlockKind.IMAGE,
+                BlockKind.AUDIO,
+                BlockKind.DIVIDER -> Unit
+                BlockKind.BULLET,
+                BlockKind.NUMBERED,
+                BlockKind.CHECKLIST -> block.listItems().forEach { collectFromInline(it.text) }
+                BlockKind.TABLE -> {
+                    block.table?.let { t ->
+                        t.header.forEach { collectFromInline(it) }
+                        t.rows.forEach { row -> row.forEach { collectFromInline(it) } }
+                    }
+                }
+                else -> collectFromInline(block.text)
+            }
+        }
+        return tags
+    }
 
     /** Returns normalized (trimmed, lowercase) wiki-link target titles found in [markdown]. */
     fun extractWikiLinkTargets(markdown: String): Set<String> =

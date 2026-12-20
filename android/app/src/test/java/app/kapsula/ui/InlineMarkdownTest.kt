@@ -225,4 +225,82 @@ class InlineMarkdownTest {
         assertEquals("See [[Project Alpha]]", appliedClosed)
         assertEquals(appliedClosed.length, caretClosed)
     }
+
+    @Test
+    fun parsesTagsWithLatinCyrillicDigitsUnderscoreHyphen() {
+        val parse = InlineMarkdown.parseDetailed("Tasks #work #проект_2026 #tag-1 (#urgent)")
+        assertEquals("Tasks #work #проект_2026 #tag-1 (#urgent)", parse.plain)
+        val tags = parse.segments.mapNotNull { it.segment.tag }
+        assertEquals(listOf("work", "проект_2026", "tag-1", "urgent"), tags)
+    }
+
+    @Test
+    fun excludesInlineCodeUrlsAndNonBoundaryHashesFromTags() {
+        val parse = InlineMarkdown.parseDetailed(
+            "Code `#code_tag` url https://x/#frag md [l](https://x/#f) mid word#nope multi ##Heading # Title"
+        )
+        val tags = parse.segments.mapNotNull { it.segment.tag }
+        assertTrue("Expected no tags but got $tags", tags.isEmpty())
+    }
+
+    @Test
+    fun rendersTagAsStyledClickableAnnotation() {
+        var clickedTag: String? = null
+        val rendered = InlineMarkdown.render(
+            markdown = "See #Roadmap and #проект",
+            linkColor = Color.Blue,
+            codeBackground = Color.LightGray,
+            onTagClick = { clickedTag = it }
+        )
+        assertEquals("See #Roadmap and #проект", rendered.text)
+        val links = rendered.getLinkAnnotations(0, rendered.length)
+        assertEquals(2, links.size)
+        val first = links[0].item as LinkAnnotation.Clickable
+        val second = links[1].item as LinkAnnotation.Clickable
+        assertEquals("tag:Roadmap", first.tag)
+        assertEquals("tag:проект", second.tag)
+        first.linkInteractionListener?.onClick(first)
+        assertEquals("Roadmap", clickedTag)
+    }
+
+    @Test
+    fun extractTagsExcludesHeadingsCodeBlocksInlineCodeUrlsAndDedupesCase() {
+        val md = """
+            # Main Title
+            ## Section Heading
+            ### Sub Heading #HeadingTag
+
+            Paragraph with #Work, #work, #WORK, #проект-1 and (#alpha_2).
+            Inline `#ignored-inline` and URL https://example.com/#frag and word#ignored.
+
+            ```kotlin
+            val x = "#ignored-in-fenced-code"
+            ```
+
+            - Checklist item #work #ListTag
+            > Quote #quoted
+
+            | Col1 | Col2 |
+            | --- | --- |
+            | #TableTag | https://x/#no |
+        """.trimIndent()
+
+        val extracted = InlineMarkdown.extractTags(md)
+        assertEquals(
+            setOf("headingtag", "work", "проект-1", "alpha_2", "listtag", "quoted", "tabletag"),
+            extracted
+        )
+    }
+
+    @Test
+    fun tagOffsetMappingRoundTripsInVisualTransformation() {
+        val raw = "Note #work here"
+        val transformation = MarkdownInlineVisualTransformation(Color.Blue, Color.LightGray)
+        val transformed = transformation.filter(androidx.compose.ui.text.AnnotatedString(raw))
+        assertEquals(raw, transformed.text.text)
+        for (i in 0..raw.length) {
+            assertEquals(i, transformed.offsetMapping.originalToTransformed(i))
+            assertEquals(i, transformed.offsetMapping.transformedToOriginal(i))
+        }
+    }
 }

@@ -80,6 +80,11 @@ data class AttachmentItem(
     val createdAt: Long
 )
 
+data class TagInfo(
+    val tag: String,
+    val count: Int
+)
+
 data class ImportSnapshotResult(
     val foldersImported: Int,
     val notesImported: Int,
@@ -927,6 +932,26 @@ class VaultRepository(
                 }
                 .sortedByDescending { it.updatedAt }
         }
+
+    suspend fun getAllTags(): List<TagInfo> = withContext(Dispatchers.IO) {
+        val counts = linkedMapOf<String, Int>()
+        for (note in getAllNotesDecrypted()) {
+            for (tag in InlineMarkdown.extractTags(note.content)) {
+                counts[tag] = (counts[tag] ?: 0) + 1
+            }
+        }
+        counts.entries
+            .map { TagInfo(tag = it.key, count = it.value) }
+            .sortedWith(compareByDescending<TagInfo> { it.count }.thenBy { it.tag })
+    }
+
+    suspend fun findNotesByTag(tag: String): List<NoteItem> = withContext(Dispatchers.IO) {
+        val normalized = tag.trim().removePrefix("#").lowercase()
+        if (normalized.isEmpty()) return@withContext emptyList()
+        getAllNotesDecrypted()
+            .filter { note -> normalized in InlineMarkdown.extractTags(note.content) }
+            .sortedByDescending { it.updatedAt }
+    }
 
     /**
      * Builds a complete JSON snapshot of the vault and encrypts it with two-layer OpenSSL-standard

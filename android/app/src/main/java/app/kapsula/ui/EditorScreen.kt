@@ -185,6 +185,7 @@ fun EditorScreen(
     noteId: String,
     onBack: () -> Unit,
     onOpenNote: (String) -> Unit = {},
+    onTagClick: (String) -> Unit = {},
     startInEdit: Boolean = false,
     initialScrollIndex: Int = 0,
     onScrollIndexChanged: (Int) -> Unit = {}
@@ -912,6 +913,7 @@ fun EditorScreen(
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                         },
                         onWikiLinkClick = { targetTitle -> openWikiLink(targetTitle) },
+                        onTagClick = { tag -> saveAndNavigate { onTagClick(tag) } },
                         backlinks = backlinks,
                         onOpenBacklink = { targetId -> saveAndNavigate { onOpenNote(targetId) } },
                         repo = repo
@@ -1212,6 +1214,7 @@ internal fun PreviewContent(
     onImageClick: (String) -> Unit,
     onLinkClick: (String) -> Unit,
     onWikiLinkClick: (String) -> Unit = {},
+    onTagClick: (String) -> Unit = {},
     backlinks: List<NoteItem> = emptyList(),
     onOpenBacklink: (String) -> Unit = {},
     repo: VaultRepository
@@ -1258,6 +1261,7 @@ internal fun PreviewContent(
                 onImageClick = onImageClick,
                 onLinkClick = onLinkClick,
                 onWikiLinkClick = onWikiLinkClick,
+                onTagClick = onTagClick,
                 repo = repo
             )
         }
@@ -1372,6 +1376,7 @@ private fun MarkdownBlocksView(
     onImageClick: (String) -> Unit,
     onLinkClick: (String) -> Unit,
     onWikiLinkClick: (String) -> Unit = {},
+    onTagClick: (String) -> Unit = {},
     repo: VaultRepository
 ) {
     val linkColor = MaterialTheme.colorScheme.primary
@@ -1393,7 +1398,7 @@ private fun MarkdownBlocksView(
             when (block.kind) {
                 BlockKind.HEADING_1,
                 BlockKind.HEADING_2 -> Text(
-                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
+                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick, onTagClick),
                     style = headingStyleFor(block.kind),
                     color = colors.onBackground,
                     modifier = Modifier.padding(top = KapsulaDimens.space2)
@@ -1401,17 +1406,17 @@ private fun MarkdownBlocksView(
                 BlockKind.HEADING_3,
                 BlockKind.HEADING_4,
                 BlockKind.HEADING_5 -> Text(
-                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
+                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick, onTagClick),
                     style = headingStyleFor(block.kind),
                     color = colors.onBackground
                 )
                 BlockKind.HEADING_6 -> Text(
-                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
+                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick, onTagClick),
                     style = headingStyleFor(block.kind),
                     color = colors.onSurfaceVariant
                 )
                 BlockKind.PARAGRAPH -> Text(
-                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
+                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick, onTagClick),
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.onBackground
                 )
@@ -1444,7 +1449,7 @@ private fun MarkdownBlocksView(
                                 }
                             }
                             Text(
-                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
+                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick, onTagClick),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = colors.onBackground,
                                 modifier = Modifier.weight(1f)
@@ -1468,7 +1473,7 @@ private fun MarkdownBlocksView(
                                 modifier = Modifier.width(26.dp)
                             )
                             Text(
-                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
+                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick, onTagClick),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = colors.onBackground,
                                 modifier = Modifier.weight(1f)
@@ -1512,7 +1517,7 @@ private fun MarkdownBlocksView(
                             }
                             Spacer(Modifier.width(KapsulaDimens.space2))
                             Text(
-                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
+                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick, onTagClick),
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     textDecoration = if (item.checked) TextDecoration.LineThrough else null
                                 ),
@@ -1527,7 +1532,7 @@ private fun MarkdownBlocksView(
                     modifier = Modifier.padding(vertical = KapsulaDimens.space1)
                 ) {
                     Text(
-                        text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
+                        text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick, onTagClick),
                         style = MaterialTheme.typography.bodyLarge.copy(fontStyle = FontStyle.Italic),
                         color = colors.onSurfaceVariant
                     )
@@ -1548,7 +1553,7 @@ private fun MarkdownBlocksView(
                             .padding(KapsulaDimens.space3)
                     )
                 }
-                BlockKind.TABLE -> BlockTablePreview(block.table, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick)
+                BlockKind.TABLE -> BlockTablePreview(block.table, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick, onTagClick)
                 BlockKind.IMAGE -> {
                     val bitmap = bitmaps[block.imageId]
                     decodedBitmapImage(
@@ -1585,7 +1590,8 @@ private fun BlockTablePreview(
     inlineCodeBg: Color,
     onLinkClick: (String) -> Unit,
     linkDefs: Map<String, String> = emptyMap(),
-    onWikiLinkClick: (String) -> Unit = {}
+    onWikiLinkClick: (String) -> Unit = {},
+    onTagClick: (String) -> Unit = {}
 ) {
     val t = table ?: return
     val cols = t.columns.coerceAtLeast(1)
@@ -1596,11 +1602,11 @@ private fun BlockTablePreview(
     val headerStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
     val bodyStyle = MaterialTheme.typography.bodyMedium
     val headerRendered = List(cols) { col ->
-        InlineMarkdown.render(t.header.getOrElse(col) { "" }, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick)
+        InlineMarkdown.render(t.header.getOrElse(col) { "" }, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick, onTagClick)
     }
     val rowsRendered = t.rows.map { row ->
         List(cols) { col ->
-            InlineMarkdown.render(row.getOrElse(col) { "" }, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick)
+            InlineMarkdown.render(row.getOrElse(col) { "" }, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick, onTagClick)
         }
     }
     val minCharWidthPx = remember(textMeasurer, headerStyle) {

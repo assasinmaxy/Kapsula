@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,10 +40,12 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import app.kapsula.R
 import app.kapsula.data.repo.FolderItem
 import app.kapsula.data.repo.NoteItem
+import app.kapsula.data.repo.TagInfo
 import app.kapsula.data.repo.VaultRepository
 import app.kapsula.export.ImportExportManager
 import kotlinx.coroutines.launch
@@ -100,6 +104,8 @@ fun MainScreen(
     repo: VaultRepository,
     importExport: ImportExportManager,
     currentFolderId: String?,
+    activeTagFilter: String? = null,
+    onTagFilterChange: (String?) -> Unit = {},
     onOpenFolder: (String?) -> Unit,
     onOpenNote: (String) -> Unit,
     onOpenNewNote: (String) -> Unit = onOpenNote,
@@ -124,7 +130,10 @@ fun MainScreen(
     var showFabMenu by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showFavoritesOnly by remember { mutableStateOf(false) }
+    var showTagsView by remember { mutableStateOf(false) }
     val favoriteNotes by repo.observeFavorites().collectAsState(initial = emptyList())
+    var allTags by remember { mutableStateOf<List<TagInfo>>(emptyList()) }
+    var tagFilteredNotes by remember { mutableStateOf<List<NoteItem>>(emptyList()) }
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<NoteItem>>(emptyList()) }
@@ -150,6 +159,18 @@ fun MainScreen(
             emptyList()
         }
         Unit
+    }
+
+    LaunchedEffect(folders, notes, activeTagFilter, showTagsView) {
+        allTags = repo.getAllTags()
+    }
+
+    LaunchedEffect(activeTagFilter) {
+        tagFilteredNotes = if (!activeTagFilter.isNullOrBlank()) {
+            repo.findNotesByTag(activeTagFilter)
+        } else {
+            emptyList()
+        }
     }
 
     var folderToDelete by remember { mutableStateOf<FolderItem?>(null) }
@@ -229,12 +250,14 @@ fun MainScreen(
         }
     }
 
-    BackHandler(enabled = searchActive || showFavoritesOnly || currentFolderId != null) {
+    BackHandler(enabled = searchActive || showTagsView || !activeTagFilter.isNullOrBlank() || showFavoritesOnly || currentFolderId != null) {
         when {
             searchActive -> {
                 searchActive = false
                 searchQuery = ""
             }
+            showTagsView -> showTagsView = false
+            !activeTagFilter.isNullOrBlank() -> onTagFilterChange(null)
             showFavoritesOnly -> showFavoritesOnly = false
             else -> onOpenFolder(currentFolder?.parentId)
         }
@@ -317,6 +340,8 @@ fun MainScreen(
                     } else {
                         Text(
                             when {
+                                showTagsView -> stringResource(R.string.tags_title)
+                                !activeTagFilter.isNullOrBlank() -> stringResource(R.string.tag_filter_title, activeTagFilter)
                                 showFavoritesOnly -> stringResource(R.string.favorites_title)
                                 currentFolderId != null -> currentFolder?.name ?: stringResource(R.string.app_name)
                                 else -> stringResource(R.string.app_name)
@@ -338,6 +363,20 @@ fun MainScreen(
                                 contentDescription = stringResource(R.string.close_search)
                             )
                         }
+                    } else if (showTagsView) {
+                        IconButton(onClick = { showTagsView = false }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.back)
+                            )
+                        }
+                    } else if (!activeTagFilter.isNullOrBlank()) {
+                        IconButton(onClick = { onTagFilterChange(null) }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.clear_tag_filter)
+                            )
+                        }
                     } else if (showFavoritesOnly || currentFolderId != null) {
                         IconButton(onClick = {
                             if (showFavoritesOnly) showFavoritesOnly = false else onOpenFolder(currentFolder?.parentId)
@@ -357,7 +396,20 @@ fun MainScreen(
                             }
                         }
                     } else {
-                        IconButton(onClick = { showFavoritesOnly = !showFavoritesOnly }) {
+                        IconButton(onClick = {
+                            showTagsView = !showTagsView
+                            if (showTagsView) showFavoritesOnly = false
+                        }) {
+                            Icon(
+                                Icons.Default.Tag,
+                                contentDescription = stringResource(R.string.tags_title),
+                                tint = if (showTagsView) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        IconButton(onClick = {
+                            showFavoritesOnly = !showFavoritesOnly
+                            if (showFavoritesOnly) showTagsView = false
+                        }) {
                             Icon(
                                 if (showFavoritesOnly) Icons.Default.Star else Icons.Default.StarBorder,
                                 contentDescription = stringResource(R.string.favorites_title)
@@ -371,6 +423,14 @@ fun MainScreen(
                         }
                     }
                     DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.tags_title)) },
+                            onClick = {
+                                showMenu = false
+                                showFavoritesOnly = false
+                                showTagsView = true
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.trash_title)) },
                             onClick = {
@@ -483,117 +543,188 @@ fun MainScreen(
                 modifier = contentModifier,
                 onOpenNote = onOpenNote
             )
-        } else if (showFavoritesOnly) {
-            val favorites = favoriteNotes
-            if (favorites.isEmpty()) {
-                Box(contentModifier, contentAlignment = Alignment.Center) {
-                    EmptyState(
-                        icon = Icons.Default.StarBorder,
-                        title = stringResource(R.string.favorites_empty_title),
-                        subtitle = stringResource(R.string.favorites_empty_subtitle)
+        } else if (showTagsView) {
+            TagsListContent(
+                tags = allTags,
+                modifier = contentModifier,
+                onSelectTag = { tag ->
+                    onTagFilterChange(tag)
+                    showTagsView = false
+                }
+            )
+        } else {
+            Column(modifier = contentModifier) {
+                if (!showFavoritesOnly && (allTags.isNotEmpty() || !activeTagFilter.isNullOrBlank())) {
+                    TagFilterChipsRow(
+                        tags = allTags,
+                        activeTag = activeTagFilter,
+                        onSelectTag = { tag ->
+                            onTagFilterChange(if (tag.equals(activeTagFilter, ignoreCase = true)) null else tag)
+                        },
+                        onClearFilter = { onTagFilterChange(null) },
+                        onOpenAllTags = { showTagsView = true }
                     )
                 }
-            } else {
-                LazyColumn(
-                    modifier = contentModifier,
-                    contentPadding = PaddingValues(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
-                    verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
-                ) {
-                    items(favorites, key = { "fav_${it.id}" }) { note ->
-                        SwipeRevealRow(
-                            allowFavorite = true,
-                            isFavorite = note.favorite,
-                            resetKey = note.id,
-                            cardTag = SwipeRevealTestTags.favoriteCard(note.id),
-                            onAction = { action ->
-                                when (action) {
-                                    SwipeAction.FAVORITE -> toggleFavorite(note)
-                                    SwipeAction.DELETE -> requestDeleteNote(note)
-                                    SwipeAction.NONE -> Unit
+                val bodyModifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                if (!activeTagFilter.isNullOrBlank()) {
+                    if (tagFilteredNotes.isEmpty()) {
+                        Box(bodyModifier, contentAlignment = Alignment.Center) {
+                            EmptyState(
+                                icon = Icons.Default.Tag,
+                                title = stringResource(R.string.tag_filter_empty_title, activeTagFilter),
+                                subtitle = stringResource(R.string.tag_filter_empty_subtitle, activeTagFilter),
+                                action = {
+                                    OutlinedButton(onClick = { onTagFilterChange(null) }) {
+                                        Text(stringResource(R.string.clear_tag_filter))
+                                    }
                                 }
-                            }
-                        ) {
-                            NoteCard(note = note, onClick = { onOpenNote(note.id) })
-                        }
-                    }
-                }
-            }
-        } else if (folders.isEmpty() && notes.isEmpty()) {
-            Box(contentModifier, contentAlignment = Alignment.Center) {
-                EmptyState(
-                    icon = Icons.Default.FolderOpen,
-                    title = stringResource(R.string.empty_folder_title),
-                    subtitle = stringResource(R.string.empty_folder_subtitle),
-                    action = if (currentFolderId == null) {
-                        {
-                            OutlinedButton(onClick = launchEncryptedDbImport) {
-                                Text(stringResource(R.string.import_encrypted_db_local))
-                            }
-                        }
-                    } else null
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = contentModifier,
-                contentPadding = PaddingValues(
-                    start = KapsulaDimens.space3,
-                    end = KapsulaDimens.space3,
-                    top = KapsulaDimens.space2,
-                    bottom = 96.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
-            ) {
-                if (folders.isNotEmpty()) {
-                    item(key = "folders_label") {
-                        Text(
-                            text = stringResource(R.string.folders_label, folders.size),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = KapsulaDimens.space1, top = KapsulaDimens.space1)
-                        )
-                    }
-                    items(folders, key = { "f_${it.id}" }) { folder ->
-                        SwipeRevealRow(
-                            allowFavorite = false,
-                            isFavorite = false,
-                            resetKey = folder.id,
-                            cardTag = SwipeRevealTestTags.folderCard(folder.id),
-                            onAction = { action ->
-                                if (action == SwipeAction.DELETE) requestDeleteFolder(folder)
-                            }
-                        ) {
-                            FolderCard(
-                                folder = folder,
-                                onClick = { onOpenFolder(folder.id) }
                             )
                         }
-                    }
-                }
-                if (notes.isNotEmpty()) {
-                    item(key = "notes_label") {
-                        Text(
-                            text = stringResource(R.string.notes_label, notes.size),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = KapsulaDimens.space1, top = KapsulaDimens.space3)
-                        )
-                    }
-                    items(notes, key = { "n_${it.id}" }) { note ->
-                        SwipeRevealRow(
-                            allowFavorite = true,
-                            isFavorite = note.favorite,
-                            resetKey = note.id,
-                            cardTag = SwipeRevealTestTags.noteCard(note.id),
-                            onAction = { action ->
-                                when (action) {
-                                    SwipeAction.FAVORITE -> toggleFavorite(note)
-                                    SwipeAction.DELETE -> requestDeleteNote(note)
-                                    SwipeAction.NONE -> Unit
+                    } else {
+                        LazyColumn(
+                            modifier = bodyModifier,
+                            contentPadding = PaddingValues(
+                                start = KapsulaDimens.space3,
+                                end = KapsulaDimens.space3,
+                                top = KapsulaDimens.space2,
+                                bottom = 96.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                        ) {
+                            items(tagFilteredNotes, key = { "tag_${it.id}" }) { note ->
+                                SwipeRevealRow(
+                                    allowFavorite = true,
+                                    isFavorite = note.favorite,
+                                    resetKey = note.id,
+                                    cardTag = SwipeRevealTestTags.noteCard(note.id),
+                                    onAction = { action ->
+                                        when (action) {
+                                            SwipeAction.FAVORITE -> toggleFavorite(note)
+                                            SwipeAction.DELETE -> requestDeleteNote(note)
+                                            SwipeAction.NONE -> Unit
+                                        }
+                                    }
+                                ) {
+                                    NoteCard(note = note, onClick = { onOpenNote(note.id) })
                                 }
                             }
+                        }
+                    }
+                } else if (showFavoritesOnly) {
+                    val favorites = favoriteNotes
+                    if (favorites.isEmpty()) {
+                        Box(bodyModifier, contentAlignment = Alignment.Center) {
+                            EmptyState(
+                                icon = Icons.Default.StarBorder,
+                                title = stringResource(R.string.favorites_empty_title),
+                                subtitle = stringResource(R.string.favorites_empty_subtitle)
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = bodyModifier,
+                            contentPadding = PaddingValues(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
+                            verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
                         ) {
-                            NoteCard(note = note, onClick = { onOpenNote(note.id) })
+                            items(favorites, key = { "fav_${it.id}" }) { note ->
+                                SwipeRevealRow(
+                                    allowFavorite = true,
+                                    isFavorite = note.favorite,
+                                    resetKey = note.id,
+                                    cardTag = SwipeRevealTestTags.favoriteCard(note.id),
+                                    onAction = { action ->
+                                        when (action) {
+                                            SwipeAction.FAVORITE -> toggleFavorite(note)
+                                            SwipeAction.DELETE -> requestDeleteNote(note)
+                                            SwipeAction.NONE -> Unit
+                                        }
+                                    }
+                                ) {
+                                    NoteCard(note = note, onClick = { onOpenNote(note.id) })
+                                }
+                            }
+                        }
+                    }
+                } else if (folders.isEmpty() && notes.isEmpty()) {
+                    Box(bodyModifier, contentAlignment = Alignment.Center) {
+                        EmptyState(
+                            icon = Icons.Default.FolderOpen,
+                            title = stringResource(R.string.empty_folder_title),
+                            subtitle = stringResource(R.string.empty_folder_subtitle),
+                            action = if (currentFolderId == null) {
+                                {
+                                    OutlinedButton(onClick = launchEncryptedDbImport) {
+                                        Text(stringResource(R.string.import_encrypted_db_local))
+                                    }
+                                }
+                            } else null
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = bodyModifier,
+                        contentPadding = PaddingValues(
+                            start = KapsulaDimens.space3,
+                            end = KapsulaDimens.space3,
+                            top = KapsulaDimens.space2,
+                            bottom = 96.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                    ) {
+                        if (folders.isNotEmpty()) {
+                            item(key = "folders_label") {
+                                Text(
+                                    text = stringResource(R.string.folders_label, folders.size),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = KapsulaDimens.space1, top = KapsulaDimens.space1)
+                                )
+                            }
+                            items(folders, key = { "f_${it.id}" }) { folder ->
+                                SwipeRevealRow(
+                                    allowFavorite = false,
+                                    isFavorite = false,
+                                    resetKey = folder.id,
+                                    cardTag = SwipeRevealTestTags.folderCard(folder.id),
+                                    onAction = { action ->
+                                        if (action == SwipeAction.DELETE) requestDeleteFolder(folder)
+                                    }
+                                ) {
+                                    FolderCard(
+                                        folder = folder,
+                                        onClick = { onOpenFolder(folder.id) }
+                                    )
+                                }
+                            }
+                        }
+                        if (notes.isNotEmpty()) {
+                            item(key = "notes_label") {
+                                Text(
+                                    text = stringResource(R.string.notes_label, notes.size),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = KapsulaDimens.space1, top = KapsulaDimens.space3)
+                                )
+                            }
+                            items(notes, key = { "n_${it.id}" }) { note ->
+                                SwipeRevealRow(
+                                    allowFavorite = true,
+                                    isFavorite = note.favorite,
+                                    resetKey = note.id,
+                                    cardTag = SwipeRevealTestTags.noteCard(note.id),
+                                    onAction = { action ->
+                                        when (action) {
+                                            SwipeAction.FAVORITE -> toggleFavorite(note)
+                                            SwipeAction.DELETE -> requestDeleteNote(note)
+                                            SwipeAction.NONE -> Unit
+                                        }
+                                    }
+                                ) {
+                                    NoteCard(note = note, onClick = { onOpenNote(note.id) })
+                                }
+                            }
                         }
                     }
                 }
@@ -872,6 +1003,136 @@ private fun SearchResultsContent(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagFilterChipsRow(
+    tags: List<TagInfo>,
+    activeTag: String?,
+    onSelectTag: (String) -> Unit,
+    onClearFilter: () -> Unit,
+    onOpenAllTags: () -> Unit
+) {
+    val normalizedActive = activeTag?.trim()?.removePrefix("#")?.lowercase()
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space1),
+        horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+    ) {
+        if (!normalizedActive.isNullOrEmpty()) {
+            item(key = "clear_tag_filter") {
+                FilterChip(
+                    selected = true,
+                    onClick = onClearFilter,
+                    label = { Text("#$normalizedActive") },
+                    trailingIcon = {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = stringResource(R.string.clear_tag_filter),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                )
+            }
+        }
+        items(tags, key = { "chip_${it.tag}" }) { info ->
+            val isSelected = info.tag == normalizedActive
+            if (!isSelected) {
+                FilterChip(
+                    selected = false,
+                    onClick = { onSelectTag(info.tag) },
+                    label = { Text("#${info.tag} (${info.count})") }
+                )
+            }
+        }
+        item(key = "all_tags_chip") {
+            FilterChip(
+                selected = false,
+                onClick = onOpenAllTags,
+                label = { Text(stringResource(R.string.all_tags_chip)) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Default.Tag,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun TagsListContent(
+    tags: List<TagInfo>,
+    modifier: Modifier,
+    onSelectTag: (String) -> Unit
+) {
+    if (tags.isEmpty()) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            EmptyState(
+                icon = Icons.Default.Tag,
+                title = stringResource(R.string.tags_empty_title),
+                subtitle = stringResource(R.string.tags_empty_subtitle)
+            )
+        }
+    } else {
+        LazyColumn(
+            modifier = modifier,
+            contentPadding = PaddingValues(
+                start = KapsulaDimens.space3,
+                end = KapsulaDimens.space3,
+                top = KapsulaDimens.space2,
+                bottom = 96.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+        ) {
+            items(tags, key = { "tag_row_${it.tag}" }) { info ->
+                KapsulaCard(
+                    onClick = { onSelectTag(info.tag) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.Tag,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(KapsulaDimens.space3))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "#${info.tag}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(R.string.tag_note_count, info.count),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

@@ -396,4 +396,15 @@
     <string name="mentioned_in">Упоминается в</string>
     <string name="wiki_link_not_found">Заметка «%1$s» не найдена</string>
     <string name="wiki_link_open">Открыть %1$s</string>
+
+    <!-- Tags -->
+    <string name="tags_title">Теги</string>
+    <string name="tag_filter_title">#%1$s</string>
+    <string name="tag_note_count">Заметок: %1$d</string>
+    <string name="clear_tag_filter">Сбросить фильтр</string>
+    <string name="tags_empty_title">Пока нет тегов</string>
+    <string name="tags_empty_subtitle">Добавьте #теги в любую заметку, чтобы фильтровать по ним</string>
+    <string name="tag_filter_empty_title">Нет заметок с тегом #%1$s</string>
+    <string name="tag_filter_empty_subtitle">Здесь появятся заметки с тегом #%1$s</string>
+    <string name="all_tags_chip">Все теги</string>
 </resources>

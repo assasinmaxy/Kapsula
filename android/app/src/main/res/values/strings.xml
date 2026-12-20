@@ -394,4 +394,15 @@
     <string name="mentioned_in">Mentioned in</string>
     <string name="wiki_link_not_found">Note "%1$s" not found</string>
     <string name="wiki_link_open">Open %1$s</string>
+
+    <!-- Tags -->
+    <string name="tags_title">Tags</string>
+    <string name="tag_filter_title">#%1$s</string>
+    <string name="tag_note_count">Notes: %1$d</string>
+    <string name="clear_tag_filter">Clear filter</string>
+    <string name="tags_empty_title">No tags yet</string>
+    <string name="tags_empty_subtitle">Add #tags inside any note to organize and filter them</string>
+    <string name="tag_filter_empty_title">No notes with #%1$s</string>
+    <string name="tag_filter_empty_subtitle">Notes containing #%1$s will appear here</string>
+    <string name="all_tags_chip">All tags</string>
 </resources>

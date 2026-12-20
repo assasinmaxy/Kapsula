@@ -84,6 +84,7 @@ class MainActivity : FragmentActivity() {
                 ) {
                     var screenType by rememberSaveable { mutableStateOf("lock") }
                     var currentFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+                    var activeTagFilter by rememberSaveable { mutableStateOf<String?>(null) }
                     var activeNoteId by rememberSaveable { mutableStateOf<String?>(null) }
                     var noteBackStack by rememberSaveable { mutableStateOf(listOf<String>()) }
                     var returnFolderId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -155,6 +156,8 @@ class MainActivity : FragmentActivity() {
                                 repo = app.repository,
                                 importExport = app.importExport,
                                 currentFolderId = currentFolderId,
+                                activeTagFilter = activeTagFilter,
+                                onTagFilterChange = { activeTagFilter = it },
                                 onOpenFolder = { folderId ->
                                     currentFolderId = folderId
                                     screenType = "browser"
@@ -214,6 +217,11 @@ class MainActivity : FragmentActivity() {
                                                 openNoteInEdit = false
                                                 editorScrollIndex = 0
                                             }
+                                        },
+                                        onTagClick = { tag ->
+                                            activeTagFilter = tag.trim().removePrefix("#").lowercase().takeIf { it.isNotEmpty() }
+                                            currentFolderId = returnFolderId
+                                            screenType = "browser"
                                         },
                                         onBack = {
                                             if (noteBackStack.isNotEmpty()) {
