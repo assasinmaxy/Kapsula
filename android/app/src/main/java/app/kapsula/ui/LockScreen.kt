@@ -429,6 +429,22 @@ private fun OnboardingFlow(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Spacer(Modifier.height(KapsulaDimens.space3))
+        if (step == 0) {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    stringResource(R.string.onboarding_roles_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(KapsulaDimens.space3)
+                )
+            }
+        }
         Spacer(Modifier.height(KapsulaDimens.space4))
 
         when (step) {

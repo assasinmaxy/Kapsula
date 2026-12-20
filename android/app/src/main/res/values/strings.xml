@@ -22,12 +22,13 @@
     <!-- Lock & Onboarding -->
     <string name="welcome_title">Welcome to Kapsula</string>
     <string name="welcome_subtitle">All notes are encrypted locally with AES-256. The sync server never receives your key or password and cannot read your data.</string>
+    <string name="onboarding_roles_hint">Kapsula has two different secrets — don\'t confuse them:\n- Vault password — encrypts your notes themselves. You choose it when creating the vault; it is required to decrypt notes and the encrypted backup archive. Keep it somewhere safe — without it the data cannot be recovered.\n- PIN code — only unlocks the app on this phone (quick entry instead of fingerprint). It does not encrypt notes and is not needed on another device.</string>
     <string name="create_new_vault">Create new vault</string>
     <string name="existing_key_prompt">Already have a key from another device?</string>
     <string name="paste_key_label">Paste key (KAPSULA-ENC-1-... or KAPSULA-1-...)</string>
     <string name="key_password_optional_label">Key password (optional, recommended)</string>
-    <string name="create_vault_password_title">Set a vault encryption password</string>
-    <string name="create_vault_password_desc">This password protects your key file and encrypted database archive. Even with the key, the archive cannot be decrypted without this password.</string>
+    <string name="create_vault_password_title">Set a vault password</string>
+    <string name="create_vault_password_desc">The vault password is your main password. It encrypts your notes and the key file. Without it, notes and the encrypted backup archive cannot be decrypted, even with the key file. Remember it and keep it separate from the phone.</string>
     <string name="vault_password_required_label">Vault password (min. 6 characters)</string>
     <string name="vault_password_repeat_label">Repeat vault password</string>
     <string name="vault_password_too_short">Password must be at least 6 characters</string>
@@ -53,7 +54,7 @@
     <string name="key_backup_email_body_plain">Kapsula Access Key\n\nYour key:\n%1$s\n\n---\nFor advanced users (open the database without the app):\n\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"%1$s\" -in kapsula-vault.enc -out kapsula-vault.json</string>
     <string name="email_client_not_found">No email app found</string>
     <string name="key_saved_continue">I saved the key, continue</string>
-    <string name="set_pin_subtitle">Set a PIN code (fallback for fingerprint unlock)</string>
+    <string name="set_pin_subtitle">Set a PIN code for quick app unlock on this phone (fallback for fingerprint). This is NOT the vault password: the PIN does not encrypt notes and works only on this device.</string>
     <string name="pin_label">PIN code (at least 4 digits)</string>
     <string name="pin_repeat_label">Repeat PIN code</string>
     <string name="pin_too_short">PIN must be at least 4 characters</string>

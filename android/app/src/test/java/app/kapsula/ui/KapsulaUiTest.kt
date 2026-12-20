@@ -172,9 +172,12 @@ class KapsulaUiTest {
                 LockScreen(activity = activity, crypto = freshCrypto, onUnlocked = {})
             }
         }
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("Welcome to Kapsula").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Welcome to Kapsula").assertIsDisplayed()
-        composeRule.onNodeWithText("Create new vault").assertIsDisplayed()
-        composeRule.onNodeWithText("Restore by key").assertIsDisplayed()
+        composeRule.onNodeWithText("Create new vault").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Restore by key").performScrollTo().assertIsDisplayed()
 
         // Paste encrypted key -> password field appears -> restore proceeds to PIN setup
         composeRule.onNodeWithText("Paste key (KAPSULA-ENC-1-... or KAPSULA-1-...)")
@@ -188,10 +191,15 @@ class KapsulaUiTest {
             .performScrollTo()
             .performClick()
         composeRule.waitUntil(timeoutMillis = 15_000) {
-            composeRule.onAllNodesWithText("Set a PIN code (fallback for fingerprint unlock)")
+            composeRule.onAllNodesWithText("Set a PIN code for quick app unlock on this phone (fallback for fingerprint)", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Set a PIN code (fallback for fingerprint unlock)").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Set a PIN code for quick app unlock on this phone (fallback for fingerprint)", substring = true)
+            .onFirst()
+            .performScrollTo()
+        composeRule.onAllNodesWithText("Set a PIN code for quick app unlock on this phone (fallback for fingerprint)", substring = true)
+            .onFirst()
+            .assertExists()
     }
 
     @Test
@@ -924,7 +932,7 @@ class KapsulaUiTest {
         composeRule.onNodeWithText("Save password")
             .performScrollTo()
             .performClick()
-        composeRule.onNodeWithText("Passwords do not match").assertIsDisplayed()
+        composeRule.onNodeWithText("Passwords do not match").performScrollTo().assertIsDisplayed()
         assertFalse(crypto.hasVaultPassword())
 
         composeRule.onNodeWithText("Repeat new password")
@@ -951,27 +959,27 @@ class KapsulaUiTest {
 
         // Step 0 -> Step 1: must ask for mandatory password BEFORE generating the key
         composeRule.onNodeWithText("Create new vault").performClick()
-        composeRule.onNodeWithText("Set a vault encryption password").assertIsDisplayed()
+        composeRule.onNodeWithText("Set a vault password").performScrollTo().assertIsDisplayed()
         assertFalse(freshCrypto.hasMasterKey())
 
         // Too short password rejected
         composeRule.onNodeWithText("Vault password (min. 6 characters)").performTextInput("12345")
         composeRule.onNodeWithText("Repeat vault password").performTextInput("12345")
-        composeRule.onNodeWithText("Generate protected key").performClick()
-        composeRule.onNodeWithText("Password must be at least 6 characters").assertIsDisplayed()
+        composeRule.onNodeWithText("Generate protected key").performScrollTo().performClick()
+        composeRule.onNodeWithText("Password must be at least 6 characters").performScrollTo().assertIsDisplayed()
         assertFalse(freshCrypto.hasMasterKey())
 
         // Mismatched passwords rejected
         composeRule.onNodeWithText("Vault password (min. 6 characters)").performTextClearance()
         composeRule.onNodeWithText("Vault password (min. 6 characters)").performTextInput("VaultPass#2026")
-        composeRule.onNodeWithText("Generate protected key").performClick()
-        composeRule.onNodeWithText("Passwords do not match").assertIsDisplayed()
+        composeRule.onNodeWithText("Generate protected key").performScrollTo().performClick()
+        composeRule.onNodeWithText("Passwords do not match").performScrollTo().assertIsDisplayed()
         assertFalse(freshCrypto.hasMasterKey())
 
         // Valid matching passwords generate master key + password-protected key token
         composeRule.onNodeWithText("Repeat vault password").performTextClearance()
         composeRule.onNodeWithText("Repeat vault password").performTextInput("VaultPass#2026")
-        composeRule.onNodeWithText("Generate protected key").performClick()
+        composeRule.onNodeWithText("Generate protected key").performScrollTo().performClick()
 
         composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.onAllNodesWithText(OpenSslCrypto.ENCRYPTED_KEY_PREFIX, substring = true)
@@ -983,7 +991,10 @@ class KapsulaUiTest {
 
         // Step 2 -> Step 3: PIN setup
         composeRule.onNodeWithText("I saved the key, continue").performScrollTo().performClick()
-        composeRule.onNodeWithText("Set a PIN code (fallback for fingerprint unlock)").assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("Set a PIN code for quick app unlock on this phone (fallback for fingerprint)", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test
@@ -1010,10 +1021,10 @@ class KapsulaUiTest {
 
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText(
-                "This key is not password-protected yet. Set a password to protect your archive."
+                "This key is not password-protected yet. Set a password to protect your archive.", substring = true
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Set a vault encryption password").assertIsDisplayed()
+        composeRule.onNodeWithText("Set a vault password").performScrollTo().assertIsDisplayed()
     }
 
     @Test

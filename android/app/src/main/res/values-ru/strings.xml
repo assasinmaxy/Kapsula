@@ -22,12 +22,13 @@
     <!-- Lock & Onboarding -->
     <string name="welcome_title">Добро пожаловать в Капсулу</string>
     <string name="welcome_subtitle">Все заметки шифруются локально ключом AES-256. Сервер синхронизации не получает ваш ключ или пароль и не может прочитать данные.</string>
+    <string name="onboarding_roles_hint">В «Капсуле» есть два разных пароля — не перепутайте:\n- Пароль хранилища — шифрует сами заметки. Его вы придумываете при создании хранилища; он нужен, чтобы расшифровать заметки и архив резервной копии. Храните его в надёжном месте — без него данные не восстановить.\n- PIN-код — только чтобы открыть приложение на этом телефоне (быстрый вход, вместо отпечатка пальца). Он не шифрует заметки и на другом устройстве не нужен.</string>
     <string name="create_new_vault">Создать новое хранилище</string>
     <string name="existing_key_prompt">Уже есть ключ от другого устройства?</string>
     <string name="paste_key_label">Вставьте ключ (KAPSULA-ENC-1-... или KAPSULA-1-...)</string>
     <string name="key_password_optional_label">Пароль на ключ и БД (необязательно, рекомендуется)</string>
-    <string name="create_vault_password_title">Задайте пароль шифрования</string>
-    <string name="create_vault_password_desc">Этот пароль защищает файл ключа и зашифрованный архив БД. Без этого пароля невозможно расшифровать архив, даже имея ключ.</string>
+    <string name="create_vault_password_title">Задайте пароль хранилища</string>
+    <string name="create_vault_password_desc">Пароль хранилища — это главный пароль. Он шифрует ваши заметки и файл ключа. Без него невозможно расшифровать заметки и резервную копию, даже имея файл ключа. Запомните его и храните отдельно от телефона.</string>
     <string name="vault_password_required_label">Пароль хранилища (минимум 6 символов)</string>
     <string name="vault_password_repeat_label">Повторите пароль хранилища</string>
     <string name="vault_password_too_short">Пароль должен содержать не менее 6 символов</string>
@@ -53,7 +54,7 @@
     <string name="key_backup_email_body_plain">Ключ доступа к приложению «Капсула»\n\nВаш ключ:\n%1$s\n\n---\nДля продвинутых пользователей (открыть базу без приложения):\n\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"%1$s\" -in kapsula-vault.enc -out kapsula-vault.json</string>
     <string name="email_client_not_found">Почтовый клиент не найден</string>
     <string name="key_saved_continue">Я сохранил ключ, продолжить</string>
-    <string name="set_pin_subtitle">Задайте PIN-код (запасной вариант к отпечатку пальца)</string>
+    <string name="set_pin_subtitle">Задайте PIN-код для быстрого входа в приложение на этом телефоне (запасной вариант к отпечатку пальца). Это НЕ пароль хранилища: PIN не шифрует заметки и действует только на этом устройстве.</string>
     <string name="pin_label">PIN-код (минимум 4 цифры)</string>
     <string name="pin_repeat_label">Повторите PIN-код</string>
     <string name="pin_too_short">PIN должен содержать не менее 4 символов</string>
