@@ -354,4 +354,20 @@
     <string name="cloud_err_invalid_server_url">Неверный адрес сервера</string>
     <string name="cloud_server_url_label">Адрес облака</string>
     <string name="cloud_server_url_placeholder">http://kiselev.sytes.net:8099</string>
+
+    <!-- Settings sections & About -->
+    <string name="settings_section_sync">Синхронизация</string>
+    <string name="settings_section_sync_desc">Режим синхронизации, облако, сервер, зашифрованная БД</string>
+    <string name="settings_section_security">Безопасность</string>
+    <string name="settings_section_security_desc">Пароль хранилища, биометрия, ключ шифрования</string>
+    <string name="settings_section_backups">Бэкапы и заметки</string>
+    <string name="settings_section_backups_desc">Лимит бэкапов, экспорт всех заметок</string>
+    <string name="settings_about">О приложении</string>
+    <string name="settings_about_desc">Версия, проект и релизы на GitHub</string>
+    <string name="about_title">Kapsula</string>
+    <string name="about_version">Версия %1$s</string>
+    <string name="about_hint">Kapsula можно скачать на GitHub</string>
+    <string name="about_github_project">Проект на GitHub</string>
+    <string name="about_github_releases">Все релизы</string>
+    <string name="about_open_link_failed">Не удалось открыть ссылку</string>
 </resources>

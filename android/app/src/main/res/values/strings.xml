@@ -352,4 +352,20 @@
     <string name="cloud_err_invalid_server_url">Invalid server URL</string>
     <string name="cloud_server_url_label">Cloud server URL</string>
     <string name="cloud_server_url_placeholder">http://kiselev.sytes.net:8099</string>
+
+    <!-- Settings sections & About -->
+    <string name="settings_section_sync">Sync</string>
+    <string name="settings_section_sync_desc">Sync mode, cloud, server, encrypted DB</string>
+    <string name="settings_section_security">Security</string>
+    <string name="settings_section_security_desc">Vault password, biometrics, encryption key</string>
+    <string name="settings_section_backups">Backups &amp; notes</string>
+    <string name="settings_section_backups_desc">Backup limit, export all notes</string>
+    <string name="settings_about">About</string>
+    <string name="settings_about_desc">Version, GitHub project and releases</string>
+    <string name="about_title">Kapsula</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_hint">You can download Kapsula from GitHub</string>
+    <string name="about_github_project">Project on GitHub</string>
+    <string name="about_github_releases">All releases</string>
+    <string name="about_open_link_failed">Could not open link</string>
 </resources>

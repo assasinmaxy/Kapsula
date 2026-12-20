@@ -225,6 +225,8 @@ class KapsulaUiScreenshotTest {
                 )
             }
         }
+        composeRule.onNodeWithText("Sync").performClick()
+        composeRule.onNodeWithText("My server").performClick()
         composeRule.onNodeWithText("Test").assertIsDisplayed().assertHasClickAction()
         composeRule.onNodeWithText("Save").assertIsDisplayed().assertHasClickAction()
         saveScreenshot("05_settings_light.png")
@@ -245,6 +247,8 @@ class KapsulaUiScreenshotTest {
                 )
             }
         }
+        composeRule.onNodeWithText("Sync").performClick()
+        composeRule.onNodeWithText("My server").performClick()
         composeRule.onNodeWithText("Test").assertIsDisplayed().assertHasClickAction()
         composeRule.onNodeWithText("Save").assertIsDisplayed().assertHasClickAction()
         saveScreenshot("06_settings_dark.png")

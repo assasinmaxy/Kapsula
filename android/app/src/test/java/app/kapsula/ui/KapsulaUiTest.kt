@@ -897,19 +897,22 @@ class KapsulaUiTest {
         }
 
         composeRule.onNodeWithText("Settings").assertIsDisplayed()
+        composeRule.onNodeWithText("Sync").performClick()
         composeRule.onNodeWithText("Encrypted database sync").assertIsDisplayed()
         composeRule.onNodeWithText("Do not sync").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("My server").performScrollTo().performClick()
         composeRule.onNodeWithText("Download encrypted DB from server").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Export encrypted DB (.enc)").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Import encrypted DB (.enc)").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Vault & backup password (OpenSSL)").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Security & backups").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Save key to file").performScrollTo().assertIsDisplayed()
 
         // Server token field is offered (optional) for servers that require Bearer auth
         composeRule.onNodeWithText("Server token (optional)").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Server URL or IP").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithText("Security").performClick()
+        composeRule.onNodeWithText("Vault & backup password (OpenSSL)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Save key to file").performScrollTo().assertIsDisplayed()
 
         // Password validation: mismatch shows error; matching valid password updates crypto and schedules re-upload
         composeRule.onNodeWithText("New vault password (min. 6 characters)")
