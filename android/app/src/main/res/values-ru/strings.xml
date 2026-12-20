@@ -423,4 +423,10 @@
     <string name="delete_template">Удалить шаблон</string>
     <string name="new_note_from_template_title">Новая заметка из шаблона</string>
     <string name="template_placeholders_hint">Поддерживаются {{date}}, {{time}}, {{title}}</string>
+
+    <!-- Share & Quick Note Widget -->
+    <string name="shared_note_title">Общая заметка</string>
+    <string name="share_create_failed">Не удалось создать заметку</string>
+    <string name="widget_quick_note_label">Быстрая заметка</string>
+    <string name="widget_quick_note_description">Создать новую заметку в Kapsula</string>
 </resources>

@@ -421,4 +421,10 @@
     <string name="delete_template">Delete template</string>
     <string name="new_note_from_template_title">New note from template</string>
     <string name="template_placeholders_hint">Supports {{date}}, {{time}}, {{title}}</string>
+
+    <!-- Share & Quick Note Widget -->
+    <string name="shared_note_title">Shared note</string>
+    <string name="share_create_failed">Could not create note</string>
+    <string name="widget_quick_note_label">New note</string>
+    <string name="widget_quick_note_description">Create a new note in Kapsula</string>
 </resources>

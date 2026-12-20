@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,10 +39,18 @@ import app.kapsula.ui.SettingsScreen
 import app.kapsula.ui.TrashScreen
 
 class MainActivity : FragmentActivity() {
+    private var pendingAction by mutableStateOf<PendingLaunchAction?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as KapsulaApp
+
+        pendingAction = if (savedInstanceState == null) {
+            LaunchIntentParser.parse(intent, getString(R.string.shared_note_title))
+        } else {
+            restorePendingAction(savedInstanceState)
+        }
 
         val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         val screenLockReceiver = object : BroadcastReceiver() {
@@ -131,6 +140,36 @@ class MainActivity : FragmentActivity() {
                     DisposableEffect(resumeScreen) {
                         if (resumeScreen == "lock") resumeScreen = "browser"
                         onDispose {}
+                    }
+
+                    val activePending = pendingAction
+                    LaunchedEffect(screenType, activePending) {
+                        if (activePending != null && screenType != "lock" && app.crypto.isKeyLoaded()) {
+                            pendingAction = null
+                            val result = when (activePending) {
+                                is PendingLaunchAction.Share -> runCatching {
+                                    app.repository.createNote(null, activePending.title, activePending.content)
+                                }
+                                PendingLaunchAction.QuickNote -> runCatching {
+                                    app.repository.createNote(null, "", "")
+                                }
+                            }
+                            result.onSuccess { created ->
+                                currentFolderId = null
+                                noteBackStack = emptyList()
+                                activeNoteId = created.id
+                                returnFolderId = null
+                                openNoteInEdit = true
+                                editorScrollIndex = 0
+                                screenType = "editor"
+                            }.onFailure {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    getString(R.string.share_create_failed),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
                     }
 
                     when (screenType) {
@@ -258,7 +297,48 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        LaunchIntentParser.parse(intent, getString(R.string.shared_note_title))?.let {
+            pendingAction = it
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        when (val action = pendingAction) {
+            is PendingLaunchAction.Share -> {
+                outState.putString(STATE_PENDING_KIND, PENDING_KIND_SHARE)
+                outState.putString(STATE_PENDING_TITLE, action.title)
+                outState.putString(STATE_PENDING_CONTENT, action.content)
+            }
+            PendingLaunchAction.QuickNote -> {
+                outState.putString(STATE_PENDING_KIND, PENDING_KIND_QUICK_NOTE)
+            }
+            null -> Unit
+        }
+    }
+
+    private fun restorePendingAction(savedInstanceState: Bundle): PendingLaunchAction? {
+        return when (savedInstanceState.getString(STATE_PENDING_KIND)) {
+            PENDING_KIND_SHARE -> {
+                val title = savedInstanceState.getString(STATE_PENDING_TITLE) ?: getString(R.string.shared_note_title)
+                val content = savedInstanceState.getString(STATE_PENDING_CONTENT) ?: return null
+                PendingLaunchAction.Share(title = title, content = content)
+            }
+            PENDING_KIND_QUICK_NOTE -> PendingLaunchAction.QuickNote
+            else -> null
+        }
+    }
+
     companion object {
+        private const val STATE_PENDING_KIND = "pending_launch_kind"
+        private const val STATE_PENDING_TITLE = "pending_launch_title"
+        private const val STATE_PENDING_CONTENT = "pending_launch_content"
+        private const val PENDING_KIND_SHARE = "share"
+        private const val PENDING_KIND_QUICK_NOTE = "quick_note"
+
         /** Incremented when the vault must re-lock after returning from background. */
         @Volatile
         var vaultLockedSignal: Int = 0

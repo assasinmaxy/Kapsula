@@ -121,7 +121,9 @@ class KapsulaUiTest {
     @After
     fun tearDown() {
         runCatching { composeRule.waitForIdle() }
-        db.close()
+        // Do not close the in-memory Room DB here: Compose's collectAsState flows
+        // (released asynchronously by Robolectric's main looper after the test)
+        // can still query it, causing flaky "connection pool has been closed".
     }
 
     @Test

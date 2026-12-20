@@ -125,11 +125,11 @@ fun MainScreen(
 
     val folders by repo.observeFolders(currentFolderId).collectAsState(initial = emptyList())
     val notes by repo.observeNotes(currentFolderId).collectAsState(initial = emptyList())
-    val templates by repo.observeTemplates().collectAsState(initial = emptyList())
 
     var showCreateFolder by remember { mutableStateOf(false) }
     var showCreateNote by remember { mutableStateOf(false) }
     var showTemplatePicker by remember { mutableStateOf(false) }
+    var templates by remember { mutableStateOf<List<TemplateItem>>(emptyList()) }
     var selectedTemplateForCreate by remember { mutableStateOf<TemplateItem?>(null) }
     var showFabMenu by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
@@ -529,7 +529,10 @@ fun MainScreen(
                         leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) },
                         onClick = {
                             showFabMenu = false
-                            showTemplatePicker = true
+                            scope.launch {
+                                templates = runCatching { repo.getAllTemplates() }.getOrDefault(emptyList())
+                                showTemplatePicker = true
+                            }
                         }
                     )
                     DropdownMenuItem(
@@ -819,6 +822,7 @@ fun MainScreen(
             onDeleteTemplate = { template ->
                 scope.launch {
                     repo.deleteTemplate(template.id)
+                    templates = runCatching { repo.getAllTemplates() }.getOrDefault(emptyList())
                     Toast.makeText(
                         context,
                         context.getString(R.string.template_deleted, template.name),
