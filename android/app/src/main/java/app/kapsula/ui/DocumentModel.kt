@@ -659,34 +659,31 @@ object MarkdownDocument {
     }
 
     /**
-     * Inserts an empty editable paragraph around structured blocks (code, tables,
-     * images, audio, dividers) and between any two adjacent non-paragraph blocks
-     * so text can always be typed between any elements, ensures a trailing text
-     * block after non-text blocks, and collapses consecutive empty paragraphs
-     * into one. Empty paragraphs serialize to nothing, leaving the stored
-     * Markdown unchanged.
+     * Ensures an editable PARAGRAPH block exists before and after every block:
+     * - If the list is empty, returns a single empty PARAGRAPH.
+     * - The first block is always a PARAGRAPH (prepends an empty one if needed).
+     * - An empty PARAGRAPH is inserted between any two adjacent blocks
+     *   (including adjacent lists or adjacent non-empty paragraphs).
+     * - The last block is always a PARAGRAPH (appends an empty one if needed).
+     * - Consecutive empty PARAGRAPH blocks are collapsed into one.
+     * Empty paragraphs serialize to nothing, leaving the stored Markdown unchanged.
      */
     fun ensureTextBlocks(blocks: List<MdBlock>): List<MdBlock> {
-        fun isStructured(kind: BlockKind): Boolean = kind == BlockKind.CODE ||
-            kind == BlockKind.TABLE ||
-            kind == BlockKind.IMAGE || kind == BlockKind.AUDIO || kind == BlockKind.DIVIDER
+        fun isEmptyField(block: MdBlock): Boolean =
+            block.kind == BlockKind.PARAGRAPH && block.text.isBlank()
         if (blocks.isEmpty()) return listOf(MdBlock(BlockKind.PARAGRAPH))
-        val out = mutableListOf<MdBlock>()
+        val out = ArrayList<MdBlock>(blocks.size * 2 + 1)
         for (block in blocks) {
             if (out.isEmpty()) {
-                if (isStructured(block.kind)) {
+                if (block.kind != BlockKind.PARAGRAPH) {
                     out.add(MdBlock(BlockKind.PARAGRAPH))
                 }
-            } else if (
-                out.last().kind != BlockKind.PARAGRAPH &&
-                block.kind != BlockKind.PARAGRAPH &&
-                !(out.last().isList && block.isList)
-            ) {
+            } else if (!isEmptyField(out.last()) && !isEmptyField(block)) {
                 out.add(MdBlock(BlockKind.PARAGRAPH))
             }
             out.add(block)
         }
-        if (out.isEmpty() || !out.last().isPlainText) {
+        if (out.isEmpty() || out.last().kind != BlockKind.PARAGRAPH) {
             out.add(MdBlock(BlockKind.PARAGRAPH))
         }
         return mergeAdjacentEmptyParagraphs(out)

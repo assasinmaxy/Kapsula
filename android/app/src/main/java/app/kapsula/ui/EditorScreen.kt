@@ -1158,7 +1158,7 @@ internal fun PreviewContent(
             }
         }
         Spacer(Modifier.height(KapsulaDimens.space3))
-        if (blocks.isEmpty()) {
+        if (blocks.isEmpty() || blocks.all { it.kind == BlockKind.PARAGRAPH && it.text.isBlank() }) {
             Text(
                 text = stringResource(R.string.empty_note_hint),
                 style = MaterialTheme.typography.bodyMedium,
@@ -1215,14 +1215,14 @@ private fun MarkdownBlocksView(
     Column {
         var lastRenderedBlock: MdBlock? = null
         blocks.forEach { block ->
-            val rendersNothing = block.kind == BlockKind.IMAGE && bitmaps[block.imageId] == null
-            if (!rendersNothing) {
-                val spacing = computePreviewBlockSpacing(lastRenderedBlock, block)
-                if (spacing > 0.dp) {
-                    Spacer(Modifier.height(spacing))
-                }
-                lastRenderedBlock = block
+            val rendersNothing = (block.kind == BlockKind.IMAGE && bitmaps[block.imageId] == null) ||
+                (block.kind == BlockKind.PARAGRAPH && block.text.isBlank())
+            if (rendersNothing) return@forEach
+            val spacing = computePreviewBlockSpacing(lastRenderedBlock, block)
+            if (spacing > 0.dp) {
+                Spacer(Modifier.height(spacing))
             }
+            lastRenderedBlock = block
             when (block.kind) {
                 BlockKind.HEADING_1 -> Text(
                     text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick),
@@ -2419,71 +2419,74 @@ private fun BlockEditorItem(
                     )
                 }
             }
-            // Block action menu (lock, convert, delete)
-            Box {
-                IconButton(
-                    onClick = { if (menuExpanded) onMenuDismiss() else onMenuClick() },
-                    modifier = Modifier
-                        .size(KapsulaDimens.touchTarget)
-                        .semantics { contentDescription = "Block actions" }
-                ) {
-                    Icon(
-                        Icons.Default.MoreVert,
-                        contentDescription = null,
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = onMenuDismiss) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (locked) stringResource(R.string.unlock_block)
-                                else stringResource(R.string.lock_block)
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                if (locked) Icons.Default.LockOpen else Icons.Default.Lock,
-                                contentDescription = null
-                            )
-                        },
-                        onClick = {
-                            onMenuDismiss()
-                            onToggleLock()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.style_heading_1)) },
-                        enabled = !locked,
-                        onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.HEADING_1) } }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.style_heading_2)) },
-                        enabled = !locked,
-                        onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.HEADING_2) } }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.style_paragraph)) },
-                        enabled = !locked,
-                        onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.PARAGRAPH) } }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.style_quote)) },
-                        enabled = !locked,
-                        onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.QUOTE) } }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.style_code)) },
-                        enabled = !locked,
-                        onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.CODE) } }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.delete_block)) },
-                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                        enabled = !locked,
-                        onClick = { if (!locked) { onMenuDismiss(); onDelete() } }
-                    )
+            // Block action menu (lock, convert, delete) — hidden for empty separator paragraph fields
+            val isEmptyParagraphField = block.kind == BlockKind.PARAGRAPH && block.text.isEmpty()
+            if (!isEmptyParagraphField) {
+                Box {
+                    IconButton(
+                        onClick = { if (menuExpanded) onMenuDismiss() else onMenuClick() },
+                        modifier = Modifier
+                            .size(KapsulaDimens.touchTarget)
+                            .semantics { contentDescription = "Block actions" }
+                    ) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = onMenuDismiss) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (locked) stringResource(R.string.unlock_block)
+                                    else stringResource(R.string.lock_block)
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    if (locked) Icons.Default.LockOpen else Icons.Default.Lock,
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                onMenuDismiss()
+                                onToggleLock()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.style_heading_1)) },
+                            enabled = !locked,
+                            onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.HEADING_1) } }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.style_heading_2)) },
+                            enabled = !locked,
+                            onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.HEADING_2) } }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.style_paragraph)) },
+                            enabled = !locked,
+                            onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.PARAGRAPH) } }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.style_quote)) },
+                            enabled = !locked,
+                            onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.QUOTE) } }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.style_code)) },
+                            enabled = !locked,
+                            onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.CODE) } }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.delete_block)) },
+                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                            enabled = !locked,
+                            onClick = { if (!locked) { onMenuDismiss(); onDelete() } }
+                        )
+                    }
                 }
             }
         }

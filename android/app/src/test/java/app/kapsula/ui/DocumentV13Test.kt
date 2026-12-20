@@ -337,7 +337,13 @@ class DocumentV13Test {
         assertTrue(markdown.endsWith("\n\nAfter"))
         val reparsed = MarkdownDocument.ensureTextBlocks(MarkdownDocument.parse(markdown))
         assertEquals(
-            listOf(BlockKind.PARAGRAPH, BlockKind.TABLE, BlockKind.PARAGRAPH),
+            listOf(
+                BlockKind.PARAGRAPH,
+                BlockKind.PARAGRAPH,
+                BlockKind.TABLE,
+                BlockKind.PARAGRAPH,
+                BlockKind.PARAGRAPH
+            ),
             reparsed.map { it.kind }
         )
     }
@@ -352,21 +358,37 @@ class DocumentV13Test {
         val listAtCaret = MdBlock(BlockKind.BULLET, items = listOf(MdListItem(text = "")))
         val res1 = MarkdownDocument.insertBlockAtCaret(blocks, focusedBlockIndex = 0, caretOffset = 6, newBlock = listAtCaret)
         assertEquals(
-            listOf(BlockKind.PARAGRAPH, BlockKind.BULLET, BlockKind.PARAGRAPH, BlockKind.TABLE, BlockKind.PARAGRAPH),
+            listOf(
+                BlockKind.PARAGRAPH,
+                BlockKind.PARAGRAPH,
+                BlockKind.BULLET,
+                BlockKind.PARAGRAPH,
+                BlockKind.PARAGRAPH,
+                BlockKind.PARAGRAPH,
+                BlockKind.TABLE,
+                BlockKind.PARAGRAPH
+            ),
             res1.blocks.map { it.kind }
         )
         assertEquals("Hello ", res1.blocks[0].text)
-        assertEquals("world", res1.blocks[2].text)
-        assertEquals(listAtCaret.uid, res1.blocks[1].uid)
+        assertEquals("world", res1.blocks[4].text)
+        assertEquals(listAtCaret.uid, res1.blocks[2].uid)
 
         // Cursor inside the table -> inserts the new block after the table, separated by an editable paragraph.
         val listAfterTable = MdBlock(BlockKind.CHECKLIST, items = listOf(MdListItem(text = "")))
         val res2 = MarkdownDocument.insertBlockAtCaret(blocks, focusedBlockIndex = 1, caretOffset = null, newBlock = listAfterTable)
         assertEquals(
-            listOf(BlockKind.PARAGRAPH, BlockKind.TABLE, BlockKind.PARAGRAPH, BlockKind.CHECKLIST),
+            listOf(
+                BlockKind.PARAGRAPH,
+                BlockKind.PARAGRAPH,
+                BlockKind.TABLE,
+                BlockKind.PARAGRAPH,
+                BlockKind.CHECKLIST,
+                BlockKind.PARAGRAPH
+            ),
             res2.blocks.map { it.kind }
         )
-        assertEquals(listAfterTable.uid, res2.blocks[3].uid)
+        assertEquals(listAfterTable.uid, res2.blocks[4].uid)
     }
 
     @Test
@@ -396,7 +418,7 @@ class DocumentV13Test {
         // Parsing a document ending with a code block ensures a trailing paragraph exists.
         val parsed = MarkdownDocument.ensureTextBlocks(MarkdownDocument.parse("Intro\n\n```\nval x = 1\n```"))
         assertEquals(
-            listOf(BlockKind.PARAGRAPH, BlockKind.CODE, BlockKind.PARAGRAPH),
+            listOf(BlockKind.PARAGRAPH, BlockKind.PARAGRAPH, BlockKind.CODE, BlockKind.PARAGRAPH),
             parsed.map { it.kind }
         )
 
@@ -477,11 +499,18 @@ class DocumentV13Test {
         val normalized = MarkdownDocument.ensureTextBlocks(listOf(image, quote))
 
         assertEquals(
-            listOf(BlockKind.PARAGRAPH, BlockKind.IMAGE, BlockKind.PARAGRAPH, BlockKind.QUOTE),
+            listOf(
+                BlockKind.PARAGRAPH,
+                BlockKind.IMAGE,
+                BlockKind.PARAGRAPH,
+                BlockKind.QUOTE,
+                BlockKind.PARAGRAPH
+            ),
             normalized.map { it.kind }
         )
         assertEquals("", normalized[0].text)
         assertEquals("", normalized[2].text)
+        assertEquals("", normalized[4].text)
         assertEquals(image.uid, normalized[1].uid)
         assertEquals(quote.uid, normalized[3].uid)
     }
@@ -507,7 +536,7 @@ class DocumentV13Test {
         )
         assertTrue(normalized.filter { it.kind == BlockKind.PARAGRAPH }.all { it.text.isEmpty() })
 
-        // Verify separation across all non-paragraph block kinds.
+        // Verify separation across all non-paragraph block kinds (including list-list).
         val allKinds = listOf(
             MdBlock(BlockKind.HEADING_1, text = "H1"),
             MdBlock(BlockKind.HEADING_2, text = "H2"),
@@ -523,31 +552,68 @@ class DocumentV13Test {
             MdBlock(BlockKind.TABLE, table = MdTable(listOf("C"), emptyList()))
         )
         val separated = MarkdownDocument.ensureTextBlocks(allKinds)
+        assertEquals(BlockKind.PARAGRAPH, separated.first().kind)
+        assertEquals(BlockKind.PARAGRAPH, separated.last().kind)
         for (idx in 0 until separated.lastIndex) {
-            val bothLists = separated[idx].isList && separated[idx + 1].isList
             assertFalse(
                 "Adjacent non-paragraph blocks at $idx: ${separated[idx].kind} -> ${separated[idx + 1].kind}",
-                separated[idx].kind != BlockKind.PARAGRAPH && separated[idx + 1].kind != BlockKind.PARAGRAPH && !bothLists
+                separated[idx].kind != BlockKind.PARAGRAPH && separated[idx + 1].kind != BlockKind.PARAGRAPH
             )
         }
-        assertEquals(BlockKind.PARAGRAPH, separated.last().kind)
 
-        // Adjacent lists stay directly adjacent so ListBlockDefaults.SeparateListSpacing applies cleanly.
+        // Adjacent lists also receive an empty paragraph field between them and around them.
         val lists = listOf(
             MdBlock(BlockKind.BULLET, items = listOf(MdListItem(text = "b"))),
             MdBlock(BlockKind.NUMBERED, items = listOf(MdListItem(text = "n"))),
             MdBlock(BlockKind.CHECKLIST, items = listOf(MdListItem(text = "c")))
         )
         assertEquals(
-            listOf(BlockKind.BULLET, BlockKind.NUMBERED, BlockKind.CHECKLIST),
+            listOf(
+                BlockKind.PARAGRAPH,
+                BlockKind.BULLET,
+                BlockKind.PARAGRAPH,
+                BlockKind.NUMBERED,
+                BlockKind.PARAGRAPH,
+                BlockKind.CHECKLIST,
+                BlockKind.PARAGRAPH
+            ),
             MarkdownDocument.ensureTextBlocks(lists).map { it.kind }
         )
+    }
+
+    @Test
+    fun ensureTextBlocksSurroundsParagraphAndTableAndSerializeSkipsEmptyFields() {
+        val pA = MdBlock(BlockKind.PARAGRAPH, text = "a")
+        val pB = MdBlock(BlockKind.PARAGRAPH, text = "b")
+        val table = MdBlock(BlockKind.TABLE, table = MdTable(listOf("A", "B"), listOf(listOf("1", "2"))))
+
+        val pAndTable = MarkdownDocument.ensureTextBlocks(listOf(pA, table))
+        assertEquals(
+            listOf(BlockKind.PARAGRAPH, BlockKind.PARAGRAPH, BlockKind.TABLE, BlockKind.PARAGRAPH),
+            pAndTable.map { it.kind }
+        )
+        assertEquals("a", pAndTable[0].text)
+        assertEquals("", pAndTable[1].text)
+        assertEquals("", pAndTable[3].text)
+        assertEquals(MarkdownDocument.serialize(listOf(pA, table)), MarkdownDocument.serialize(pAndTable))
+
+        val twoParagraphs = MarkdownDocument.ensureTextBlocks(listOf(pA, pB))
+        assertEquals(
+            listOf(BlockKind.PARAGRAPH, BlockKind.PARAGRAPH, BlockKind.PARAGRAPH),
+            twoParagraphs.map { it.kind }
+        )
+        assertEquals("a", twoParagraphs[0].text)
+        assertEquals("", twoParagraphs[1].text)
+        assertEquals("b", twoParagraphs[2].text)
+        assertEquals(MarkdownDocument.serialize(listOf(pA, pB)), MarkdownDocument.serialize(twoParagraphs))
     }
 
     @Test
     fun ensureTextBlocksIsIdempotent() {
         val samples = listOf(
             emptyList(),
+            listOf(MdBlock(BlockKind.PARAGRAPH, text = "a"), MdBlock(BlockKind.TABLE, table = MdTable(listOf("H"), emptyList()))),
+            listOf(MdBlock(BlockKind.PARAGRAPH, text = "a"), MdBlock(BlockKind.PARAGRAPH, text = "b")),
             listOf(MdBlock(BlockKind.IMAGE, imageAlt = "a.png", imageId = "1"), MdBlock(BlockKind.QUOTE, text = "q")),
             listOf(
                 MdBlock(BlockKind.IMAGE, imageAlt = "a.png", imageId = "1"),
@@ -605,7 +671,13 @@ class DocumentV13Test {
             newBlock = quote
         )
         assertEquals(
-            listOf(BlockKind.PARAGRAPH, BlockKind.IMAGE, BlockKind.PARAGRAPH, BlockKind.QUOTE),
+            listOf(
+                BlockKind.PARAGRAPH,
+                BlockKind.IMAGE,
+                BlockKind.PARAGRAPH,
+                BlockKind.QUOTE,
+                BlockKind.PARAGRAPH
+            ),
             afterQuote.blocks.map { it.kind }
         )
     }

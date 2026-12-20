@@ -1960,22 +1960,30 @@ class KapsulaUiTest {
         val bulletTwoBounds = composeRule.onNodeWithText("Bullet two").fetchSemanticsNode().boundsInRoot
         val numberOneBounds = composeRule.onNodeWithText("Number one").fetchSemanticsNode().boundsInRoot
 
+        val paragraphFieldNodes = composeRule.onAllNodes(
+            hasContentDescription("Write something...") and hasSetTextAction()
+        ).fetchSemanticsNodes()
+        val betweenIntroAndBulletNode = paragraphFieldNodes.firstOrNull { node ->
+            val b = node.boundsInRoot
+            b.top >= introBounds.bottom - 1f && b.bottom <= bulletBlockBounds.top + 1f
+        }
+        val betweenListsFieldNode = paragraphFieldNodes.firstOrNull { node ->
+            val b = node.boundsInRoot
+            b.top >= bulletBlockBounds.bottom - 1f && b.bottom <= numberedBlockBounds.top + 1f
+        }
+        assertTrue("Expected empty paragraph field between intro and bullet list", betweenIntroAndBulletNode != null)
+        assertTrue("Expected empty paragraph field between bullet and numbered lists", betweenListsFieldNode != null)
+
         with(composeRule.density) {
             val paragraphToListGapDp = (bulletOneBounds.top - introBounds.bottom).toDp().value
-            val bulletToNumberedGapDp = (numberOneBounds.top - bulletTwoBounds.bottom).toDp().value
             val listBlocksGapDp = (numberedBlockBounds.top - bulletBlockBounds.bottom).toDp().value
             val bulletItemGapDp = (bulletTwoBounds.top - bulletOneBounds.bottom).toDp().value
 
-            // Separate lists have ExtraSeparateListSpacing added on top of regular block spacing,
+            // Separate lists are separated by an editable text field in edit mode,
             // while items within the same list keep strictly smaller intra-list spacing.
-            assertEquals(
-                ListBlockDefaults.ExtraSeparateListSpacing.value,
-                bulletToNumberedGapDp - paragraphToListGapDp,
-                1f
-            )
-            assertTrue(bulletToNumberedGapDp > paragraphToListGapDp)
             assertTrue(listBlocksGapDp >= ListBlockDefaults.SeparateListSpacing.value)
             assertTrue(bulletItemGapDp < paragraphToListGapDp)
+            assertTrue(bulletItemGapDp < listBlocksGapDp)
         }
     }
 
@@ -2543,18 +2551,18 @@ class KapsulaUiTest {
 
         val quoteField = composeRule.onNode(hasContentDescription("Quote") and hasSetTextAction())
         quoteField.performClick()
-        // Single Enter stays inside the quote block.
+        // Single Enter stays inside the quote block; empty fields remain before and after the quote.
         quoteField.performTextInput("\n")
         composeRule.waitForIdle()
         composeRule.onAllNodes(hasContentDescription("Write something...") and hasSetTextAction())
-            .assertCountEquals(0)
+            .assertCountEquals(2)
 
-        // Second Enter exits the quote into a new Paragraph block and moves focus there.
+        // Second Enter exits the quote into the Paragraph block after it and moves focus there.
         quoteField.performTextInput("\n")
         composeRule.waitForIdle()
-        val paragraphField = composeRule.onNode(
+        val paragraphField = composeRule.onAllNodes(
             hasContentDescription("Write something...") and hasSetTextAction()
-        )
+        )[1]
         paragraphField.assertIsDisplayed()
         paragraphField.performTextInput("Outside quote")
         composeRule.waitForIdle()
