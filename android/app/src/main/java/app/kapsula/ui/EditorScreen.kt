@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FormatBold
 import androidx.compose.material.icons.filled.FormatItalic
@@ -210,6 +211,7 @@ fun EditorScreen(
 
     var showMenu by remember { mutableStateOf(false) }
     var showProperties by remember { mutableStateOf(false) }
+    var showSaveAsTemplateDialog by remember { mutableStateOf(false) }
     var backups by remember { mutableStateOf<List<BackupItem>>(emptyList()) }
     var selectedBackup by remember { mutableStateOf<BackupItem?>(null) }
 
@@ -873,6 +875,14 @@ fun EditorScreen(
                                 exportNote()
                             }
                         )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.save_as_template)) },
+                            leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                showSaveAsTemplateDialog = true
+                            }
+                        )
                     }
                 }
             )
@@ -1070,6 +1080,39 @@ fun EditorScreen(
             onStop = { stopRecordingAndAttach() },
             onCancel = { cancelRecording() },
             amplitudeProvider = { audioRecorder.amplitude() }
+        )
+    }
+
+    if (showSaveAsTemplateDialog) {
+        SaveAsTemplateDialog(
+            initialName = title.trim(),
+            initialTitlePattern = title.trim(),
+            onDismiss = { showSaveAsTemplateDialog = false },
+            onConfirm = { templateName, titlePattern ->
+                showSaveAsTemplateDialog = false
+                val contentSnapshot = if (showSource) sourceText else MarkdownDocument.serialize(blocks, linkDefs)
+                scope.launch {
+                    runCatching {
+                        repo.saveTemplate(
+                            name = templateName,
+                            titlePattern = titlePattern,
+                            content = contentSnapshot
+                        )
+                    }.onSuccess { saved ->
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.template_saved, saved.name),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }.onFailure {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.error_prefix, it.message ?: ""),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
         )
     }
 

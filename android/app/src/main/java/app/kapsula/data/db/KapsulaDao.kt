@@ -226,4 +226,20 @@ interface KapsulaDao {
         markAllBackupsDirty()
         markAllAttachmentsDirty()
     }
+
+    // Templates (local only)
+    @Query("SELECT * FROM note_templates ORDER BY updatedAt DESC")
+    fun observeTemplates(): Flow<List<TemplateEntity>>
+
+    @Query("SELECT * FROM note_templates ORDER BY updatedAt DESC")
+    suspend fun getAllTemplates(): List<TemplateEntity>
+
+    @Query("SELECT * FROM note_templates WHERE id = :id")
+    suspend fun getTemplateById(id: String): TemplateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTemplate(template: TemplateEntity)
+
+    @Query("DELETE FROM note_templates WHERE id = :id")
+    suspend fun deleteTemplate(id: String)
 }

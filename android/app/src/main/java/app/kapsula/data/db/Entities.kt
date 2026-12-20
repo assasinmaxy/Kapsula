@@ -84,3 +84,13 @@ data class AttachmentEntity(
     /** Local timestamp when the row was moved to trash; null while active. */
     val deletedAt: Long? = null
 )
+
+@Entity(tableName = "note_templates")
+data class TemplateEntity(
+    @PrimaryKey val id: String,
+    val encryptedName: String,
+    val encryptedTitlePattern: String,
+    val encryptedContent: String,
+    val createdAt: Long,
+    val updatedAt: Long
+)

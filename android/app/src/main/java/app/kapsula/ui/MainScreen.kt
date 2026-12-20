@@ -91,6 +91,7 @@ import app.kapsula.R
 import app.kapsula.data.repo.FolderItem
 import app.kapsula.data.repo.NoteItem
 import app.kapsula.data.repo.TagInfo
+import app.kapsula.data.repo.TemplateItem
 import app.kapsula.data.repo.VaultRepository
 import app.kapsula.export.ImportExportManager
 import kotlinx.coroutines.launch
@@ -124,9 +125,12 @@ fun MainScreen(
 
     val folders by repo.observeFolders(currentFolderId).collectAsState(initial = emptyList())
     val notes by repo.observeNotes(currentFolderId).collectAsState(initial = emptyList())
+    val templates by repo.observeTemplates().collectAsState(initial = emptyList())
 
     var showCreateFolder by remember { mutableStateOf(false) }
     var showCreateNote by remember { mutableStateOf(false) }
+    var showTemplatePicker by remember { mutableStateOf(false) }
+    var selectedTemplateForCreate by remember { mutableStateOf<TemplateItem?>(null) }
     var showFabMenu by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showFavoritesOnly by remember { mutableStateOf(false) }
@@ -521,6 +525,14 @@ fun MainScreen(
                         }
                     )
                     DropdownMenuItem(
+                        text = { Text(stringResource(R.string.new_from_template)) },
+                        leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) },
+                        onClick = {
+                            showFabMenu = false
+                            showTemplatePicker = true
+                        }
+                    )
+                    DropdownMenuItem(
                         text = { Text(stringResource(R.string.new_folder)) },
                         leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
                         onClick = {
@@ -792,6 +804,48 @@ fun MainScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showCreateNote = false }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
+
+    if (showTemplatePicker) {
+        TemplatePickerDialog(
+            templates = templates,
+            onDismiss = { showTemplatePicker = false },
+            onSelectTemplate = { template ->
+                showTemplatePicker = false
+                selectedTemplateForCreate = template
+            },
+            onDeleteTemplate = { template ->
+                scope.launch {
+                    repo.deleteTemplate(template.id)
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.template_deleted, template.name),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        )
+    }
+
+    selectedTemplateForCreate?.let { template ->
+        CreateFromTemplateDialog(
+            template = template,
+            onDismiss = { selectedTemplateForCreate = null },
+            onConfirm = { chosenTitle ->
+                selectedTemplateForCreate = null
+                scope.launch {
+                    runCatching {
+                        repo.createNoteFromTemplate(
+                            folderId = currentFolderId,
+                            templateId = template.id,
+                            title = chosenTitle
+                        )
+                    }
+                        .onSuccess { created -> onOpenNewNote(created.id) }
+                        .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+                }
             }
         )
     }

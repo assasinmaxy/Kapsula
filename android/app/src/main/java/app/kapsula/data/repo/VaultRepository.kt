@@ -15,7 +15,9 @@ import app.kapsula.data.db.BlockLockEntity
 import app.kapsula.data.db.FolderEntity
 import app.kapsula.data.db.KapsulaDatabase
 import app.kapsula.data.db.NoteEntity
+import app.kapsula.data.db.TemplateEntity
 import app.kapsula.data.ServerUrlPolicy
+import app.kapsula.data.TemplatePlaceholders
 import app.kapsula.data.applyImageOrientation
 import app.kapsula.data.compressWithQualitySteps
 import app.kapsula.data.computeScaledDimensions
@@ -83,6 +85,15 @@ data class AttachmentItem(
 data class TagInfo(
     val tag: String,
     val count: Int
+)
+
+data class TemplateItem(
+    val id: String,
+    val name: String,
+    val titlePattern: String,
+    val content: String,
+    val createdAt: Long,
+    val updatedAt: Long
 )
 
 data class ImportSnapshotResult(
@@ -434,6 +445,139 @@ class VaultRepository(
         dao.upsertNote(entity)
         scheduleSync()
         NoteItem(entity.id, folderId, cleanTitle, content, now, now, 1)
+    }
+
+    // ---- Note Templates (local-only, encrypted at rest) ----
+
+    fun observeTemplates(): Flow<List<TemplateItem>> {
+        val untitled = context.getString(R.string.untitled)
+        return dao.observeTemplates().map { list ->
+            list.map {
+                TemplateItem(
+                    id = it.id,
+                    name = safeDecrypt(it.encryptedName, untitled),
+                    titlePattern = safeDecrypt(it.encryptedTitlePattern, ""),
+                    content = safeDecrypt(it.encryptedContent, ""),
+                    createdAt = it.createdAt,
+                    updatedAt = it.updatedAt
+                )
+            }
+        }
+    }
+
+    suspend fun getAllTemplates(): List<TemplateItem> = withContext(Dispatchers.IO) {
+        val untitled = context.getString(R.string.untitled)
+        dao.getAllTemplates().map {
+            TemplateItem(
+                id = it.id,
+                name = safeDecrypt(it.encryptedName, untitled),
+                titlePattern = safeDecrypt(it.encryptedTitlePattern, ""),
+                content = safeDecrypt(it.encryptedContent, ""),
+                createdAt = it.createdAt,
+                updatedAt = it.updatedAt
+            )
+        }
+    }
+
+    suspend fun getTemplate(id: String): TemplateItem? = withContext(Dispatchers.IO) {
+        val untitled = context.getString(R.string.untitled)
+        dao.getTemplateById(id)?.let {
+            TemplateItem(
+                id = it.id,
+                name = safeDecrypt(it.encryptedName, untitled),
+                titlePattern = safeDecrypt(it.encryptedTitlePattern, ""),
+                content = safeDecrypt(it.encryptedContent, ""),
+                createdAt = it.createdAt,
+                updatedAt = it.updatedAt
+            )
+        }
+    }
+
+    suspend fun saveTemplate(
+        name: String,
+        titlePattern: String,
+        content: String
+    ): TemplateItem = withContext(Dispatchers.IO) {
+        val cleanName = name.trim().ifEmpty { context.getString(R.string.untitled) }
+        val cleanPattern = titlePattern.trim()
+        val now = System.currentTimeMillis()
+        val entity = TemplateEntity(
+            id = UUID.randomUUID().toString(),
+            encryptedName = crypto.encrypt(cleanName),
+            encryptedTitlePattern = crypto.encrypt(cleanPattern),
+            encryptedContent = crypto.encrypt(content),
+            createdAt = now,
+            updatedAt = now
+        )
+        dao.upsertTemplate(entity)
+        TemplateItem(
+            id = entity.id,
+            name = cleanName,
+            titlePattern = cleanPattern,
+            content = content,
+            createdAt = now,
+            updatedAt = now
+        )
+    }
+
+    suspend fun saveNoteAsTemplate(
+        noteId: String,
+        templateName: String? = null,
+        titlePattern: String? = null
+    ): TemplateItem? = withContext(Dispatchers.IO) {
+        val note = getNote(noteId) ?: return@withContext null
+        val resolvedName = templateName?.trim()?.takeIf { it.isNotEmpty() } ?: note.title
+        val resolvedPattern = (titlePattern ?: note.title).trim()
+        saveTemplate(
+            name = resolvedName,
+            titlePattern = resolvedPattern,
+            content = note.content
+        )
+    }
+
+    suspend fun deleteTemplate(templateId: String) = withContext(Dispatchers.IO) {
+        dao.deleteTemplate(templateId)
+    }
+
+    suspend fun createNoteFromTemplate(
+        folderId: String?,
+        templateId: String,
+        title: String? = null,
+        nowMillis: Long = System.currentTimeMillis()
+    ): NoteItem = withContext(Dispatchers.IO) {
+        val count = if (folderId == null) dao.countRootNotes() else dao.countNotesInFolder(folderId)
+        if (count >= MAX_ITEMS_PER_FOLDER) {
+            throw LimitExceededException(context.getString(R.string.err_notes_limit, MAX_ITEMS_PER_FOLDER))
+        }
+        val template = getTemplate(templateId)
+            ?: throw IllegalArgumentException("Template not found: $templateId")
+        val rawTitle = title?.trim()?.ifEmpty { null }
+            ?: TemplatePlaceholders.resolveDefaultTitle(template.name, template.titlePattern, nowMillis)
+        val expandedTitle = TemplatePlaceholders.substitute(rawTitle, "", nowMillis)
+            .trim()
+            .ifEmpty { context.getString(R.string.new_note) }
+        val cleanTitle = ensureUniqueNoteTitle(folderId, expandedTitle)
+        val substitutedContent = TemplatePlaceholders.substitute(
+            input = template.content,
+            title = cleanTitle,
+            nowMillis = nowMillis
+        )
+        val now = System.currentTimeMillis()
+        val entity = NoteEntity(
+            id = UUID.randomUUID().toString(),
+            folderId = folderId,
+            encryptedTitle = crypto.encrypt(cleanTitle),
+            encryptedContent = crypto.encrypt(substitutedContent),
+            createdAt = now,
+            updatedAt = now,
+            deleted = false,
+            version = 1,
+            baseVersion = null,
+            dirty = true
+        )
+        dao.upsertNote(entity)
+        scheduleSync()
+        NoteItem(entity.id, folderId, cleanTitle, substitutedContent, now, now, 1)
     }
 
     suspend fun createBackupSnapshotIfNeeded(noteId: String) = withContext(Dispatchers.IO) {

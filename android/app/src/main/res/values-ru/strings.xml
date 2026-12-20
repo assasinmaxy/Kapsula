@@ -407,4 +407,20 @@
     <string name="tag_filter_empty_title">Нет заметок с тегом #%1$s</string>
     <string name="tag_filter_empty_subtitle">Здесь появятся заметки с тегом #%1$s</string>
     <string name="all_tags_chip">Все теги</string>
+
+    <!-- Templates -->
+    <string name="new_from_template">Создать из шаблона</string>
+    <string name="save_as_template">Сохранить как шаблон</string>
+    <string name="templates_title">Шаблоны</string>
+    <string name="template_name_label">Название шаблона</string>
+    <string name="template_title_pattern_label">Заголовок заметки по умолчанию (необязательно)</string>
+    <string name="template_saved">Шаблон «%1$s» сохранён</string>
+    <string name="template_deleted">Шаблон «%1$s» удалён</string>
+    <string name="templates_empty_title">Пока нет шаблонов</string>
+    <string name="templates_empty_subtitle">Откройте любую заметку и выберите «Сохранить как шаблон» в меню</string>
+    <string name="template_search_placeholder">Фильтр шаблонов</string>
+    <string name="template_no_matches">Нет подходящих шаблонов</string>
+    <string name="delete_template">Удалить шаблон</string>
+    <string name="new_note_from_template_title">Новая заметка из шаблона</string>
+    <string name="template_placeholders_hint">Поддерживаются {{date}}, {{time}}, {{title}}</string>
 </resources>
