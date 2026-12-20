@@ -1,5 +1,8 @@
 package app.kapsula.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -546,6 +549,23 @@ internal fun SecuritySettingsSection(
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                        }
+                        Spacer(Modifier.height(KapsulaDimens.space2))
+                        OutlinedButton(
+                            enabled = displayedKey.isNotEmpty(),
+                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("Kapsula key", displayedKey))
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.key_copied),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        ) {
+                            Text(stringResource(R.string.copy_key))
                         }
                     }
                     Spacer(Modifier.height(KapsulaDimens.space2))

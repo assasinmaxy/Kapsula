@@ -673,4 +673,46 @@ class VaultAndCryptoTest {
         assertEquals("audio/mp4", loaded[audioAtt.id]?.mimeType)
         assertEquals("image/png", loaded["legacy-att-1"]?.mimeType)
     }
+
+    @Test
+    fun exportedProtectedKeyIsCachedAndInvalidatedOnPasswordOrMasterKeyChange() {
+        crypto.generateAndSaveNewMasterKey()
+        val pass1 = "StablePass#1"
+        crypto.setVaultPassword(pass1)
+
+        val first = crypto.getStableExportedKey()
+        assertNotNull(first)
+        assertTrue(first!!.startsWith(OpenSslCrypto.ENCRYPTED_KEY_PREFIX))
+
+        // Repeated calls return the exact same cached wrapper string
+        assertEquals(first, crypto.getStableExportedKey())
+        assertEquals(first, crypto.exportPasswordProtectedKey(pass1))
+        val backupContent = crypto.buildKeyBackupFileContent(pass1)
+        assertNotNull(backupContent)
+        assertTrue(backupContent!!.startsWith(first))
+
+        // Changing vault password invalidates the cache and produces a new string
+        val pass2 = "ChangedPass#2"
+        crypto.setVaultPassword(pass2)
+        val afterPassChange = crypto.getStableExportedKey()
+        assertNotNull(afterPassChange)
+        assertTrue(afterPassChange!!.startsWith(OpenSslCrypto.ENCRYPTED_KEY_PREFIX))
+        assertNotEquals(first, afterPassChange)
+        assertEquals(afterPassChange, crypto.getStableExportedKey())
+
+        // Removing vault password falls back to plaintext KAPSULA-1-... key
+        crypto.setVaultPassword(null)
+        val plainKey = crypto.getStableExportedKey()
+        assertNotNull(plainKey)
+        assertTrue(plainKey!!.startsWith(CryptoManager.KEY_PREFIX))
+        assertEquals(plainKey, crypto.exportMasterKey())
+
+        // Setting a password again creates a new encrypted wrapper, invalidated on new master key
+        crypto.setVaultPassword(pass1)
+        val rewrapped = crypto.getStableExportedKey()!!
+        crypto.generateAndSaveNewMasterKey()
+        crypto.setVaultPassword(pass1)
+        val newMasterWrapped = crypto.getStableExportedKey()!!
+        assertNotEquals(rewrapped, newMasterWrapped)
+    }
 }

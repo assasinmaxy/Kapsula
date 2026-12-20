@@ -177,6 +177,8 @@
     <string name="encryption_key_section">Encryption key (for a new device)</string>
     <string name="show_key">Show key</string>
     <string name="hide_key">Hide key</string>
+    <string name="copy_key">Copy</string>
+    <string name="key_copied">Key copied to clipboard</string>
     <string name="export_key_to_file">Save key to file</string>
     <string name="export_all_section">Plaintext notes backup</string>
     <string name="export_all_notes">Export all notes to folder</string>

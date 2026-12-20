@@ -76,12 +76,7 @@ fun SettingsScreen(
     LaunchedEffect(showExportedKey, hasVaultPassword, passwordVersion) {
         if (showExportedKey) {
             displayedKey = withContext(Dispatchers.Default) {
-                val pass = crypto.getVaultPassword()
-                if (!pass.isNullOrEmpty()) {
-                    crypto.exportPasswordProtectedKey(pass) ?: ""
-                } else {
-                    crypto.exportMasterKey() ?: ""
-                }
+                crypto.getStableExportedKey() ?: ""
             }
         } else {
             displayedKey = ""

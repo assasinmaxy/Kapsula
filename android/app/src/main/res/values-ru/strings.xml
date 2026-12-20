@@ -177,6 +177,8 @@
     <string name="encryption_key_section">Ключ шифрования (для нового устройства)</string>
     <string name="show_key">Показать ключ</string>
     <string name="hide_key">Скрыть ключ</string>
+    <string name="copy_key">Копировать</string>
+    <string name="key_copied">Ключ скопирован в буфер обмена</string>
     <string name="export_key_to_file">Выгрузить ключ в файл</string>
     <string name="export_all_section">Резервное копирование заметок</string>
     <string name="export_all_notes">Экспортировать все заметки в папку</string>

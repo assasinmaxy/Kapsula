@@ -92,8 +92,33 @@ class CryptoManager(
     fun exportPasswordProtectedKey(password: String): String? {
         require(password.isNotEmpty()) { "Password must not be empty" }
         val plainKey = exportMasterKey() ?: return null
+        val currentVaultPass = getVaultPassword()
+        if (currentVaultPass == password) {
+            prefs.getString(KEY_CACHED_PROTECTED_KEY, null)?.let { cached ->
+                if (cached.startsWith(OpenSslCrypto.ENCRYPTED_KEY_PREFIX)) {
+                    return cached
+                }
+            }
+        }
         val encB64 = OpenSslCrypto.encryptToBase64(plainKey, password)
-        return "${OpenSslCrypto.ENCRYPTED_KEY_PREFIX}$encB64"
+        val token = "${OpenSslCrypto.ENCRYPTED_KEY_PREFIX}$encB64"
+        if (currentVaultPass == password) {
+            prefs.edit().putString(KEY_CACHED_PROTECTED_KEY, token).apply()
+        }
+        return token
+    }
+
+    /**
+     * Returns a stable exported key string for the current vault state:
+     * cached `KAPSULA-ENC-1-...` when a vault password is set, or `KAPSULA-1-...` otherwise.
+     */
+    fun getStableExportedKey(): String? {
+        val pass = getVaultPassword()
+        return if (!pass.isNullOrEmpty()) {
+            exportPasswordProtectedKey(pass)
+        } else {
+            exportMasterKey()
+        }
     }
 
     /**
@@ -170,7 +195,11 @@ class CryptoManager(
 
     fun setVaultPassword(password: String?) {
         if (password.isNullOrEmpty()) {
-            prefs.edit().remove(KEY_WRAPPED_VAULT_PASS).remove(KEY_WRAPPED_VAULT_PASS_IV).apply()
+            prefs.edit()
+                .remove(KEY_WRAPPED_VAULT_PASS)
+                .remove(KEY_WRAPPED_VAULT_PASS_IV)
+                .remove(KEY_CACHED_PROTECTED_KEY)
+                .apply()
             return
         }
         val plainBytes = password.toByteArray(Charsets.UTF_8)
@@ -182,11 +211,13 @@ class CryptoManager(
                     prefs.edit()
                         .putString(KEY_WRAPPED_VAULT_PASS, Base64.encodeToString(enc, Base64.NO_WRAP))
                         .putString(KEY_WRAPPED_VAULT_PASS_IV, "master")
+                        .remove(KEY_CACHED_PROTECTED_KEY)
                         .apply()
                 } else {
                     prefs.edit()
                         .putString(KEY_WRAPPED_VAULT_PASS, Base64.encodeToString(plainBytes, Base64.NO_WRAP))
                         .putString(KEY_WRAPPED_VAULT_PASS_IV, "")
+                        .remove(KEY_CACHED_PROTECTED_KEY)
                         .apply()
                 }
                 return
@@ -199,6 +230,7 @@ class CryptoManager(
             prefs.edit()
                 .putString(KEY_WRAPPED_VAULT_PASS, Base64.encodeToString(wrapped, Base64.NO_WRAP))
                 .putString(KEY_WRAPPED_VAULT_PASS_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+                .remove(KEY_CACHED_PROTECTED_KEY)
                 .apply()
         } finally {
             Arrays.fill(plainBytes, 0)
@@ -479,6 +511,7 @@ class CryptoManager(
             prefs.edit()
                 .putString(KEY_WRAPPED_MASTER, Base64.encodeToString(rawKey, Base64.NO_WRAP))
                 .putString(KEY_WRAPPED_IV, "")
+                .remove(KEY_CACHED_PROTECTED_KEY)
                 .apply()
             return
         }
@@ -490,6 +523,7 @@ class CryptoManager(
         prefs.edit()
             .putString(KEY_WRAPPED_MASTER, Base64.encodeToString(wrapped, Base64.NO_WRAP))
             .putString(KEY_WRAPPED_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
+            .remove(KEY_CACHED_PROTECTED_KEY)
             .apply()
     }
 
@@ -557,6 +591,7 @@ class CryptoManager(
         private const val KEY_WRAPPED_IV = "wrapped_iv"
         private const val KEY_WRAPPED_VAULT_PASS = "wrapped_vault_pass"
         private const val KEY_WRAPPED_VAULT_PASS_IV = "wrapped_vault_pass_iv"
+        private const val KEY_CACHED_PROTECTED_KEY = "cached_protected_key"
         private const val KEY_PIN_SALT = "pin_salt"
         private const val KEY_PIN_HASH = "pin_hash"
         private const val KEY_PIN_ALGO_VERSION = "pin_algo_version"

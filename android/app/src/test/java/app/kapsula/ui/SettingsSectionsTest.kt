@@ -1,15 +1,18 @@
 package app.kapsula.ui
 
 import android.app.Application
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.kapsula.crypto.CryptoManager
@@ -19,6 +22,7 @@ import app.kapsula.export.ImportExportManager
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -188,5 +192,88 @@ class SettingsSectionsTest {
         composeRule.onNodeWithText("Kapsula можно скачать на GitHub").assertIsDisplayed()
         composeRule.onNodeWithText("Проект на GitHub").assertIsDisplayed()
         composeRule.onNodeWithText("Все релизы").assertIsDisplayed()
+    }
+
+    @Test
+    fun showKeyReturnsSameStringOnReopenAndChangesWhenPasswordChanges() {
+        crypto.setVaultPassword("InitialPass#1")
+
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    importExport = importExport,
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Security").performClick()
+        composeRule.onNodeWithText("Show key").performScrollTo().performClick()
+
+        val firstKey = crypto.getStableExportedKey()!!
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(firstKey).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(firstKey).performScrollTo().assertIsDisplayed()
+
+        // Hide and re-open: must show the exact same key string
+        composeRule.onNodeWithText("Hide key").performScrollTo().performClick()
+        composeRule.onNodeWithText("Show key").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(firstKey).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(firstKey).performScrollTo().assertIsDisplayed()
+
+        // Change vault password: displayed key must change
+        composeRule.onNodeWithText("New vault password (min. 6 characters)")
+            .performScrollTo()
+            .performTextInput("UpdatedPass#2")
+        composeRule.onNodeWithText("Repeat new password")
+            .performScrollTo()
+            .performTextInput("UpdatedPass#2")
+        composeRule.onNodeWithText("Save password").performScrollTo().performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            val updated = crypto.getStableExportedKey()
+            updated != null && updated != firstKey &&
+                composeRule.onAllNodesWithText(updated).fetchSemanticsNodes().isNotEmpty()
+        }
+        val secondKey = crypto.getStableExportedKey()!!
+        assertNotEquals(firstKey, secondKey)
+        composeRule.onNodeWithText(secondKey).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun copyKeyButtonCopiesDisplayedKeyToClipboard() {
+        crypto.setVaultPassword("CopyPass#1")
+
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    importExport = importExport,
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Security").performClick()
+        composeRule.onNodeWithText("Show key").performScrollTo().performClick()
+
+        val expectedKey = crypto.getStableExportedKey()!!
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(expectedKey).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithText("Copy").performScrollTo().performClick()
+
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val primaryClip = clipboard.primaryClip
+        assertNotNull(primaryClip)
+        assertTrue(primaryClip!!.itemCount > 0)
+        assertEquals(expectedKey, primaryClip.getItemAt(0).text.toString())
     }
 }
