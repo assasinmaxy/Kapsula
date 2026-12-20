@@ -391,6 +391,10 @@ class CryptoManager(
         get() = prefs.getString(KEY_CLOUD_CURSOR, "") ?: ""
         set(value) = prefs.edit().putString(KEY_CLOUD_CURSOR, value).apply()
 
+    var cloudSyncIdentity: String
+        get() = prefs.getString(KEY_CLOUD_SYNC_IDENTITY, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_CLOUD_SYNC_IDENTITY, value).apply()
+
     var cloudServerUrl: String
         get() = prefs.getString(KEY_CLOUD_SERVER_URL, DEFAULT_CLOUD_SERVER_URL) ?: DEFAULT_CLOUD_SERVER_URL
         set(value) = prefs.edit().putString(KEY_CLOUD_SERVER_URL, value.trim().trimEnd('/').ifEmpty { DEFAULT_CLOUD_SERVER_URL }).apply()
@@ -567,6 +571,7 @@ class CryptoManager(
         private const val KEY_CLOUD_EMAIL = "cloud_email"
         private const val KEY_CLOUD_DEVICE_NAME = "cloud_device_name"
         private const val KEY_CLOUD_CURSOR = "cloud_cursor"
+        private const val KEY_CLOUD_SYNC_IDENTITY = "cloud_sync_identity"
         private const val KEY_CLOUD_SERVER_URL = "cloud_server_url"
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_SERVER_TOKEN = "server_token"

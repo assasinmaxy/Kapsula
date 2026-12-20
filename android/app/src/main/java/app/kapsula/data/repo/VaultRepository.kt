@@ -1709,7 +1709,7 @@ class VaultRepository(
         }
     }
 
-    private fun saveCloudSessionFromAuthJson(json: JSONObject): CloudAccountInfo {
+    private suspend fun saveCloudSessionFromAuthJson(json: JSONObject): CloudAccountInfo {
         val token = json.optString("token").takeIf { it.isNotBlank() }
             ?: json.getString("device_token")
         val deviceId = json.getString("device_id")
@@ -1718,6 +1718,13 @@ class VaultRepository(
         crypto.cloudDeviceToken = token
         crypto.cloudDeviceId = deviceId
         crypto.cloudEmail = account.email
+        val newIdentity = "${crypto.cloudServerUrl.trim()}#${account.email.trim().lowercase()}"
+        val storedIdentity = crypto.cloudSyncIdentity
+        if (storedIdentity.isBlank() || storedIdentity != newIdentity) {
+            dao.markAllDirtyForCloudResync()
+            crypto.cloudCursor = ""
+            crypto.cloudSyncIdentity = newIdentity
+        }
         crypto.syncMode = CryptoManager.SYNC_MODE_CLOUD
         SyncWorker.schedulePeriodic(context)
         scheduleSync()

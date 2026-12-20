@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -205,4 +206,24 @@ interface KapsulaDao {
 
     @Query("UPDATE attachments SET dirty = 0 WHERE id IN (:ids)")
     suspend fun markAttachmentsSynced(ids: List<String>)
+
+    @Query("UPDATE folders SET dirty = 1")
+    suspend fun markAllFoldersDirty()
+
+    @Query("UPDATE notes SET dirty = 1")
+    suspend fun markAllNotesDirty()
+
+    @Query("UPDATE note_backups SET dirty = 1")
+    suspend fun markAllBackupsDirty()
+
+    @Query("UPDATE attachments SET dirty = 1")
+    suspend fun markAllAttachmentsDirty()
+
+    @Transaction
+    suspend fun markAllDirtyForCloudResync() {
+        markAllFoldersDirty()
+        markAllNotesDirty()
+        markAllBackupsDirty()
+        markAllAttachmentsDirty()
+    }
 }

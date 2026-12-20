@@ -86,6 +86,8 @@ class CloudSyncClientTest {
                 }
 
                 req.path == "/api/v2/auth/login" && req.method == "POST" -> {
+                    val reqJson = runCatching { JSONObject(String(req.body, Charsets.UTF_8)) }.getOrNull()
+                    val loginEmail = reqJson?.optString("email")?.takeIf { it.isNotBlank() } ?: "user@example.com"
                     FakeResponse(
                         200,
                         """
@@ -93,7 +95,7 @@ class CloudSyncClientTest {
                           "token": "tok_256bit_secret",
                           "device_id": "dev_1",
                           "user_id": "usr_1",
-                          "email": "user@example.com",
+                          "email": "$loginEmail",
                           "plan": "pro",
                           "subscription_expires_at": 1900000000000,
                           "storage_limit_bytes": 262144000
@@ -277,6 +279,44 @@ class CloudSyncClientTest {
         val err402 = res402.exceptionOrNull() as CloudSyncException
         assertEquals(CloudErrorCode.SUBSCRIPTION_EXPIRED, err402.code)
         assertEquals(1, db.dao().getDirtyNotes().size)
+    }
+
+    @Test
+    fun cloudLoginToDifferentAccountMarksAllDirtyAndPushesWhileSameAccountReloginDoesNot() = runBlocking {
+        // 1. Login to account A, create note + attachment, sync (dirty cleared)
+        assertTrue(repo.cloudLogin("accountA@example.com", "secret123").isSuccess)
+        val note = repo.createNote(null, "Local Note", "Body")
+        val att = repo.addAudioAttachment(note.id, byteArrayOf(1, 2, 3, 4), "voice.m4a", "audio/mp4")
+        assertTrue(repo.syncNow().isSuccess)
+        assertTrue(db.dao().getDirtyNotes().isEmpty())
+        assertTrue(db.dao().getDirtyAttachments().isEmpty())
+        assertEquals("5", crypto.cloudCursor)
+        val pushCountAfterA = seenPaths.count { it == "POST /api/v2/sync/push" }
+        assertEquals(1, pushCountAfterA)
+
+        // 2. Logout and re-login to the SAME account A -> must NOT mark dirty or trigger extra push
+        repo.cloudLogout()
+        assertTrue(repo.cloudLogin("accountA@example.com", "secret123").isSuccess)
+        assertTrue(db.dao().getDirtyNotes().isEmpty())
+        assertTrue(db.dao().getDirtyAttachments().isEmpty())
+        assertTrue(repo.syncNow().isSuccess)
+        assertEquals(pushCountAfterA, seenPaths.count { it == "POST /api/v2/sync/push" })
+
+        // 3. Logout and login to account B -> must mark all local notes/attachments dirty and reset cursor
+        repo.cloudLogout()
+        assertTrue(repo.cloudLogin("accountB@example.com", "secret123").isSuccess)
+        assertEquals("", crypto.cloudCursor)
+        val dirtyNoteIds = db.dao().getDirtyNotes().map { it.id }.toSet()
+        val dirtyAttIds = db.dao().getDirtyAttachments().map { it.id }.toSet()
+        assertTrue(dirtyNoteIds.contains(note.id))
+        assertTrue(dirtyNoteIds.contains("remote_note_1"))
+        assertTrue(dirtyAttIds.contains(att.id))
+
+        // 4. Sync with account B pushes all local data
+        assertTrue(repo.syncNow().isSuccess)
+        assertEquals(pushCountAfterA + 1, seenPaths.count { it == "POST /api/v2/sync/push" })
+        assertTrue(db.dao().getDirtyNotes().isEmpty())
+        assertTrue(db.dao().getDirtyAttachments().isEmpty())
     }
 
     @Test
