@@ -47,6 +47,10 @@ class CloudSyncClientTest {
     private val seenVaultHeaders = CopyOnWriteArrayList<String?>()
     private val uploadedAttachmentIds = CopyOnWriteArrayList<String>()
     private val seenPaths = CopyOnWriteArrayList<String>()
+    private val pushedV2Attachments = CopyOnWriteArrayList<JSONObject>()
+    private val pushedV1Attachments = CopyOnWriteArrayList<JSONObject>()
+    private val v2PullAttachments = CopyOnWriteArrayList<JSONObject>()
+    private val v1PullAttachments = CopyOnWriteArrayList<JSONObject>()
 
     @Volatile
     private var pullZeroCursorFirst = false
@@ -121,6 +125,7 @@ class CloudSyncClientTest {
                     val appliedAtts = JSONArray()
                     for (i in 0 until atts.length()) {
                         val a = atts.getJSONObject(i)
+                        pushedV2Attachments.add(JSONObject(a.toString()))
                         if (a.has("encrypted_data_b64")) {
                             pushHadAttachmentBase64 = true
                         }
@@ -175,7 +180,7 @@ class CloudSyncClientTest {
                                 )
                             )
                             .put("backups", JSONArray())
-                            .put("attachments", JSONArray())
+                            .put("attachments", JSONArray().apply { v2PullAttachments.forEach { put(it) } })
                             .put("next_cursor", 2)
                             .put("has_more", true)
                             .put("server_time", 2000L)
@@ -191,6 +196,44 @@ class CloudSyncClientTest {
                             .put("server_time", 3000L)
                             .toString()
                     }).toByteArray()
+                    FakeResponse(200, resp)
+                }
+
+                req.path == "/api/v1/sync/push" && req.method == "POST" -> {
+                    val reqJson = JSONObject(String(req.body, Charsets.UTF_8))
+                    val notes = reqJson.optJSONArray("notes") ?: JSONArray()
+                    val appliedNotes = JSONArray()
+                    for (i in 0 until notes.length()) {
+                        val n = notes.getJSONObject(i)
+                        appliedNotes.put(JSONObject().put("id", n.getString("id")).put("version", n.getInt("version")))
+                    }
+                    val atts = reqJson.optJSONArray("attachments") ?: JSONArray()
+                    val appliedAtts = JSONArray()
+                    for (i in 0 until atts.length()) {
+                        val a = atts.getJSONObject(i)
+                        pushedV1Attachments.add(JSONObject(a.toString()))
+                        appliedAtts.put(a.getString("id"))
+                    }
+                    val resp = JSONObject()
+                        .put("applied_folders", JSONArray())
+                        .put("applied_notes", appliedNotes)
+                        .put("applied_backups", JSONArray())
+                        .put("applied_attachments", appliedAtts)
+                        .toString()
+                        .toByteArray()
+                    FakeResponse(200, resp)
+                }
+
+                req.path == "/api/v1/sync" && req.method == "GET" -> {
+                    val resp = JSONObject()
+                        .put("folders", JSONArray())
+                        .put("notes", JSONArray())
+                        .put("backups", JSONArray())
+                        .put("attachments", JSONArray().apply { v1PullAttachments.forEach { put(it) } })
+                        .put("sync_cursor", 10L)
+                        .put("server_time", 10L)
+                        .toString()
+                        .toByteArray()
                     FakeResponse(200, resp)
                 }
 
@@ -327,6 +370,129 @@ class CloudSyncClientTest {
         assertNotNull(repo.cloudServerUrlPolicyError("   "))
         assertNotNull(repo.cloudServerUrlPolicyError("ftp://kiselev.sytes.net:8099"))
         assertNotNull(repo.serverUrlPolicyError("http://kiselev.sytes.net:8099"))
+    }
+
+    @Test
+    fun syncV2EncryptsMimeTypeOnPushAndDecryptsEncryptedOrLegacyOnPull() = runBlocking {
+        repo.cloudLogin("user@example.com", "secret123")
+        val note = repo.createNote(null, "Note", "Body")
+        val att = repo.addAudioAttachment(note.id, byteArrayOf(1, 2, 3, 4), "voice.m4a", "audio/mp4")
+
+        // Also insert a dirty legacy attachment with plain mimeType in Room to verify push encrypts it
+        db.dao().upsertAttachment(
+            app.kapsula.data.db.AttachmentEntity(
+                id = "legacy-dirty-v2",
+                noteId = note.id,
+                mimeType = "image/jpeg",
+                encryptedFileName = crypto.encrypt("legacy.jpg"),
+                createdAt = 1500L,
+                deleted = false,
+                dirty = true
+            )
+        )
+
+        // Configure v2 pull to return one encrypted mime_type and one legacy plain mime_type
+        v2PullAttachments.add(
+            JSONObject()
+                .put("id", "remote-enc-v2")
+                .put("note_id", "remote_note_1")
+                .put("mime_type", crypto.encrypt("image/png"))
+                .put("encrypted_file_name", crypto.encrypt("enc.png"))
+                .put("created_at", 1000L)
+                .put("deleted", false)
+        )
+        v2PullAttachments.add(
+            JSONObject()
+                .put("id", "remote-legacy-v2")
+                .put("note_id", "remote_note_1")
+                .put("mime_type", "image/jpeg")
+                .put("encrypted_file_name", crypto.encrypt("legacy_remote.jpg"))
+                .put("created_at", 1100L)
+                .put("deleted", false)
+        )
+
+        val res = repo.syncNow()
+        assertTrue(res.isSuccess)
+
+        // Push payload must have encrypted mime_type (never plain "audio/mp4" or "image/jpeg")
+        val pushedById = pushedV2Attachments.associateBy { it.getString("id") }
+        val pushedAudioMime = pushedById[att.id]!!.getString("mime_type")
+        assertFalse(pushedAudioMime == "audio/mp4")
+        assertEquals("audio/mp4", crypto.decrypt(pushedAudioMime))
+
+        val pushedLegacyMime = pushedById["legacy-dirty-v2"]!!.getString("mime_type")
+        assertFalse(pushedLegacyMime == "image/jpeg")
+        assertEquals("image/jpeg", crypto.decrypt(pushedLegacyMime))
+
+        // Pulled attachments are stored encrypted in Room and decrypted by getAttachmentsForNote
+        val encRow = db.dao().getAttachmentById("remote-enc-v2")!!
+        assertFalse(encRow.mimeType == "image/png")
+        assertEquals("image/png", crypto.decrypt(encRow.mimeType))
+
+        val legacyRow = db.dao().getAttachmentById("remote-legacy-v2")!!
+        assertFalse(legacyRow.mimeType == "image/jpeg")
+        assertEquals("image/jpeg", crypto.decrypt(legacyRow.mimeType))
+
+        val pulled = repo.getAttachmentsForNote("remote_note_1").associateBy { it.id }
+        assertEquals("image/png", pulled["remote-enc-v2"]?.mimeType)
+        assertEquals("image/jpeg", pulled["remote-legacy-v2"]?.mimeType)
+    }
+
+    @Test
+    fun syncV1EncryptsMimeTypeOnPushAndDecryptsEncryptedOrLegacyOnPull() = runBlocking {
+        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.syncEnabled = true
+        crypto.serverUrl = "http://127.0.0.1:${server.port}"
+
+        val note = repo.createNote(null, "V1 Note", "Body")
+        val att = repo.addImageAttachment(
+            note.id,
+            byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3),
+            "photo.jpg",
+            "image/jpeg"
+        )
+
+        v1PullAttachments.add(
+            JSONObject()
+                .put("id", "remote-enc-v1")
+                .put("note_id", note.id)
+                .put("mime_type", crypto.encrypt("audio/mp4"))
+                .put("encrypted_file_name", crypto.encrypt("voice.m4a"))
+                .put("encrypted_data_b64", "")
+                .put("created_at", 2000L)
+                .put("deleted", false)
+        )
+        v1PullAttachments.add(
+            JSONObject()
+                .put("id", "remote-legacy-v1")
+                .put("note_id", note.id)
+                .put("mime_type", "image/webp")
+                .put("encrypted_file_name", crypto.encrypt("pic.webp"))
+                .put("encrypted_data_b64", "")
+                .put("created_at", 2100L)
+                .put("deleted", false)
+        )
+
+        val res = repo.syncNow()
+        assertTrue(res.isSuccess)
+
+        val pushedById = pushedV1Attachments.associateBy { it.getString("id") }
+        val pushedMime = pushedById[att.id]!!.getString("mime_type")
+        assertFalse(pushedMime == "image/jpeg")
+        assertEquals("image/jpeg", crypto.decrypt(pushedMime))
+
+        val encRow = db.dao().getAttachmentById("remote-enc-v1")!!
+        assertFalse(encRow.mimeType == "audio/mp4")
+        assertEquals("audio/mp4", crypto.decrypt(encRow.mimeType))
+
+        val legacyRow = db.dao().getAttachmentById("remote-legacy-v1")!!
+        assertFalse(legacyRow.mimeType == "image/webp")
+        assertEquals("image/webp", crypto.decrypt(legacyRow.mimeType))
+
+        val loaded = repo.getAttachmentsForNote(note.id).associateBy { it.id }
+        assertEquals("image/jpeg", loaded[att.id]?.mimeType)
+        assertEquals("audio/mp4", loaded["remote-enc-v1"]?.mimeType)
+        assertEquals("image/webp", loaded["remote-legacy-v1"]?.mimeType)
     }
 
     private data class FakeRequest(

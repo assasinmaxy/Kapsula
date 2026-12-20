@@ -765,7 +765,7 @@ class VaultRepository(
         val entity = AttachmentEntity(
             id = id,
             noteId = noteId,
-            mimeType = finalMime,
+            mimeType = crypto.encrypt(finalMime),
             encryptedFileName = crypto.encrypt(fileName),
             createdAt = now,
             deleted = false,
@@ -781,7 +781,7 @@ class VaultRepository(
             AttachmentItem(
                 id = it.id,
                 noteId = it.noteId,
-                mimeType = it.mimeType,
+                mimeType = decryptMimeType(it.mimeType),
                 fileName = safeDecrypt(it.encryptedFileName, "image.jpg"),
                 createdAt = it.createdAt
             )
@@ -980,7 +980,7 @@ class VaultRepository(
                         put(JSONObject().apply {
                             put("id", a.id)
                             put("note_id", a.noteId)
-                            put("mime_type", a.mimeType)
+                            put("mime_type", decryptMimeType(a.mimeType, "image/jpeg"))
                             put("file_name", safeDecrypt(a.encryptedFileName, "image.jpg"))
                             put("created_at", a.createdAt)
                             if (plainBytes != null) {
@@ -1181,7 +1181,7 @@ class VaultRepository(
                         AttachmentEntity(
                             id = id,
                             noteId = noteId,
-                            mimeType = a.optString("mime_type", "image/jpeg"),
+                            mimeType = ensureEncryptedMimeType(a.optString("mime_type", "image/jpeg")),
                             encryptedFileName = crypto.encrypt(a.optString("file_name", "image.jpg")),
                             createdAt = a.optLong("created_at", now),
                             deleted = false,
@@ -1436,7 +1436,7 @@ class VaultRepository(
                             put(JSONObject().apply {
                                 put("id", a.id)
                                 put("note_id", a.noteId)
-                                put("mime_type", a.mimeType)
+                                put("mime_type", ensureEncryptedMimeType(a.mimeType))
                                 put("encrypted_file_name", a.encryptedFileName)
                                 put("encrypted_data_b64", encDataB64)
                                 put("created_at", a.createdAt)
@@ -1613,7 +1613,7 @@ class VaultRepository(
                             AttachmentEntity(
                                 id = id,
                                 noteId = a.getString("note_id"),
-                                mimeType = a.getString("mime_type"),
+                                mimeType = ensureEncryptedMimeType(a.getString("mime_type")),
                                 encryptedFileName = a.getString("encrypted_file_name"),
                                 createdAt = a.getLong("created_at"),
                                 deleted = deleted,
@@ -1947,7 +1947,7 @@ class VaultRepository(
                             put(JSONObject().apply {
                                 put("id", a.id)
                                 put("note_id", a.noteId)
-                                put("mime_type", a.mimeType)
+                                put("mime_type", ensureEncryptedMimeType(a.mimeType))
                                 put("encrypted_file_name", a.encryptedFileName)
                                 put("size_bytes", sizeBytes)
                                 put("created_at", a.createdAt)
@@ -2136,7 +2136,7 @@ class VaultRepository(
                             AttachmentEntity(
                                 id = id,
                                 noteId = a.getString("note_id"),
-                                mimeType = a.getString("mime_type"),
+                                mimeType = ensureEncryptedMimeType(a.getString("mime_type")),
                                 encryptedFileName = a.getString("encrypted_file_name"),
                                 createdAt = a.getLong("created_at"),
                                 deleted = deleted,
@@ -2263,6 +2263,26 @@ class VaultRepository(
             crypto.decrypt(cipher)
         } catch (_: Exception) {
             fallback
+        }
+    }
+
+    private fun decryptMimeType(storedOrWire: String, fallback: String = "application/octet-stream"): String {
+        if (storedOrWire.isBlank()) return fallback
+        return try {
+            crypto.decrypt(storedOrWire).takeIf { it.isNotBlank() } ?: storedOrWire
+        } catch (_: Exception) {
+            // Legacy unencrypted MIME type (e.g. "image/jpeg", "audio/mp4")
+            storedOrWire
+        }
+    }
+
+    private fun ensureEncryptedMimeType(storedOrWire: String): String {
+        if (storedOrWire.isBlank()) return crypto.encrypt("application/octet-stream")
+        return try {
+            val decrypted = crypto.decrypt(storedOrWire)
+            if (decrypted.isNotBlank()) storedOrWire else crypto.encrypt(storedOrWire)
+        } catch (_: Exception) {
+            crypto.encrypt(storedOrWire)
         }
     }
 

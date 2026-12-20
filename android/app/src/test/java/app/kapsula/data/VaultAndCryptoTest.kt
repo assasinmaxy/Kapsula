@@ -634,4 +634,43 @@ class VaultAndCryptoTest {
         }
         assertTrue("Expected LimitExceededException at depth 100", threw)
     }
+
+    @Test
+    fun attachmentMimeTypeIsEncryptedInRoomAndDecryptedOnReadWithLegacyFallback() = runTest {
+        crypto.generateAndSaveNewMasterKey()
+        val note = repo.createNote(null, "Media", "Body")
+
+        // 1. addImageAttachment encrypts mimeType in Room
+        val imgBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3, 4)
+        val imgAtt = repo.addImageAttachment(note.id, imgBytes, "photo.jpg", "image/jpeg")
+        assertEquals("image/jpeg", imgAtt.mimeType)
+        val imgEntity = db.dao().getAttachmentById(imgAtt.id)!!
+        assertNotEquals("image/jpeg", imgEntity.mimeType)
+        assertEquals("image/jpeg", crypto.decrypt(imgEntity.mimeType))
+
+        // 2. addAudioAttachment encrypts mimeType in Room
+        val audioAtt = repo.addAudioAttachment(note.id, byteArrayOf(1, 2, 3, 4), "voice.m4a", "audio/mp4")
+        assertEquals("audio/mp4", audioAtt.mimeType)
+        val audioEntity = db.dao().getAttachmentById(audioAtt.id)!!
+        assertNotEquals("audio/mp4", audioEntity.mimeType)
+        assertEquals("audio/mp4", crypto.decrypt(audioEntity.mimeType))
+
+        // 3. Legacy unencrypted mimeType in Room is still readable via getAttachmentsForNote
+        db.dao().upsertAttachment(
+            app.kapsula.data.db.AttachmentEntity(
+                id = "legacy-att-1",
+                noteId = note.id,
+                mimeType = "image/png",
+                encryptedFileName = crypto.encrypt("legacy.png"),
+                createdAt = System.currentTimeMillis() + 1000L,
+                deleted = false,
+                dirty = false
+            )
+        )
+
+        val loaded = repo.getAttachmentsForNote(note.id).associateBy { it.id }
+        assertEquals("image/jpeg", loaded[imgAtt.id]?.mimeType)
+        assertEquals("audio/mp4", loaded[audioAtt.id]?.mimeType)
+        assertEquals("image/png", loaded["legacy-att-1"]?.mimeType)
+    }
 }
