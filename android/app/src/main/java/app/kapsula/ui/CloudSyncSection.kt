@@ -111,7 +111,7 @@ fun CloudSyncPanel(
     var code by remember { mutableStateOf("") }
 
     fun applyCloudServerUrl(): Boolean {
-        val policyError = repo.serverUrlPolicyError(cloudUrl)
+        val policyError = repo.cloudServerUrlPolicyError(cloudUrl)
         if (policyError != null) {
             onStatusMessage(context.getString(R.string.error_prefix, policyError))
             return false
@@ -562,12 +562,14 @@ fun CloudAccountCard(
 ) {
     val displayEmail = account?.email?.ifBlank { emailFallback } ?: emailFallback
     val expiresAt = account?.subscriptionExpiresAt
-    val isActive = expiresAt != null && expiresAt > System.currentTimeMillis()
-    val subscriptionText = if (isActive && expiresAt != null) {
-        val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(expiresAt))
-        stringResource(R.string.cloud_subscription_active, dateStr)
-    } else {
-        stringResource(R.string.cloud_subscription_inactive)
+    val isActive = expiresAt == null || expiresAt > System.currentTimeMillis()
+    val subscriptionText = when {
+        expiresAt == null -> stringResource(R.string.cloud_subscription_never)
+        isActive -> {
+            val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(expiresAt))
+            stringResource(R.string.cloud_subscription_active, dateStr)
+        }
+        else -> stringResource(R.string.cloud_subscription_inactive)
     }
     val usedMb = formatBytesToMb(account?.storageUsedBytes ?: 0L)
     val limitMb = formatBytesToMb(account?.storageLimitBytes ?: (250L * 1024L * 1024L))

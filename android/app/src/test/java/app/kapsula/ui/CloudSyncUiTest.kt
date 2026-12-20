@@ -100,6 +100,33 @@ class CloudSyncUiTest {
     }
 
     @Test
+    fun cloudAccountCardShowsNoExpirationWhenSubscriptionExpiresAtIsNull() {
+        val account = CloudAccountInfo(
+            email = "free@kapsula.app",
+            plan = "free",
+            subscriptionExpiresAt = null,
+            storageUsedBytes = 0L,
+            storageLimitBytes = 250L * 1024L * 1024L,
+            devices = emptyList()
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                CloudAccountCard(
+                    account = account,
+                    emailFallback = "free@kapsula.app",
+                    busy = false,
+                    onSyncNow = {},
+                    onRevokeDevice = {},
+                    onLogout = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("No expiration").assertIsDisplayed()
+    }
+
+    @Test
     fun cloudSyncPanelShowsAndEditsCloudServerUrl() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)

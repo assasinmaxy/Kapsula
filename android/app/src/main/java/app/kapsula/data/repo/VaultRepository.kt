@@ -1322,6 +1322,16 @@ class VaultRepository(
     fun serverUrlPolicyError(url: String): String? =
         ServerUrlPolicy.policyError(url)?.let { context.getString(R.string.err_http_non_local) }
 
+    /** Cloud server URL policy: requires non-empty http:// or https:// (allows public HTTP). */
+    fun cloudServerUrlPolicyError(url: String): String? {
+        val clean = url.trim()
+        val valid = clean.isNotEmpty() && (
+            clean.startsWith("http://", ignoreCase = true) ||
+                clean.startsWith("https://", ignoreCase = true)
+            )
+        return if (valid) null else context.getString(R.string.cloud_err_invalid_server_url)
+    }
+
     suspend fun syncNow(): Result<Unit> = syncMutex.withLock {
         withContext(Dispatchers.IO) {
             when (crypto.syncMode) {
@@ -1650,7 +1660,7 @@ class VaultRepository(
     suspend fun cloudRegister(email: String, password: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val baseUrl = crypto.cloudServerUrl
-            serverPolicyError(baseUrl)?.let { error(it) }
+            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val body = JSONObject().apply {
                 put("email", email.trim())
                 put("password", password)
@@ -1667,7 +1677,7 @@ class VaultRepository(
     suspend fun cloudVerify(email: String, code: String, password: String): Result<CloudAccountInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val baseUrl = crypto.cloudServerUrl
-            serverPolicyError(baseUrl)?.let { error(it) }
+            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val body = JSONObject().apply {
                 put("email", email.trim())
                 put("code", code.trim())
@@ -1684,7 +1694,7 @@ class VaultRepository(
     suspend fun cloudLogin(email: String, password: String): Result<CloudAccountInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val baseUrl = crypto.cloudServerUrl
-            serverPolicyError(baseUrl)?.let { error(it) }
+            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val body = JSONObject().apply {
                 put("email", email.trim())
                 put("password", password)
@@ -1717,7 +1727,7 @@ class VaultRepository(
     suspend fun cloudResendCode(email: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val baseUrl = crypto.cloudServerUrl
-            serverPolicyError(baseUrl)?.let { error(it) }
+            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val body = JSONObject().apply {
                 put("email", email.trim())
             }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
@@ -1733,7 +1743,7 @@ class VaultRepository(
     suspend fun cloudResetRequest(email: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val baseUrl = crypto.cloudServerUrl
-            serverPolicyError(baseUrl)?.let { error(it) }
+            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val body = JSONObject().apply {
                 put("email", email.trim())
             }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
@@ -1749,7 +1759,7 @@ class VaultRepository(
     suspend fun cloudResetPassword(email: String, code: String, newPassword: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val baseUrl = crypto.cloudServerUrl
-            serverPolicyError(baseUrl)?.let { error(it) }
+            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val body = JSONObject().apply {
                 put("email", email.trim())
                 put("code", code.trim())
@@ -1767,7 +1777,7 @@ class VaultRepository(
     suspend fun cloudGetAccount(): Result<CloudAccountInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val baseUrl = crypto.cloudServerUrl
-            serverPolicyError(baseUrl)?.let { error(it) }
+            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val token = crypto.cloudDeviceToken
             require(token.isNotBlank()) { "Not signed in" }
             val req = Request.Builder()
@@ -1783,7 +1793,7 @@ class VaultRepository(
     suspend fun cloudRevokeDevice(deviceId: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val baseUrl = crypto.cloudServerUrl
-            serverPolicyError(baseUrl)?.let { error(it) }
+            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val token = crypto.cloudDeviceToken
             require(token.isNotBlank()) { "Not signed in" }
             val req = Request.Builder()
@@ -1831,7 +1841,7 @@ class VaultRepository(
         }
         return runCatching {
             val baseUrl = crypto.cloudServerUrl
-            serverPolicyError(baseUrl)?.let { error(it) }
+            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val vaultId = crypto.getVaultId()
 
             // 1. Push dirty changes in batches (folders sorted by depth so parents go first)

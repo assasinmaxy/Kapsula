@@ -322,6 +322,7 @@
     <string name="cloud_password_reset_done">Пароль обновлён. Теперь можно войти.</string>
     <string name="cloud_subscription_active">Подписка активна до %1$s</string>
     <string name="cloud_subscription_inactive">Подписка не активна</string>
+    <string name="cloud_subscription_never">Бессрочно</string>
     <string name="cloud_storage_usage">Использовано %1$s МБ из %2$s МБ</string>
     <string name="cloud_devices_title">Устройства</string>
     <string name="cloud_this_device">Этот телефон</string>
@@ -348,6 +349,7 @@
     <string name="cloud_err_device_not_found">Устройство не найдено</string>
     <string name="cloud_err_server_unreachable">Сервер недоступен</string>
     <string name="cloud_err_unknown">Ошибка облачной синхронизации</string>
+    <string name="cloud_err_invalid_server_url">Неверный адрес сервера</string>
     <string name="cloud_server_url_label">Адрес облака</string>
     <string name="cloud_server_url_placeholder">http://kiselev.sytes.net:8099</string>
 </resources>

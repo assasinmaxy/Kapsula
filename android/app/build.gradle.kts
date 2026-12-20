@@ -27,8 +27,8 @@ android {
         applicationId = "app.kapsula"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.10.2"
+        versionCode = 17
+        versionName = "1.10.3"
     }
 
     signingConfigs {

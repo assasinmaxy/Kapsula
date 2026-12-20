@@ -11,6 +11,8 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -275,6 +277,16 @@ class CloudSyncClientTest {
         val err402 = res402.exceptionOrNull() as CloudSyncException
         assertEquals(CloudErrorCode.SUBSCRIPTION_EXPIRED, err402.code)
         assertEquals(1, db.dao().getDirtyNotes().size)
+    }
+
+    @Test
+    fun cloudServerUrlPolicyAcceptsPublicHttpAndRejectsInvalidScheme() {
+        assertNull(repo.cloudServerUrlPolicyError("http://kiselev.sytes.net:8099"))
+        assertNull(repo.cloudServerUrlPolicyError("https://cloud.kapsula.app"))
+        assertNotNull(repo.cloudServerUrlPolicyError(""))
+        assertNotNull(repo.cloudServerUrlPolicyError("   "))
+        assertNotNull(repo.cloudServerUrlPolicyError("ftp://kiselev.sytes.net:8099"))
+        assertNotNull(repo.serverUrlPolicyError("http://kiselev.sytes.net:8099"))
     }
 
     private data class FakeRequest(
