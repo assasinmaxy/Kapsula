@@ -68,4 +68,46 @@ class InlineMarkdownTest {
         )
         assertEquals("Title bold and link", rendered.text)
     }
+
+    @Test
+    fun parsesAndRendersReferenceLinksWithDefinitions() {
+        val defs = mapOf(
+            "docs" to "https://kapsula.app/docs",
+            "guide" to "https://kapsula.app/guide",
+            "home" to "https://kapsula.app"
+        )
+        val parse = InlineMarkdown.parseDetailed(
+            "See [Docs][docs], [Guide][], and [Home] or [missing][nope].",
+            linkDefs = defs
+        )
+        assertEquals("See Docs, Guide, and Home or [missing][nope].", parse.plain)
+        val links = parse.segments.filter { !it.segment.linkUrl.isNullOrEmpty() }
+        assertEquals(3, links.size)
+        assertEquals("Docs", links[0].segment.text)
+        assertEquals("https://kapsula.app/docs", links[0].segment.linkUrl)
+        assertEquals("Guide", links[1].segment.text)
+        assertEquals("https://kapsula.app/guide", links[1].segment.linkUrl)
+        assertEquals("Home", links[2].segment.text)
+        assertEquals("https://kapsula.app", links[2].segment.linkUrl)
+
+        val rendered = InlineMarkdown.render(
+            markdown = "Open [Docs][DOCS]",
+            linkColor = Color.Blue,
+            codeBackground = Color.LightGray,
+            linkDefs = defs
+        )
+        assertEquals("Open Docs", rendered.text)
+    }
+
+    @Test
+    fun referenceLinkOffsetMappingHidesReferenceId() {
+        val raw = "Go [site][1] now"
+        val parse = InlineMarkdown.parseDetailed(raw, mapOf("1" to "https://example.com"))
+        assertEquals("Go site now", parse.plain)
+        val mapping = InlineMarkdown.offsetMapping(parse)
+        assertEquals(0, mapping.originalToTransformed(0))
+        // Inside "site" (raw index 4 -> 'i') maps to plain index 3 + 1 = 4
+        assertEquals(4, mapping.originalToTransformed(5))
+        assertEquals(parse.plain.length, mapping.originalToTransformed(raw.length))
+    }
 }

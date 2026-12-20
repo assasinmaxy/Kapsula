@@ -249,8 +249,13 @@
     <string name="lock_block">Lock block</string>
     <string name="unlock_block">Unlock block</string>
     <string name="delete_block">Delete block</string>
+    <string name="style_heading">Heading</string>
     <string name="style_heading_1">Heading 1</string>
     <string name="style_heading_2">Heading 2</string>
+    <string name="style_heading_3">Heading 3</string>
+    <string name="style_heading_4">Heading 4</string>
+    <string name="style_heading_5">Heading 5</string>
+    <string name="style_heading_6">Heading 6</string>
     <string name="style_paragraph">Paragraph</string>
     <string name="style_quote">Quote</string>
     <string name="style_code">Code block</string>
@@ -302,6 +307,15 @@
     <string name="code_del">Delete</string>
     <string name="code_cursor_left">Move cursor left</string>
     <string name="code_cursor_right">Move cursor right</string>
+    <string name="fmt_insert_link">Insert link</string>
+    <string name="insert_link_title">Insert reference link</string>
+    <string name="link_name_label">Link title (optional)</string>
+    <string name="link_url_label">URL</string>
+    <string name="insert_link_confirm">Insert</string>
+    <string name="list_outdent">Decrease indent</string>
+    <string name="list_indent">Increase indent</string>
+    <string name="list_level_indicator">Level %1$d</string>
+    <string name="list_number_style">Numbering style</string>
 
     <!-- Kapsula Cloud & Sync modes -->
     <string name="sync_mode_off">Do not sync</string>

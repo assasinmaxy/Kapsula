@@ -251,8 +251,13 @@
     <string name="lock_block">Заблокировать блок</string>
     <string name="unlock_block">Разблокировать блок</string>
     <string name="delete_block">Удалить блок</string>
+    <string name="style_heading">Заголовок</string>
     <string name="style_heading_1">Заголовок 1</string>
     <string name="style_heading_2">Заголовок 2</string>
+    <string name="style_heading_3">Заголовок 3</string>
+    <string name="style_heading_4">Заголовок 4</string>
+    <string name="style_heading_5">Заголовок 5</string>
+    <string name="style_heading_6">Заголовок 6</string>
     <string name="style_paragraph">Обычный текст</string>
     <string name="style_quote">Цитата</string>
     <string name="style_code">Блок кода</string>
@@ -304,6 +309,15 @@
     <string name="code_del">Удалить</string>
     <string name="code_cursor_left">Курсор влево</string>
     <string name="code_cursor_right">Курсор вправо</string>
+    <string name="fmt_insert_link">Вставить ссылку</string>
+    <string name="insert_link_title">Вставить ссылку</string>
+    <string name="link_name_label">Текст ссылки (необязательно)</string>
+    <string name="link_url_label">URL</string>
+    <string name="insert_link_confirm">Вставить</string>
+    <string name="list_outdent">Уменьшить отступ</string>
+    <string name="list_indent">Увеличить отступ</string>
+    <string name="list_level_indicator">Уровень %1$d</string>
+    <string name="list_number_style">Стиль нумерации</string>
 
     <!-- Kapsula Cloud & Sync modes -->
     <string name="sync_mode_off">Не синхронизировать</string>

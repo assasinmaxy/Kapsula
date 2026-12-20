@@ -50,8 +50,14 @@ data class DetailedInlineParse(
  */
 object InlineMarkdown {
 
+    private val INLINE_LINK_REGEX = Regex("^\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)$")
+    private val FULL_REF_LINK_REGEX = Regex("^\\[([^\\]]+)]\\[([^\\]]*)]$")
+    private val SHORTCUT_REF_LINK_REGEX = Regex("^\\[([^\\]]+)]$")
+
     private val TOKEN_REGEX = Regex(
         "(\\[[^\\]]+\\]\\(https?://[^)\\s]+\\))|" +
+            "(\\[[^\\]]+\\]\\[[^\\]]*\\])|" +
+            "(\\[[^\\]]+\\](?!\\[|\\())|" +
             "(https?://[^\\s)]+)|" +
             "(<u>.*?</u>)|" +
             "(\\*\\*[^*]+\\*\\*)|" +
@@ -60,7 +66,13 @@ object InlineMarkdown {
             "(\\*[^*\\n]+\\*)"
     )
 
-    fun parseDetailed(markdown: String): DetailedInlineParse {
+    fun linkDefMap(defs: List<MdLinkDef>): Map<String, String> =
+        defs.associate { it.id.trim().lowercase() to it.url }
+
+    fun parseDetailed(
+        markdown: String,
+        linkDefs: Map<String, String> = emptyMap()
+    ): DetailedInlineParse {
         val segments = mutableListOf<DetailedInlineSegment>()
         val plain = StringBuilder()
 
@@ -107,17 +119,47 @@ object InlineMarkdown {
             val rawEnd = m.range.last + 1
             when {
                 token.startsWith("[") -> {
-                    val md = Regex("^\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)$").find(token)
-                    if (md != null) {
-                        val label = md.groupValues[1]
-                        val url = md.groupValues[2]
-                        val contentStart = rawStart + 1
-                        addStyled(
-                            rawStart, rawEnd, contentStart, contentStart + label.length,
-                            label, InlineSegment(label, 0, 0, linkUrl = url)
-                        )
-                    } else {
-                        addPlain(rawStart, rawEnd, token)
+                    val md = INLINE_LINK_REGEX.find(token)
+                    val fullRef = if (md == null) FULL_REF_LINK_REGEX.find(token) else null
+                    val shortcutRef = if (md == null && fullRef == null) SHORTCUT_REF_LINK_REGEX.find(token) else null
+                    when {
+                        md != null -> {
+                            val label = md.groupValues[1]
+                            val url = md.groupValues[2]
+                            val contentStart = rawStart + 1
+                            addStyled(
+                                rawStart, rawEnd, contentStart, contentStart + label.length,
+                                label, InlineSegment(label, 0, 0, linkUrl = url)
+                            )
+                        }
+                        fullRef != null -> {
+                            val label = fullRef.groupValues[1]
+                            val refId = fullRef.groupValues[2].ifBlank { label }.trim().lowercase()
+                            val url = linkDefs[refId]
+                            if (!url.isNullOrEmpty()) {
+                                val contentStart = rawStart + 1
+                                addStyled(
+                                    rawStart, rawEnd, contentStart, contentStart + label.length,
+                                    label, InlineSegment(label, 0, 0, linkUrl = url)
+                                )
+                            } else {
+                                addPlain(rawStart, rawEnd, token)
+                            }
+                        }
+                        shortcutRef != null -> {
+                            val label = shortcutRef.groupValues[1]
+                            val url = linkDefs[label.trim().lowercase()]
+                            if (!url.isNullOrEmpty()) {
+                                val contentStart = rawStart + 1
+                                addStyled(
+                                    rawStart, rawEnd, contentStart, contentStart + label.length,
+                                    label, InlineSegment(label, 0, 0, linkUrl = url)
+                                )
+                            } else {
+                                addPlain(rawStart, rawEnd, token)
+                            }
+                        }
+                        else -> addPlain(rawStart, rawEnd, token)
                     }
                 }
                 token.startsWith("http://") || token.startsWith("https://") -> {
@@ -212,8 +254,9 @@ object InlineMarkdown {
         markdown: String,
         linkColor: Color,
         codeBackground: Color,
-        onLinkClick: ((String) -> Unit)? = null
-    ): AnnotatedString = styledPlain(parseDetailed(markdown), linkColor, codeBackground, onLinkClick)
+        onLinkClick: ((String) -> Unit)? = null,
+        linkDefs: Map<String, String> = emptyMap()
+    ): AnnotatedString = styledPlain(parseDetailed(markdown, linkDefs), linkColor, codeBackground, onLinkClick)
 
     /** Offset mapping between raw Markdown offsets and visible plain-text offsets. */
     fun offsetMapping(parse: DetailedInlineParse): OffsetMapping {
@@ -254,10 +297,11 @@ object InlineMarkdown {
  */
 class MarkdownInlineVisualTransformation(
     private val linkColor: Color,
-    private val codeBackground: Color
+    private val codeBackground: Color,
+    private val linkDefs: Map<String, String> = emptyMap()
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
-        val parse = InlineMarkdown.parseDetailed(text.text)
+        val parse = InlineMarkdown.parseDetailed(text.text, linkDefs)
         val styled = InlineMarkdown.styledPlain(parse, linkColor, codeBackground)
         return TransformedText(styled, InlineMarkdown.offsetMapping(parse))
     }

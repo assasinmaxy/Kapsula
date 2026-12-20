@@ -9,6 +9,9 @@ enum class BlockKind {
     HEADING_1,
     HEADING_2,
     HEADING_3,
+    HEADING_4,
+    HEADING_5,
+    HEADING_6,
     PARAGRAPH,
     BULLET,
     NUMBERED,
@@ -21,10 +24,27 @@ enum class BlockKind {
     DIVIDER
 }
 
+enum class NumberedListStyle(val delimiter: String, val label: String) {
+    DECIMAL_DOT(".", "1."),
+    DECIMAL_PAREN(")", "1)")
+}
+
 data class MdListItem(
     val id: String = UUID.randomUUID().toString(),
     val text: String = "",
-    val checked: Boolean = false
+    val checked: Boolean = false,
+    val level: Int = 0
+)
+
+data class MdLinkDef(
+    val id: String,
+    val url: String,
+    val title: String = ""
+)
+
+data class ParsedMarkdown(
+    val blocks: List<MdBlock>,
+    val linkDefs: List<MdLinkDef> = emptyList()
 )
 
 data class MdTable(
@@ -107,6 +127,7 @@ data class MdBlock(
     val text: String = "",
     val checked: Boolean = false,
     val number: Int = 1,
+    val numberStyle: NumberedListStyle = NumberedListStyle.DECIMAL_DOT,
     val language: String = "",
     val imageAlt: String = "",
     val imageId: String = "",
@@ -123,6 +144,9 @@ data class MdBlock(
             BlockKind.HEADING_1,
             BlockKind.HEADING_2,
             BlockKind.HEADING_3,
+            BlockKind.HEADING_4,
+            BlockKind.HEADING_5,
+            BlockKind.HEADING_6,
             BlockKind.PARAGRAPH,
             BlockKind.BULLET,
             BlockKind.NUMBERED,
@@ -171,35 +195,63 @@ data class EnterSplitResult(
  */
 object MarkdownDocument {
 
+    const val MAX_LIST_LEVEL = 5
+    const val LIST_INDENT_SPACES = 2
+
     private val IMAGE_LINE = Regex("^!\\[([^\\]]*)]\\(kapsula-attachment://([A-Za-z0-9_-]+)\\)$")
     private val AUDIO_LINE = Regex("^!audio\\[([^\\]]*)]\\(kapsula-attachment://([A-Za-z0-9_-]+)\\)$")
-    private val NUMBERED_LINE = Regex("^(\\d+)\\.\\s*(.*)$")
+    private val NUMBERED_LINE = Regex("^(\\d+)([.)])\\s*(.*)$")
     private val CHECK_OPEN = Regex("^(?:[-*+]\\s+\\[\\s]\\s+|•\\s+\\[\\s]\\s+|\\[\\s]\\s+|☐\\s+)(.*)$")
     private val CHECK_DONE = Regex("^(?:[-*+]\\s+\\[[xX]]\\s+|•\\s+\\[[xX]]\\s+|\\[[xX]]\\s+|☑\\s+)(.*)$")
     private val CHECK_EMPTY_OPEN = Regex("^(?:[-*+]\\s*\\[\\s]|•\\s*\\[\\s])\\s*$")
     private val CHECK_EMPTY_DONE = Regex("^(?:[-*+]\\s*\\[[xX]]|•\\s*\\[[xX]])\\s*$")
     private val BRACKET_OPEN = Regex("^\\[\\s]\\s*(.*)$")
     private val BRACKET_DONE = Regex("^\\[[xX]]\\s*(.*)$")
-    private val NUMBERED_CHECK = Regex("^(\\d+)\\.\\s+\\[([ xX]?)]\\s*(.*)$")
+    private val NUMBERED_CHECK = Regex("^(\\d+)[.)]\\s+\\[([ xX]?)]\\s*(.*)$")
     private val SEPARATOR_CELL = Regex("^:?-{2,}:?$")
+    private val LINK_DEF_LINE = Regex(
+        "^\\s{0,3}\\[([^\\]]+)]:\\s*<?([^\\s>]+)>?(?:\\s+(?:\"([^\"]*)\"|'([^']*)'|\\(([^)]*)\\)))?\\s*$"
+    )
 
-    private fun parseChecklistLine(trimmed: String): MdListItem? {
-        BRACKET_OPEN.matchEntire(trimmed)?.let { return MdListItem(text = it.groupValues[1], checked = false) }
-        BRACKET_DONE.matchEntire(trimmed)?.let { return MdListItem(text = it.groupValues[1], checked = true) }
-        CHECK_DONE.matchEntire(trimmed)?.let { return MdListItem(text = it.groupValues[1], checked = true) }
-        CHECK_OPEN.matchEntire(trimmed)?.let { return MdListItem(text = it.groupValues[1], checked = false) }
-        if (CHECK_EMPTY_DONE.matches(trimmed)) return MdListItem(text = "", checked = true)
-        if (CHECK_EMPTY_OPEN.matches(trimmed)) return MdListItem(text = "", checked = false)
+    private fun parseLeadingIndentLevel(rawLine: String): Int {
+        var spaces = 0
+        for (ch in rawLine) {
+            when (ch) {
+                ' ' -> spaces++
+                '\t' -> spaces += LIST_INDENT_SPACES
+                else -> break
+            }
+        }
+        return (spaces / LIST_INDENT_SPACES).coerceIn(0, MAX_LIST_LEVEL)
+    }
+
+    private fun parseLinkDefLine(rawLine: String): MdLinkDef? {
+        val m = LINK_DEF_LINE.matchEntire(rawLine) ?: return null
+        val id = m.groupValues[1].trim()
+        val url = m.groupValues[2].trim()
+        if (id.isEmpty() || url.isEmpty()) return null
+        val title = m.groupValues[3].ifEmpty { m.groupValues[4].ifEmpty { m.groupValues[5] } }
+        return MdLinkDef(id = id, url = url, title = title)
+    }
+
+    private fun parseChecklistLine(trimmed: String, level: Int = 0): MdListItem? {
+        BRACKET_OPEN.matchEntire(trimmed)?.let { return MdListItem(text = it.groupValues[1], checked = false, level = level) }
+        BRACKET_DONE.matchEntire(trimmed)?.let { return MdListItem(text = it.groupValues[1], checked = true, level = level) }
+        CHECK_DONE.matchEntire(trimmed)?.let { return MdListItem(text = it.groupValues[1], checked = true, level = level) }
+        CHECK_OPEN.matchEntire(trimmed)?.let { return MdListItem(text = it.groupValues[1], checked = false, level = level) }
+        if (CHECK_EMPTY_DONE.matches(trimmed)) return MdListItem(text = "", checked = true, level = level)
+        if (CHECK_EMPTY_OPEN.matches(trimmed)) return MdListItem(text = "", checked = false, level = level)
         NUMBERED_CHECK.matchEntire(trimmed)?.let {
             return MdListItem(
                 text = it.groupValues[3],
-                checked = it.groupValues[2].equals("x", ignoreCase = true)
+                checked = it.groupValues[2].equals("x", ignoreCase = true),
+                level = level
             )
         }
         return null
     }
 
-    private fun parseBulletLine(trimmed: String): MdListItem? {
+    private fun parseBulletLine(trimmed: String, level: Int = 0): MdListItem? {
         if (trimmed == "-" || trimmed == "*" || trimmed == "+" || trimmed == "•" ||
             trimmed.startsWith("- ") || trimmed.startsWith("* ") ||
             trimmed.startsWith("+ ") || trimmed.startsWith("• ")
@@ -211,19 +263,43 @@ object MarkdownDocument {
                 trimmed.startsWith("+ ") -> trimmed.removePrefix("+ ")
                 else -> ""
             }
-            return MdListItem(text = text)
+            return MdListItem(text = text, level = level)
         }
         return null
     }
 
-    private fun parseNumberedLine(trimmed: String): Pair<Int, MdListItem>? {
+    private fun parseNumberedLine(trimmed: String, level: Int = 0): Triple<Int, NumberedListStyle, MdListItem>? {
         val m = NUMBERED_LINE.matchEntire(trimmed) ?: return null
         val n = m.groupValues[1].toIntOrNull() ?: 1
-        return n to MdListItem(text = m.groupValues[2])
+        val style = if (m.groupValues[2] == ")") NumberedListStyle.DECIMAL_PAREN else NumberedListStyle.DECIMAL_DOT
+        return Triple(n, style, MdListItem(text = m.groupValues[3], level = level))
     }
 
-    fun parse(markdown: String): List<MdBlock> {
+    fun parse(markdown: String): List<MdBlock> = parseWithRefs(markdown).blocks
+
+    fun parseWithRefs(markdown: String): ParsedMarkdown {
         val lines = markdown.replace("\r\n", "\n").replace('\r', '\n').split("\n")
+
+        // Pre-scan for reference link definitions outside fenced code blocks.
+        val linkDefs = mutableListOf<MdLinkDef>()
+        val seenLinkIds = HashSet<String>()
+        var inFence = false
+        for (line in lines) {
+            val t = line.trim()
+            if (t.startsWith("```")) {
+                inFence = !inFence
+                continue
+            }
+            if (inFence) continue
+            val def = parseLinkDefLine(line)
+            if (def != null) {
+                val key = def.id.lowercase()
+                if (seenLinkIds.add(key)) {
+                    linkDefs.add(def)
+                }
+            }
+        }
+
         val blocks = mutableListOf<MdBlock>()
         var i = 0
         while (i < lines.size) {
@@ -245,6 +321,12 @@ object MarkdownDocument {
                 }
                 if (i < lines.size) i++
                 blocks.add(MdBlock(kind = BlockKind.CODE, language = language, code = codeLines.joinToString("\n")))
+                continue
+            }
+
+            // Reference link definition (stored in document linkDefs, not as a visual paragraph)
+            if (parseLinkDefLine(raw) != null) {
+                i++
                 continue
             }
 
@@ -293,6 +375,21 @@ object MarkdownDocument {
 
             // Headings (check longest marker first)
             when {
+                trimmed.startsWith("###### ") -> {
+                    blocks.add(MdBlock(BlockKind.HEADING_6, text = trimmed.removePrefix("###### ").trim()))
+                    i++
+                    continue
+                }
+                trimmed.startsWith("##### ") -> {
+                    blocks.add(MdBlock(BlockKind.HEADING_5, text = trimmed.removePrefix("##### ").trim()))
+                    i++
+                    continue
+                }
+                trimmed.startsWith("#### ") -> {
+                    blocks.add(MdBlock(BlockKind.HEADING_4, text = trimmed.removePrefix("#### ").trim()))
+                    i++
+                    continue
+                }
                 trimmed.startsWith("### ") -> {
                     blocks.add(MdBlock(BlockKind.HEADING_3, text = trimmed.removePrefix("### ").trim()))
                     i++
@@ -330,14 +427,15 @@ object MarkdownDocument {
             }
 
             // Checklist block: group contiguous checklist lines (separated from other blocks by blank lines)
-            val firstCheck = parseChecklistLine(trimmed)
+            val firstCheck = parseChecklistLine(trimmed, parseLeadingIndentLevel(raw))
             if (firstCheck != null) {
                 val listItems = mutableListOf(firstCheck)
                 i++
                 while (i < lines.size) {
-                    val nextTrimmed = lines[i].trim()
+                    val nextRaw = lines[i]
+                    val nextTrimmed = nextRaw.trim()
                     if (nextTrimmed.isEmpty()) break
-                    val nextCheck = parseChecklistLine(nextTrimmed) ?: break
+                    val nextCheck = parseChecklistLine(nextTrimmed, parseLeadingIndentLevel(nextRaw)) ?: break
                     listItems.add(nextCheck)
                     i++
                 }
@@ -353,16 +451,17 @@ object MarkdownDocument {
             }
 
             // Bullet list block: group contiguous bullet lines
-            val firstBullet = parseBulletLine(trimmed)
+            val firstBullet = parseBulletLine(trimmed, parseLeadingIndentLevel(raw))
             if (firstBullet != null) {
                 val listItems = mutableListOf(firstBullet)
                 i++
                 while (i < lines.size) {
-                    val nextTrimmed = lines[i].trim()
+                    val nextRaw = lines[i]
+                    val nextTrimmed = nextRaw.trim()
                     if (nextTrimmed.isEmpty()) break
                     // A checklist line starts with "- [ ]", so reject checklists before bullets.
                     if (parseChecklistLine(nextTrimmed) != null) break
-                    val nextBullet = parseBulletLine(nextTrimmed) ?: break
+                    val nextBullet = parseBulletLine(nextTrimmed, parseLeadingIndentLevel(nextRaw)) ?: break
                     listItems.add(nextBullet)
                     i++
                 }
@@ -377,23 +476,26 @@ object MarkdownDocument {
             }
 
             // Numbered list block: group contiguous numbered lines
-            val firstNumbered = parseNumberedLine(trimmed)
+            val firstNumbered = parseNumberedLine(trimmed, parseLeadingIndentLevel(raw))
             if (firstNumbered != null) {
                 val startNum = firstNumbered.first
-                val listItems = mutableListOf(firstNumbered.second)
+                val listStyle = firstNumbered.second
+                val listItems = mutableListOf(firstNumbered.third)
                 i++
                 while (i < lines.size) {
-                    val nextTrimmed = lines[i].trim()
+                    val nextRaw = lines[i]
+                    val nextTrimmed = nextRaw.trim()
                     if (nextTrimmed.isEmpty()) break
                     if (parseChecklistLine(nextTrimmed) != null) break
-                    val nextNum = parseNumberedLine(nextTrimmed) ?: break
-                    listItems.add(nextNum.second)
+                    val nextNum = parseNumberedLine(nextTrimmed, parseLeadingIndentLevel(nextRaw)) ?: break
+                    listItems.add(nextNum.third)
                     i++
                 }
                 blocks.add(
                     MdBlock(
                         kind = BlockKind.NUMBERED,
                         number = startNum,
+                        numberStyle = listStyle,
                         text = listItems.first().text,
                         items = listItems
                     )
@@ -408,6 +510,7 @@ object MarkdownDocument {
                 val next = lines[i]
                 val nextTrimmed = next.trim()
                 if (nextTrimmed.isEmpty() || startsSpecialBlock(nextTrimmed) ||
+                    parseLinkDefLine(next) != null ||
                     isTableStart(lines, i)
                 ) {
                     break
@@ -417,23 +520,48 @@ object MarkdownDocument {
             }
             blocks.add(MdBlock(BlockKind.PARAGRAPH, text = paragraph.joinToString("\n")))
         }
-        return blocks
+        return ParsedMarkdown(blocks = blocks, linkDefs = linkDefs)
     }
 
     private fun startsSpecialBlock(trimmed: String): Boolean {
         if (trimmed.startsWith("```")) return true
         if (trimmed == "---" || trimmed == "***" || trimmed == "___") return true
-        if (trimmed.startsWith("# ") || trimmed.startsWith("## ") || trimmed.startsWith("### ")) return true
+        if (trimmed.startsWith("# ") || trimmed.startsWith("## ") || trimmed.startsWith("### ") ||
+            trimmed.startsWith("#### ") || trimmed.startsWith("##### ") || trimmed.startsWith("###### ")
+        ) return true
         if (trimmed == ">" || trimmed.startsWith("> ")) return true
         if (trimmed.startsWith("- ") || trimmed.startsWith("* ") ||
             trimmed.startsWith("+ ") || trimmed.startsWith("• ")
         ) return true
         if (trimmed.startsWith("☐ ") || trimmed.startsWith("☑ ")) return true
         if (trimmed == "-" || trimmed == "*" || trimmed == "+" || trimmed == "•") return true
-        if (Regex("^\\d+\\.\\s*").matches(trimmed)) return true
+        if (Regex("^\\d+[.)]\\s*").matches(trimmed)) return true
         if (IMAGE_LINE.matches(trimmed)) return true
         if (AUDIO_LINE.matches(trimmed)) return true
         return false
+    }
+
+    /**
+     * Computes display numbers for each item in a (possibly nested) numbered list.
+     * Level 0 starts at [startNumber]; deeper levels start at 1 and reset whenever
+     * entering from a shallower level.
+     */
+    fun computeListItemNumbers(items: List<MdListItem>, startNumber: Int = 1): List<Int> {
+        if (items.isEmpty()) return emptyList()
+        val counters = IntArray(MAX_LIST_LEVEL + 1)
+        counters[0] = startNumber - 1
+        var prevLevel = 0
+        return items.map { item ->
+            val lvl = item.level.coerceIn(0, MAX_LIST_LEVEL)
+            if (lvl > prevLevel) {
+                for (l in (prevLevel + 1)..lvl) {
+                    counters[l] = 0
+                }
+            }
+            counters[lvl] = counters[lvl] + 1
+            prevLevel = lvl
+            counters[lvl]
+        }
     }
 
     /**
@@ -441,8 +569,9 @@ object MarkdownDocument {
      * separated by a blank line (`\n\n`) so adjacent blocks (including two
      * separate lists of the same kind) never merge on re-parse, while items
      * inside a single list block are joined by a single newline (`\n`).
+     * Reference link definitions (if any) are appended at the end.
      */
-    fun serialize(blocks: List<MdBlock>): String {
+    fun serialize(blocks: List<MdBlock>, linkDefs: List<MdLinkDef> = emptyList()): String {
         val out = StringBuilder()
         blocks.forEach { block ->
             val rendered = renderBlock(block)
@@ -452,6 +581,16 @@ object MarkdownDocument {
             }
             out.append(rendered)
         }
+        if (linkDefs.isNotEmpty()) {
+            val defsText = linkDefs.joinToString("\n") { def ->
+                if (def.title.isNotBlank()) "[${def.id}]: ${def.url} \"${def.title}\""
+                else "[${def.id}]: ${def.url}"
+            }
+            if (out.isNotEmpty()) {
+                out.append("\n\n")
+            }
+            out.append(defsText)
+        }
         return out.toString()
     }
 
@@ -459,13 +598,25 @@ object MarkdownDocument {
         BlockKind.HEADING_1 -> "# ${block.text}"
         BlockKind.HEADING_2 -> "## ${block.text}"
         BlockKind.HEADING_3 -> "### ${block.text}"
+        BlockKind.HEADING_4 -> "#### ${block.text}"
+        BlockKind.HEADING_5 -> "##### ${block.text}"
+        BlockKind.HEADING_6 -> "###### ${block.text}"
         BlockKind.PARAGRAPH -> block.text
-        BlockKind.BULLET -> block.listItems().joinToString("\n") { "- ${it.text}" }
-        BlockKind.NUMBERED -> block.listItems().mapIndexed { idx, item ->
-            "${block.number + idx}. ${item.text}"
-        }.joinToString("\n")
-        BlockKind.CHECKLIST -> block.listItems().joinToString("\n") {
-            "- [${if (it.checked) "x" else " "}] ${it.text}"
+        BlockKind.BULLET -> block.listItems().joinToString("\n") { item ->
+            val indent = " ".repeat(item.level.coerceIn(0, MAX_LIST_LEVEL) * LIST_INDENT_SPACES)
+            "$indent- ${item.text}"
+        }
+        BlockKind.NUMBERED -> {
+            val items = block.listItems()
+            val numbers = computeListItemNumbers(items, block.number)
+            items.mapIndexed { idx, item ->
+                val indent = " ".repeat(item.level.coerceIn(0, MAX_LIST_LEVEL) * LIST_INDENT_SPACES)
+                "$indent${numbers[idx]}${block.numberStyle.delimiter} ${item.text}"
+            }.joinToString("\n")
+        }
+        BlockKind.CHECKLIST -> block.listItems().joinToString("\n") { item ->
+            val indent = " ".repeat(item.level.coerceIn(0, MAX_LIST_LEVEL) * LIST_INDENT_SPACES)
+            "$indent- [${if (item.checked) "x" else " "}] ${item.text}"
         }
         BlockKind.QUOTE -> block.text.split("\n").joinToString("\n") { if (it.isEmpty()) ">" else "> $it" }
         BlockKind.CODE -> "```${block.language}\n${block.code}\n```"
@@ -498,8 +649,15 @@ object MarkdownDocument {
         val after = newText.substring(breakAt + 1)
         val updated = blocks.toMutableList()
 
-        // Pressing Enter on an empty item exits the list into a paragraph.
+        // Pressing Enter on an empty item: if indented, outdent by 1 level; otherwise exit the list.
         if (before.isEmpty() && after.isEmpty()) {
+            val currentItem = currentItems[itemIndex]
+            if (currentItem.level > 0) {
+                val newItems = currentItems.toMutableList()
+                newItems[itemIndex] = currentItem.copy(level = currentItem.level - 1)
+                updated[blockIndex] = block.withListItems(newItems)
+                return EnterSplitResult(blocks = updated, focusItemId = currentItem.id)
+            }
             val paragraph = MdBlock(kind = BlockKind.PARAGRAPH, text = "")
             if (currentItems.size <= 1) {
                 updated[blockIndex] = paragraph
@@ -521,11 +679,69 @@ object MarkdownDocument {
         }
 
         val newItems = currentItems.toMutableList()
+        val currentLevel = newItems[itemIndex].level
         newItems[itemIndex] = newItems[itemIndex].copy(text = before)
-        val inserted = MdListItem(text = after, checked = false)
+        val inserted = MdListItem(text = after, checked = false, level = currentLevel)
         newItems.add(itemIndex + 1, inserted)
         updated[blockIndex] = block.withListItems(newItems)
         return EnterSplitResult(blocks = updated, focusItemId = inserted.id)
+    }
+
+    fun indentListItem(
+        blocks: List<MdBlock>,
+        blockIndex: Int,
+        itemIndex: Int
+    ): List<MdBlock>? {
+        val block = blocks.getOrNull(blockIndex) ?: return null
+        if (!block.isList) return null
+        val items = block.listItems()
+        val item = items.getOrNull(itemIndex) ?: return null
+        if (item.level >= MAX_LIST_LEVEL) return null
+        val updatedItems = items.toMutableList()
+        updatedItems[itemIndex] = item.copy(level = item.level + 1)
+        return blocks.toMutableList().apply {
+            this[blockIndex] = block.withListItems(updatedItems)
+        }
+    }
+
+    fun outdentListItem(
+        blocks: List<MdBlock>,
+        blockIndex: Int,
+        itemIndex: Int
+    ): List<MdBlock>? {
+        val block = blocks.getOrNull(blockIndex) ?: return null
+        if (!block.isList) return null
+        val items = block.listItems()
+        val item = items.getOrNull(itemIndex) ?: return null
+        if (item.level <= 0) return null
+        val updatedItems = items.toMutableList()
+        updatedItems[itemIndex] = item.copy(level = item.level - 1)
+        return blocks.toMutableList().apply {
+            this[blockIndex] = block.withListItems(updatedItems)
+        }
+    }
+
+    fun toggleNumberedListStyle(
+        blocks: List<MdBlock>,
+        blockIndex: Int
+    ): List<MdBlock>? {
+        val block = blocks.getOrNull(blockIndex) ?: return null
+        if (block.kind != BlockKind.NUMBERED) return null
+        val nextStyle = if (block.numberStyle == NumberedListStyle.DECIMAL_DOT) {
+            NumberedListStyle.DECIMAL_PAREN
+        } else {
+            NumberedListStyle.DECIMAL_DOT
+        }
+        return blocks.toMutableList().apply {
+            this[blockIndex] = block.copy(numberStyle = nextStyle)
+        }
+    }
+
+    fun nextLinkDefId(linkDefs: List<MdLinkDef>): String {
+        val used = linkDefs.map { it.id.lowercase() }.toSet()
+        var n = 1
+        while (n.toString() in used) n++
+        return n.toString()
     }
 
     /**
@@ -587,7 +803,10 @@ object MarkdownDocument {
         val isSplitTextBlock = current.kind == BlockKind.PARAGRAPH ||
             current.kind == BlockKind.HEADING_1 ||
             current.kind == BlockKind.HEADING_2 ||
-            current.kind == BlockKind.HEADING_3
+            current.kind == BlockKind.HEADING_3 ||
+            current.kind == BlockKind.HEADING_4 ||
+            current.kind == BlockKind.HEADING_5 ||
+            current.kind == BlockKind.HEADING_6
 
         var insertAt: Int
         if (isSplitTextBlock) {

@@ -186,4 +186,113 @@ class MarkdownDocumentTest {
         assertTrue(blocks.all { it.kind != BlockKind.TABLE })
         assertNull(blocks.firstOrNull { it.kind == BlockKind.TABLE })
     }
+
+    @Test
+    fun parsesAndSerializesHeadingsH4ToH6() {
+        val md = "#### Level 4\n\n##### Level 5\n\n###### Level 6"
+        val blocks = MarkdownDocument.parse(md)
+        assertEquals(
+            listOf(BlockKind.HEADING_4, BlockKind.HEADING_5, BlockKind.HEADING_6),
+            blocks.map { it.kind }
+        )
+        assertEquals(listOf("Level 4", "Level 5", "Level 6"), blocks.map { it.text })
+        assertTrue(blocks.all { it.isPlainText })
+        assertEquals(md, MarkdownDocument.serialize(blocks))
+    }
+
+    @Test
+    fun parsesAndSerializesReferenceLinkDefinitions() {
+        val md = """
+            Read the [guide][1] and [spec][spec-ref].
+
+            ```
+            [ignored]: https://not-a-link.invalid
+            ```
+
+            [1]: https://example.com/guide
+            [spec-ref]: https://example.com/spec "Spec Title"
+        """.trimIndent()
+
+        val parsed = MarkdownDocument.parseWithRefs(md)
+        assertEquals(2, parsed.blocks.size)
+        assertEquals(BlockKind.PARAGRAPH, parsed.blocks[0].kind)
+        assertEquals(BlockKind.CODE, parsed.blocks[1].kind)
+        assertEquals(2, parsed.linkDefs.size)
+        assertEquals("1", parsed.linkDefs[0].id)
+        assertEquals("https://example.com/guide", parsed.linkDefs[0].url)
+        assertEquals("spec-ref", parsed.linkDefs[1].id)
+        assertEquals("Spec Title", parsed.linkDefs[1].title)
+
+        val serialized = MarkdownDocument.serialize(parsed.blocks, parsed.linkDefs)
+        assertEquals(md, serialized)
+        assertEquals("2", MarkdownDocument.nextLinkDefId(listOf(MdLinkDef("1", "https://a.test"))))
+    }
+
+    @Test
+    fun parsesAndSerializesNestedBulletAndNumberedLists() {
+        val md = """
+            - Top A
+              - Sub A1
+                - Sub A1a
+            - Top B
+
+            1) First
+              1) Nested 1
+              2) Nested 2
+            2) Second
+        """.trimIndent()
+
+        val blocks = MarkdownDocument.parse(md)
+        assertEquals(2, blocks.size)
+        val bullet = blocks[0]
+        assertEquals(BlockKind.BULLET, bullet.kind)
+        assertEquals(listOf(0, 1, 2, 0), bullet.listItems().map { it.level })
+
+        val numbered = blocks[1]
+        assertEquals(BlockKind.NUMBERED, numbered.kind)
+        assertEquals(NumberedListStyle.DECIMAL_PAREN, numbered.numberStyle)
+        assertEquals(listOf(0, 1, 1, 0), numbered.listItems().map { it.level })
+        assertEquals(listOf(1, 1, 2, 2), MarkdownDocument.computeListItemNumbers(numbered.listItems(), numbered.number))
+
+        assertEquals(md, MarkdownDocument.serialize(blocks))
+    }
+
+    @Test
+    fun indentOutdentToggleStyleAndEnterPreserveNestedLevels() {
+        val initial = listOf(
+            MdBlock(
+                kind = BlockKind.NUMBERED,
+                items = listOf(
+                    MdListItem(id = "i0", text = "One", level = 0),
+                    MdListItem(id = "i1", text = "Two", level = 0)
+                )
+            )
+        )
+        val indented = MarkdownDocument.indentListItem(initial, 0, 1)!!
+        assertEquals(1, indented[0].listItems()[1].level)
+
+        val styled = MarkdownDocument.toggleNumberedListStyle(indented, 0)!!
+        assertEquals(NumberedListStyle.DECIMAL_PAREN, styled[0].numberStyle)
+
+        val split = MarkdownDocument.splitListItemOnEnter(styled, 0, 1, "Two\nThree")!!
+        assertEquals(3, split.blocks[0].listItems().size)
+        assertEquals(1, split.blocks[0].listItems()[2].level)
+
+        // Pressing Enter on an empty indented item outdents it instead of exiting the list
+        val emptyIndented = listOf(
+            MdBlock(
+                kind = BlockKind.BULLET,
+                items = listOf(
+                    MdListItem(id = "b0", text = "Parent", level = 0),
+                    MdListItem(id = "b1", text = "", level = 1)
+                )
+            )
+        )
+        val outdentedOnEnter = MarkdownDocument.splitListItemOnEnter(emptyIndented, 0, 1, "\n")!!
+        assertEquals(BlockKind.BULLET, outdentedOnEnter.blocks[0].kind)
+        assertEquals(0, outdentedOnEnter.blocks[0].listItems()[1].level)
+
+        val outdented = MarkdownDocument.outdentListItem(indented, 0, 1)!!
+        assertEquals(0, outdented[0].listItems()[1].level)
+    }
 }

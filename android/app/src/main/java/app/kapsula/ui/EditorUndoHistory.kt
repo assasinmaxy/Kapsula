@@ -5,7 +5,8 @@ package app.kapsula.ui
  */
 internal data class EditorSnapshot(
     val title: String,
-    val blocks: List<MdBlock>
+    val blocks: List<MdBlock>,
+    val linkDefs: List<MdLinkDef> = emptyList()
 )
 
 internal fun MdBlock.hasSameContent(other: MdBlock): Boolean {
@@ -13,6 +14,7 @@ internal fun MdBlock.hasSameContent(other: MdBlock): Boolean {
         text != other.text ||
         checked != other.checked ||
         number != other.number ||
+        numberStyle != other.numberStyle ||
         language != other.language ||
         imageAlt != other.imageAlt ||
         imageId != other.imageId ||
@@ -23,7 +25,10 @@ internal fun MdBlock.hasSameContent(other: MdBlock): Boolean {
     }
     if (items.size != other.items.size) return false
     for (i in items.indices) {
-        if (items[i].text != other.items[i].text || items[i].checked != other.items[i].checked) {
+        if (items[i].text != other.items[i].text ||
+            items[i].checked != other.items[i].checked ||
+            items[i].level != other.items[i].level
+        ) {
             return false
         }
     }
@@ -32,6 +37,7 @@ internal fun MdBlock.hasSameContent(other: MdBlock): Boolean {
 
 internal fun EditorSnapshot.hasSameContent(other: EditorSnapshot): Boolean {
     if (title != other.title) return false
+    if (linkDefs != other.linkDefs) return false
     if (blocks.size != other.blocks.size) return false
     for (i in blocks.indices) {
         if (!blocks[i].hasSameContent(other.blocks[i])) return false

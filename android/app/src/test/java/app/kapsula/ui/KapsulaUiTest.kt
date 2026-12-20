@@ -1187,8 +1187,10 @@ class KapsulaUiTest {
         assertEquals("Beta", parsed[2].text)
 
         // Focus a cell inside the table, then insert a numbered list -> placed after the table.
-        val cell = composeRule.onNodeWithContentDescription("Cell 1 0")
-        cell.performScrollTo().performClick()
+        val blockList = hasScrollToNodeAction() and hasContentDescription("Add block bar").not()
+        composeRule.onNode(blockList).performScrollToNode(hasContentDescription("Cell 1 0"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Cell 1 0").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Lists").performClick()
         composeRule.onNodeWithContentDescription("Numbered list").performClick()

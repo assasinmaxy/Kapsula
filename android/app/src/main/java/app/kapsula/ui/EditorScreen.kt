@@ -43,6 +43,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.filled.FormatStrikethrough
 import androidx.compose.material.icons.filled.FormatUnderlined
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Mic
@@ -192,6 +194,8 @@ fun EditorScreen(
     var note by remember { mutableStateOf<NoteItem?>(null) }
     var title by remember { mutableStateOf("") }
     var blocks by remember { mutableStateOf<List<MdBlock>>(emptyList()) }
+    var linkDefs by remember { mutableStateOf<List<MdLinkDef>>(emptyList()) }
+    val linkDefMap = remember(linkDefs) { InlineMarkdown.linkDefMap(linkDefs) }
     var sourceText by remember { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(if (startInEdit) EditorMode.EDIT else EditorMode.PREVIEW) }
     var showSource by rememberSaveable { mutableStateOf(false) }
@@ -232,7 +236,7 @@ fun EditorScreen(
     }
 
     fun persistNow(markdown: String? = null) {
-        val m = markdown ?: MarkdownDocument.serialize(blocks)
+        val m = markdown ?: MarkdownDocument.serialize(blocks, linkDefs)
         scope.launch {
             repo.updateNote(noteId, titleHolder[0], m)?.let { note = it }
         }
@@ -240,15 +244,15 @@ fun EditorScreen(
 
     fun scheduleSave() {
         titleHolder[0] = title
-        saver.schedule(MarkdownDocument.serialize(blocks))
+        saver.schedule(MarkdownDocument.serialize(blocks, linkDefs))
     }
 
     fun onTitleChanged(value: String) {
         title = value
         titleHolder[0] = value
-        undoHistory.record(EditorSnapshot(value, blocks), groupKey = "title")
+        undoHistory.record(EditorSnapshot(value, blocks, linkDefs), groupKey = "title")
         canUndo = undoHistory.canUndo
-        saver.schedule(sourceText.ifEmpty { MarkdownDocument.serialize(blocks) })
+        saver.schedule(sourceText.ifEmpty { MarkdownDocument.serialize(blocks, linkDefs) })
     }
 
     suspend fun reloadAttachments() {
@@ -289,24 +293,35 @@ fun EditorScreen(
         }
     }
 
-    fun onBlocksChanged(updated: List<MdBlock>, groupKey: String? = null) {
+    fun onDocumentChanged(
+        updated: List<MdBlock>,
+        updatedLinkDefs: List<MdLinkDef> = linkDefs,
+        groupKey: String? = null
+    ) {
         val previousBlocks = blocks
         val normalized = MarkdownDocument.ensureTextBlocks(updated)
         blocks = normalized
-        sourceText = MarkdownDocument.serialize(normalized)
+        linkDefs = updatedLinkDefs
+        sourceText = MarkdownDocument.serialize(normalized, updatedLinkDefs)
         titleHolder[0] = title
-        undoHistory.record(EditorSnapshot(title, normalized), groupKey = groupKey)
+        undoHistory.record(EditorSnapshot(title, normalized, updatedLinkDefs), groupKey = groupKey)
         canUndo = undoHistory.canUndo
         saver.schedule(sourceText)
         handleRemovedAttachments(previousBlocks, normalized)
     }
 
+    fun onBlocksChanged(updated: List<MdBlock>, groupKey: String? = null) {
+        onDocumentChanged(updated, linkDefs, groupKey)
+    }
+
     fun onSourceChanged(value: String) {
         sourceText = value
-        val normalized = MarkdownDocument.ensureTextBlocks(MarkdownDocument.parse(value))
+        val parsedDoc = MarkdownDocument.parseWithRefs(value)
+        val normalized = MarkdownDocument.ensureTextBlocks(parsedDoc.blocks)
         blocks = normalized
+        linkDefs = parsedDoc.linkDefs
         titleHolder[0] = title
-        undoHistory.record(EditorSnapshot(title, normalized), groupKey = "source")
+        undoHistory.record(EditorSnapshot(title, normalized, parsedDoc.linkDefs), groupKey = "source")
         canUndo = undoHistory.canUndo
         saver.schedule(value)
     }
@@ -317,7 +332,8 @@ fun EditorScreen(
         title = restored.title
         titleHolder[0] = restored.title
         blocks = normalized
-        sourceText = MarkdownDocument.serialize(normalized)
+        linkDefs = restored.linkDefs
+        sourceText = MarkdownDocument.serialize(normalized, restored.linkDefs)
         canUndo = undoHistory.canUndo
         saver.schedule(sourceText)
     }
@@ -329,7 +345,8 @@ fun EditorScreen(
             title = loaded.title
             titleHolder[0] = loaded.title
             readOnly = loaded.readOnly
-            var parsed = MarkdownDocument.parse(loaded.content)
+            val parsedDoc = MarkdownDocument.parseWithRefs(loaded.content)
+            var parsed = parsedDoc.blocks
             // Empty notes stay empty on disk: an empty paragraph serializes to "".
             // The in-editor placeholder block only gives the user a cursor to type into.
             if (parsed.isEmpty() && (startInEdit || loaded.content.isEmpty())) {
@@ -337,9 +354,10 @@ fun EditorScreen(
             }
             val normalized = MarkdownDocument.ensureTextBlocks(parsed)
             blocks = normalized
+            linkDefs = parsedDoc.linkDefs
             sourceText = loaded.content
             lockedBlockKeys = repo.getBlockLockKeys(noteId)
-            undoHistory.reset(EditorSnapshot(loaded.title, normalized))
+            undoHistory.reset(EditorSnapshot(loaded.title, normalized, parsedDoc.linkDefs))
             canUndo = undoHistory.canUndo
             documentEpoch += 1
         }
@@ -370,7 +388,7 @@ fun EditorScreen(
     }
 
     // Migrate legacy attachment tags into block model on first edit.
-    val currentMarkdown = MarkdownDocument.serialize(blocks)
+    val currentMarkdown = MarkdownDocument.serialize(blocks, linkDefs)
 
     /**
      * Inserts a block before the block the cursor is currently in (or at the end
@@ -645,7 +663,7 @@ fun EditorScreen(
 
     fun exportNote() {
         val currentTitle = title.ifBlank { context.getString(R.string.untitled) }
-        val markdownNow = if (showSource) sourceText else MarkdownDocument.serialize(blocks)
+        val markdownNow = if (showSource) sourceText else MarkdownDocument.serialize(blocks, linkDefs)
         val current = (note ?: NoteItem(noteId, null, currentTitle, markdownNow, 0, 0, 1))
             .copy(title = currentTitle, content = markdownNow)
         val safe = currentTitle.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "note" }
@@ -662,7 +680,7 @@ fun EditorScreen(
         undoHistory.reset()
         canUndo = false
         scope.launch {
-            val markdown = if (showSource) sourceText else MarkdownDocument.serialize(blocks)
+            val markdown = if (showSource) sourceText else MarkdownDocument.serialize(blocks, linkDefs)
             saver.flush()
             val loaded = note
             if (loaded == null || loaded.title != title || loaded.content != markdown) {
@@ -775,9 +793,11 @@ fun EditorScreen(
                                     showMenu = false
                                     if (showSource) {
                                         showSource = false
-                                        blocks = MarkdownDocument.ensureTextBlocks(MarkdownDocument.parse(sourceText))
+                                        val parsedDoc = MarkdownDocument.parseWithRefs(sourceText)
+                                        blocks = MarkdownDocument.ensureTextBlocks(parsedDoc.blocks)
+                                        linkDefs = parsedDoc.linkDefs
                                     } else {
-                                        onSourceChanged(MarkdownDocument.serialize(blocks))
+                                        onSourceChanged(MarkdownDocument.serialize(blocks, linkDefs))
                                         showSource = true
                                     }
                                 }
@@ -838,6 +858,7 @@ fun EditorScreen(
                         updatedLabel = note?.let { fmt.format(Date(it.updatedAt)) },
                         readOnly = readOnly,
                         blocks = blocks,
+                        linkDefs = linkDefMap,
                         bitmaps = decodedBitmaps,
                         attachments = attachments,
                         onImageClick = { id ->
@@ -856,6 +877,8 @@ fun EditorScreen(
                         title = title,
                         onTitleChange = { onTitleChanged(it) },
                         blocks = blocks,
+                        linkDefs = linkDefs,
+                        linkDefMap = linkDefMap,
                         readOnly = readOnly,
                         lockedBlockKeys = lockedBlockKeys,
                         bitmaps = decodedBitmaps,
@@ -866,6 +889,9 @@ fun EditorScreen(
                         onToggleBlockLock = { index -> toggleBlockLock(index) },
                         onOpenBlockMenu = { index -> activeBlockIndex = index },
                         onBlocksChanged = { onBlocksChanged(it) },
+                        onBlocksAndLinksChanged = { updatedBlocks, updatedDefs ->
+                            onDocumentChanged(updatedBlocks, updatedDefs)
+                        },
                         createDefaultTable = {
                             MdTable(
                                 listOf(tableCol1, tableCol2),
@@ -1081,12 +1107,17 @@ fun EditorScreen(
                             note = restored
                             title = restored.title
                             titleHolder[0] = restored.title
-                            val restoredBlocks = MarkdownDocument.ensureTextBlocks(MarkdownDocument.parse(restored.content))
+                            val parsedDoc = MarkdownDocument.parseWithRefs(restored.content)
+                            val restoredBlocks = MarkdownDocument.ensureTextBlocks(parsedDoc.blocks)
                             blocks = restoredBlocks
+                            linkDefs = parsedDoc.linkDefs
                             sourceText = restored.content
                             readOnly = restored.readOnly
                             lockedBlockKeys = repo.getBlockLockKeys(noteId)
-                            undoHistory.record(EditorSnapshot(restored.title, restoredBlocks), groupKey = null)
+                            undoHistory.record(
+                                EditorSnapshot(restored.title, restoredBlocks, parsedDoc.linkDefs),
+                                groupKey = null
+                            )
                             canUndo = undoHistory.canUndo
                             documentEpoch += 1
                             reloadAttachments()
@@ -1125,6 +1156,7 @@ internal fun PreviewContent(
     updatedLabel: String?,
     readOnly: Boolean,
     blocks: List<MdBlock>,
+    linkDefs: Map<String, String> = emptyMap(),
     bitmaps: Map<String, ImageBitmap>,
     attachments: List<AttachmentItem>,
     onImageClick: (String) -> Unit,
@@ -1167,6 +1199,7 @@ internal fun PreviewContent(
         } else {
             MarkdownBlocksView(
                 blocks = blocks,
+                linkDefs = linkDefs,
                 bitmaps = bitmaps,
                 attachments = attachments,
                 onImageClick = onImageClick,
@@ -1199,8 +1232,27 @@ private fun decodedBitmapImage(
 }
 
 @Composable
+private fun headingStyleFor(kind: BlockKind): androidx.compose.ui.text.TextStyle = when (kind) {
+    BlockKind.HEADING_1 -> MaterialTheme.typography.headlineSmall
+    BlockKind.HEADING_2 -> MaterialTheme.typography.titleLarge
+    BlockKind.HEADING_3 -> MaterialTheme.typography.titleMedium
+    BlockKind.HEADING_4 -> MaterialTheme.typography.titleSmall.copy(
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        lineHeight = 21.sp
+    )
+    BlockKind.HEADING_5 -> MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+    BlockKind.HEADING_6 -> MaterialTheme.typography.labelMedium.copy(
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+    else -> MaterialTheme.typography.bodyLarge
+}
+
+@Composable
 private fun MarkdownBlocksView(
     blocks: List<MdBlock>,
+    linkDefs: Map<String, String> = emptyMap(),
     bitmaps: Map<String, ImageBitmap>,
     attachments: List<AttachmentItem>,
     onImageClick: (String) -> Unit,
@@ -1224,25 +1276,27 @@ private fun MarkdownBlocksView(
             }
             lastRenderedBlock = block
             when (block.kind) {
-                BlockKind.HEADING_1 -> Text(
-                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.onBackground,
-                    modifier = Modifier.padding(top = KapsulaDimens.space2)
-                )
+                BlockKind.HEADING_1,
                 BlockKind.HEADING_2 -> Text(
-                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick),
-                    style = MaterialTheme.typography.titleLarge,
+                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
+                    style = headingStyleFor(block.kind),
                     color = colors.onBackground,
                     modifier = Modifier.padding(top = KapsulaDimens.space2)
                 )
-                BlockKind.HEADING_3 -> Text(
-                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick),
-                    style = MaterialTheme.typography.titleMedium,
+                BlockKind.HEADING_3,
+                BlockKind.HEADING_4,
+                BlockKind.HEADING_5 -> Text(
+                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
+                    style = headingStyleFor(block.kind),
                     color = colors.onBackground
                 )
+                BlockKind.HEADING_6 -> Text(
+                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
+                    style = headingStyleFor(block.kind),
+                    color = colors.onSurfaceVariant
+                )
                 BlockKind.PARAGRAPH -> Text(
-                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick),
+                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.onBackground
                 )
@@ -1251,17 +1305,31 @@ private fun MarkdownBlocksView(
                     verticalArrangement = Arrangement.spacedBy(ListBlockDefaults.ItemSpacing)
                 ) {
                     block.listItems().forEach { item ->
-                        Row {
+                        val indentDp = (item.level.coerceIn(0, MarkdownDocument.MAX_LIST_LEVEL) * 20).dp
+                        Row(modifier = Modifier.padding(start = indentDp)) {
                             Box(modifier = Modifier.width(20.dp).padding(top = 10.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(5.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(colors.onSurfaceVariant)
-                                )
+                                when {
+                                    item.level <= 0 -> Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(colors.onSurfaceVariant)
+                                    )
+                                    item.level == 1 -> Box(
+                                        modifier = Modifier
+                                            .size(5.dp)
+                                            .border(1.2.dp, colors.onSurfaceVariant, RoundedCornerShape(50))
+                                    )
+                                    else -> Box(
+                                        modifier = Modifier
+                                            .size(4.5.dp)
+                                            .clip(RoundedCornerShape(1.dp))
+                                            .background(colors.onSurfaceVariant)
+                                    )
+                                }
                             }
                             Text(
-                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick),
+                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = colors.onBackground,
                                 modifier = Modifier.weight(1f)
@@ -1273,16 +1341,19 @@ private fun MarkdownBlocksView(
                     modifier = Modifier.testTag(ListBlockTestTags.NUMBERED_BLOCK),
                     verticalArrangement = Arrangement.spacedBy(ListBlockDefaults.ItemSpacing)
                 ) {
-                    block.listItems().forEachIndexed { idx, item ->
-                        Row {
+                    val items = block.listItems()
+                    val numbers = MarkdownDocument.computeListItemNumbers(items, block.number)
+                    items.forEachIndexed { idx, item ->
+                        val indentDp = (item.level.coerceIn(0, MarkdownDocument.MAX_LIST_LEVEL) * 20).dp
+                        Row(modifier = Modifier.padding(start = indentDp)) {
                             Text(
-                                text = "${block.number + idx}.",
+                                text = "${numbers[idx]}${block.numberStyle.delimiter}",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = colors.onSurfaceVariant,
-                                modifier = Modifier.width(24.dp)
+                                modifier = Modifier.width(26.dp)
                             )
                             Text(
-                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick),
+                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = colors.onBackground,
                                 modifier = Modifier.weight(1f)
@@ -1295,7 +1366,11 @@ private fun MarkdownBlocksView(
                     verticalArrangement = Arrangement.spacedBy(ListBlockDefaults.ItemSpacing)
                 ) {
                     block.listItems().forEach { item ->
-                        Row(verticalAlignment = Alignment.Top) {
+                        val indentDp = (item.level.coerceIn(0, MarkdownDocument.MAX_LIST_LEVEL) * 20).dp
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier.padding(start = indentDp)
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .padding(top = 4.dp)
@@ -1322,7 +1397,7 @@ private fun MarkdownBlocksView(
                             }
                             Spacer(Modifier.width(KapsulaDimens.space2))
                             Text(
-                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick),
+                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     textDecoration = if (item.checked) TextDecoration.LineThrough else null
                                 ),
@@ -1337,7 +1412,7 @@ private fun MarkdownBlocksView(
                     modifier = Modifier.padding(vertical = KapsulaDimens.space1)
                 ) {
                     Text(
-                        text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick),
+                        text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
                         style = MaterialTheme.typography.bodyLarge.copy(fontStyle = FontStyle.Italic),
                         color = colors.onSurfaceVariant
                     )
@@ -1358,7 +1433,7 @@ private fun MarkdownBlocksView(
                             .padding(KapsulaDimens.space3)
                     )
                 }
-                BlockKind.TABLE -> BlockTablePreview(block.table, linkColor, inlineCodeBg, onLinkClick)
+                BlockKind.TABLE -> BlockTablePreview(block.table, linkColor, inlineCodeBg, onLinkClick, linkDefs)
                 BlockKind.IMAGE -> {
                     val bitmap = bitmaps[block.imageId]
                     decodedBitmapImage(
@@ -1393,7 +1468,8 @@ private fun BlockTablePreview(
     table: MdTable?,
     linkColor: Color,
     inlineCodeBg: Color,
-    onLinkClick: (String) -> Unit
+    onLinkClick: (String) -> Unit,
+    linkDefs: Map<String, String> = emptyMap()
 ) {
     val t = table ?: return
     val cols = t.columns.coerceAtLeast(1)
@@ -1404,11 +1480,11 @@ private fun BlockTablePreview(
     val headerStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
     val bodyStyle = MaterialTheme.typography.bodyMedium
     val headerRendered = List(cols) { col ->
-        InlineMarkdown.render(t.header.getOrElse(col) { "" }, linkColor, inlineCodeBg, onLinkClick)
+        InlineMarkdown.render(t.header.getOrElse(col) { "" }, linkColor, inlineCodeBg, onLinkClick, linkDefs)
     }
     val rowsRendered = t.rows.map { row ->
         List(cols) { col ->
-            InlineMarkdown.render(row.getOrElse(col) { "" }, linkColor, inlineCodeBg, onLinkClick)
+            InlineMarkdown.render(row.getOrElse(col) { "" }, linkColor, inlineCodeBg, onLinkClick, linkDefs)
         }
     }
     val minCharWidthPx = remember(textMeasurer, headerStyle) {
@@ -1586,6 +1662,8 @@ private fun EditContent(
     title: String,
     onTitleChange: (String) -> Unit,
     blocks: List<MdBlock>,
+    linkDefs: List<MdLinkDef>,
+    linkDefMap: Map<String, String>,
     readOnly: Boolean,
     lockedBlockKeys: Set<String>,
     bitmaps: Map<String, ImageBitmap>,
@@ -1596,6 +1674,7 @@ private fun EditContent(
     onToggleBlockLock: (Int) -> Unit,
     onOpenBlockMenu: (Int) -> Unit,
     onBlocksChanged: (List<MdBlock>) -> Unit,
+    onBlocksAndLinksChanged: (List<MdBlock>, List<MdLinkDef>) -> Unit,
     createDefaultTable: () -> MdTable,
     onPickImage: () -> Unit,
     onTakePhoto: () -> Unit,
@@ -1613,8 +1692,10 @@ private fun EditContent(
     var activeIndex by remember { mutableStateOf(-1) }
     var toolbarMenuIndex by remember { mutableStateOf<Int?>(null) }
     var focusedIndex by remember { mutableStateOf(-1) }
+    var focusedListItemIndex by remember { mutableStateOf<Int?>(null) }
     var focusedCaretOffset by remember { mutableStateOf<Int?>(null) }
     var focusedTableCell by remember { mutableStateOf<TableCellFocus?>(null) }
+    var showInsertLinkDialog by remember { mutableStateOf(false) }
     val codeSelections = remember { mutableStateMapOf<String, TextRange>() }
     val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
     // Focus requesters keyed by list item id (or block uid for non-list blocks).
@@ -1685,6 +1766,7 @@ private fun EditContent(
                     .onFocusChanged { state ->
                         if (state.isFocused) {
                             focusedIndex = -1
+                            focusedListItemIndex = null
                             focusedCaretOffset = null
                             focusedTableCell = null
                         }
@@ -1723,6 +1805,7 @@ private fun EditContent(
                 val locked = isBlockLocked(block, readOnly, lockedBlockKeys)
                 BlockEditorItem(
                     block = block,
+                    linkDefs = linkDefMap,
                     locked = locked,
                     bitmaps = bitmaps,
                     attachments = attachments,
@@ -1755,9 +1838,12 @@ private fun EditContent(
                             itemsText.split("\n").map { MdListItem(text = it) }
                         }
                         val converted = when (newKind) {
-                            BlockKind.HEADING_1 -> block.copy(kind = newKind, text = itemsText, items = emptyList())
-                            BlockKind.HEADING_2 -> block.copy(kind = newKind, text = itemsText, items = emptyList())
-                            BlockKind.HEADING_3 -> block.copy(kind = newKind, text = itemsText, items = emptyList())
+                            BlockKind.HEADING_1,
+                            BlockKind.HEADING_2,
+                            BlockKind.HEADING_3,
+                            BlockKind.HEADING_4,
+                            BlockKind.HEADING_5,
+                            BlockKind.HEADING_6 -> block.copy(kind = newKind, text = itemsText, items = emptyList())
                             BlockKind.PARAGRAPH -> MdBlock(BlockKind.PARAGRAPH, text = itemsText)
                             BlockKind.BULLET -> MdBlock(BlockKind.BULLET).withListItems(convertedListItems)
                             BlockKind.NUMBERED -> MdBlock(BlockKind.NUMBERED, number = 1).withListItems(convertedListItems)
@@ -1773,13 +1859,30 @@ private fun EditContent(
                     onOpenAudio = onOpenAudio,
                     onFocused = {
                         focusedIndex = index
+                        if (!block.isList) {
+                            focusedListItemIndex = null
+                        }
                         if (block.kind != BlockKind.TABLE) {
                             focusedTableCell = null
                         }
                         onFocusedBlockChange(index)
                     },
+                    onListItemFocused = { itemIdx ->
+                        focusedIndex = index
+                        focusedListItemIndex = itemIdx
+                        focusedTableCell = null
+                        onFocusedBlockChange(index)
+                    },
+                    onListItemCaretChanged = { itemIdx, offset ->
+                        focusedIndex = index
+                        focusedListItemIndex = itemIdx
+                        focusedCaretOffset = offset
+                        focusedTableCell = null
+                        onFocusedBlockChange(index)
+                    },
                     onTableCellFocused = { row, col ->
                         focusedIndex = index
+                        focusedListItemIndex = null
                         focusedTableCell = TableCellFocus(block.uid, row, col)
                         onFocusedBlockChange(index)
                     },
@@ -1789,6 +1892,7 @@ private fun EditContent(
                     },
                     onCaretChanged = { offset ->
                         focusedIndex = index
+                        focusedListItemIndex = null
                         focusedCaretOffset = offset
                         if (block.kind != BlockKind.TABLE) {
                             focusedTableCell = null
@@ -1922,11 +2026,57 @@ private fun EditContent(
             )
         }
 
+        val activeListIndex = focusedIndex.takeIf {
+            it in blocks.indices &&
+                (blocks[it].kind == BlockKind.BULLET || blocks[it].kind == BlockKind.NUMBERED) &&
+                focusedTableCell == null
+        }
+        val activeListBlock = activeListIndex?.let { blocks.getOrNull(it) }
+        val activeListLocked = activeListBlock == null ||
+            readOnly ||
+            MarkdownDocument.blockKey(activeListBlock) in lockedBlockKeys
+        val activeListItems = activeListBlock?.listItems().orEmpty()
+        val activeListItemIdx = (focusedListItemIndex ?: 0).coerceIn(0, (activeListItems.size - 1).coerceAtLeast(0))
+        val activeListItem = activeListItems.getOrNull(activeListItemIdx)
+        val isCursorInList = activeListIndex != null && activeListBlock != null && activeListItem != null && !activeListLocked
+
+        if (isCursorInList && activeListIndex != null && activeListBlock != null && activeListItem != null) {
+            ListBlockAssistBar(
+                currentLevel = activeListItem.level,
+                canOutdent = activeListItem.level > 0,
+                canIndent = activeListItem.level < MarkdownDocument.MAX_LIST_LEVEL,
+                isNumbered = activeListBlock.kind == BlockKind.NUMBERED,
+                numberStyle = activeListBlock.numberStyle,
+                onOutdent = {
+                    val updated = MarkdownDocument.outdentListItem(blocks, activeListIndex, activeListItemIdx)
+                    if (updated != null) {
+                        onBlocksChanged(updated)
+                        runCatching { fieldFocusRequesters[activeListItem.id]?.requestFocus() }
+                    }
+                },
+                onIndent = {
+                    val updated = MarkdownDocument.indentListItem(blocks, activeListIndex, activeListItemIdx)
+                    if (updated != null) {
+                        onBlocksChanged(updated)
+                        runCatching { fieldFocusRequesters[activeListItem.id]?.requestFocus() }
+                    }
+                },
+                onToggleNumberStyle = {
+                    val updated = MarkdownDocument.toggleNumberedListStyle(blocks, activeListIndex)
+                    if (updated != null) {
+                        onBlocksChanged(updated)
+                        runCatching { fieldFocusRequesters[activeListItem.id]?.requestFocus() }
+                    }
+                }
+            )
+        }
+
         // Persistent add-block panel, kept flush above the keyboard.
         InsertBlockBar(
             enabled = !readOnly,
             canUndo = canUndo,
             onUndo = onUndo,
+            onInsertLink = { showInsertLinkDialog = true },
             onInsert = { newBlock ->
                 val result = MarkdownDocument.insertBlockAtCaret(
                     blocks = blocks,
@@ -2021,11 +2171,106 @@ private fun EditContent(
             onRecordAudio = onRecordAudio
         )
     }
+
+    if (showInsertLinkDialog) {
+        var linkTitleInput by remember { mutableStateOf("") }
+        var linkUrlInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showInsertLinkDialog = false },
+            title = { Text(stringResource(R.string.insert_link_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)) {
+                    OutlinedTextField(
+                        value = linkTitleInput,
+                        onValueChange = { linkTitleInput = it },
+                        label = { Text(stringResource(R.string.link_name_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = linkUrlInput,
+                        onValueChange = { linkUrlInput = it },
+                        label = { Text(stringResource(R.string.link_url_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = linkUrlInput.trim().isNotEmpty(),
+                    onClick = {
+                        val cleanUrl = linkUrlInput.trim()
+                        val cleanTitle = linkTitleInput.trim()
+                        val refId = MarkdownDocument.nextLinkDefId(linkDefs)
+                        val displayText = cleanTitle.ifEmpty { cleanUrl }
+                        val refSyntax = "[$displayText][$refId]"
+                        val updatedDefs = linkDefs + MdLinkDef(id = refId, url = cleanUrl)
+
+                        val idx = focusedIndex
+                        val targetBlock = blocks.getOrNull(idx)
+                        val targetLocked = targetBlock == null ||
+                            readOnly ||
+                            MarkdownDocument.blockKey(targetBlock) in lockedBlockKeys
+                        if (targetBlock != null && !targetLocked && targetBlock.isPlainText) {
+                            val updatedBlocks = blocks.toMutableList()
+                            if (targetBlock.isList) {
+                                val items = targetBlock.listItems().toMutableList()
+                                val itemIdx = (focusedListItemIndex ?: 0).coerceIn(0, (items.size - 1).coerceAtLeast(0))
+                                if (itemIdx in items.indices) {
+                                    val curText = items[itemIdx].text
+                                    val offset = (focusedCaretOffset ?: curText.length).coerceIn(0, curText.length)
+                                    val nextText = curText.substring(0, offset) + refSyntax + curText.substring(offset)
+                                    items[itemIdx] = items[itemIdx].copy(text = nextText)
+                                    updatedBlocks[idx] = targetBlock.withListItems(items)
+                                    pendingFocusBlockIndex = idx
+                                    pendingFocusKey = items[itemIdx].id
+                                    focusedCaretOffset = offset + refSyntax.length
+                                }
+                            } else {
+                                val curText = targetBlock.text
+                                val offset = (focusedCaretOffset ?: curText.length).coerceIn(0, curText.length)
+                                val nextText = curText.substring(0, offset) + refSyntax + curText.substring(offset)
+                                updatedBlocks[idx] = targetBlock.copy(text = nextText)
+                                pendingFocusBlockIndex = idx
+                                pendingFocusKey = targetBlock.uid
+                                focusedCaretOffset = offset + refSyntax.length
+                            }
+                            onBlocksAndLinksChanged(updatedBlocks, updatedDefs)
+                        } else {
+                            val newParagraph = MdBlock(BlockKind.PARAGRAPH, text = refSyntax)
+                            val result = MarkdownDocument.insertBlockAtCaret(
+                                blocks = blocks,
+                                focusedBlockIndex = focusedIndex,
+                                caretOffset = focusedCaretOffset,
+                                newBlock = newParagraph
+                            )
+                            val insertedIdx = result.blocks.indexOfFirst { it.uid == newParagraph.uid }.takeIf { it >= 0 } ?: 0
+                            pendingFocusBlockIndex = insertedIdx
+                            pendingFocusKey = newParagraph.uid
+                            focusedIndex = insertedIdx
+                            focusedCaretOffset = refSyntax.length
+                            onBlocksAndLinksChanged(result.blocks, updatedDefs)
+                        }
+                        showInsertLinkDialog = false
+                    }
+                ) {
+                    Text(stringResource(R.string.insert_link_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showInsertLinkDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun BlockEditorItem(
     block: MdBlock,
+    linkDefs: Map<String, String> = emptyMap(),
     locked: Boolean,
     bitmaps: Map<String, ImageBitmap>,
     attachments: List<AttachmentItem>,
@@ -2040,6 +2285,8 @@ private fun BlockEditorItem(
     onOpenImage: (String) -> Unit,
     onOpenAudio: (String) -> Unit,
     onFocused: () -> Unit,
+    onListItemFocused: (Int) -> Unit = {},
+    onListItemCaretChanged: (Int, Int) -> Unit = { _, _ -> },
     onTableCellFocused: (Int, Int) -> Unit = { _, _ -> },
     codeSelection: TextRange? = null,
     onCodeSelectionChanged: (TextRange) -> Unit = {},
@@ -2076,40 +2323,18 @@ private fun BlockEditorItem(
             }
             Box(modifier = Modifier.weight(1f)) {
                 when (block.kind) {
-                    BlockKind.HEADING_1 -> InlineFormattedField(
+                    BlockKind.HEADING_1,
+                    BlockKind.HEADING_2,
+                    BlockKind.HEADING_3,
+                    BlockKind.HEADING_4,
+                    BlockKind.HEADING_5,
+                    BlockKind.HEADING_6 -> InlineFormattedField(
                         raw = block.text,
+                        linkDefs = linkDefs,
                         enabled = !locked,
-                        textStyle = MaterialTheme.typography.headlineSmall.copy(color = colors.onBackground),
-                        placeholder = stringResource(R.string.heading_placeholder),
-                        onRawChange = { value ->
-                            val gk = if (value.count { it == '\n' } != block.text.count { it == '\n' }) null else "block_${block.uid}"
-                            onUpdate(gk) { it.copy(text = value) }
-                        },
-                        onFocused = onFocused,
-                        onCaretChanged = onCaretChanged,
-                        fieldKey = block.uid,
-                        focusRequester = blockRequester,
-                        registerFocusRequester = { req -> registerFocusKey(block.uid, req) }
-                    )
-                    BlockKind.HEADING_2 -> InlineFormattedField(
-                        raw = block.text,
-                        enabled = !locked,
-                        textStyle = MaterialTheme.typography.titleLarge.copy(color = colors.onBackground),
-                        placeholder = stringResource(R.string.heading_placeholder),
-                        onRawChange = { value ->
-                            val gk = if (value.count { it == '\n' } != block.text.count { it == '\n' }) null else "block_${block.uid}"
-                            onUpdate(gk) { it.copy(text = value) }
-                        },
-                        onFocused = onFocused,
-                        onCaretChanged = onCaretChanged,
-                        fieldKey = block.uid,
-                        focusRequester = blockRequester,
-                        registerFocusRequester = { req -> registerFocusKey(block.uid, req) }
-                    )
-                    BlockKind.HEADING_3 -> InlineFormattedField(
-                        raw = block.text,
-                        enabled = !locked,
-                        textStyle = MaterialTheme.typography.titleMedium.copy(color = colors.onBackground),
+                        textStyle = headingStyleFor(block.kind).copy(
+                            color = if (block.kind == BlockKind.HEADING_6) colors.onSurfaceVariant else colors.onBackground
+                        ),
                         placeholder = stringResource(R.string.heading_placeholder),
                         onRawChange = { value ->
                             val gk = if (value.count { it == '\n' } != block.text.count { it == '\n' }) null else "block_${block.uid}"
@@ -2123,6 +2348,7 @@ private fun BlockEditorItem(
                     )
                     BlockKind.PARAGRAPH -> InlineFormattedField(
                         raw = block.text,
+                        linkDefs = linkDefs,
                         enabled = !locked,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
                         placeholder = stringResource(R.string.paragraph_placeholder),
@@ -2144,17 +2370,35 @@ private fun BlockEditorItem(
                         listItems.forEachIndexed { itemIdx, item ->
                             key(item.id) {
                                 val itemRequester = remember(item.id) { FocusRequester() }
-                                Row(verticalAlignment = Alignment.Top) {
+                                val indentDp = (item.level.coerceIn(0, MarkdownDocument.MAX_LIST_LEVEL) * 20).dp
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    modifier = Modifier.padding(start = indentDp)
+                                ) {
                                     Box(modifier = Modifier.width(20.dp).padding(top = 12.dp)) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(5.dp)
-                                                .clip(RoundedCornerShape(50))
-                                                .background(colors.onSurfaceVariant)
-                                        )
+                                        when {
+                                            item.level <= 0 -> Box(
+                                                modifier = Modifier
+                                                    .size(5.dp)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(colors.onSurfaceVariant)
+                                            )
+                                            item.level == 1 -> Box(
+                                                modifier = Modifier
+                                                    .size(5.dp)
+                                                    .border(1.2.dp, colors.onSurfaceVariant, RoundedCornerShape(50))
+                                            )
+                                            else -> Box(
+                                                modifier = Modifier
+                                                    .size(4.5.dp)
+                                                    .clip(RoundedCornerShape(1.dp))
+                                                    .background(colors.onSurfaceVariant)
+                                            )
+                                        }
                                     }
                                     InlineFormattedField(
                                         raw = item.text,
+                                        linkDefs = linkDefs,
                                         enabled = !locked,
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
                                         placeholder = stringResource(R.string.list_item_placeholder),
@@ -2167,7 +2411,8 @@ private fun BlockEditorItem(
                                                 cur.withListItems(updated)
                                             }
                                         },
-                                        onFocused = onFocused,
+                                        onFocused = { onListItemFocused(itemIdx) },
+                                        onCaretChanged = { offset -> onListItemCaretChanged(itemIdx, offset) },
                                         fieldKey = item.id,
                                         focusRequester = itemRequester,
                                         registerFocusRequester = { req -> registerFocusKey(item.id, req) },
@@ -2184,18 +2429,24 @@ private fun BlockEditorItem(
                         verticalArrangement = Arrangement.spacedBy(ListBlockDefaults.ItemSpacing)
                     ) {
                         val listItems = block.listItems()
+                        val numbers = MarkdownDocument.computeListItemNumbers(listItems, block.number)
                         listItems.forEachIndexed { itemIdx, item ->
                             key(item.id) {
                                 val itemRequester = remember(item.id) { FocusRequester() }
-                                Row(verticalAlignment = Alignment.Top) {
+                                val indentDp = (item.level.coerceIn(0, MarkdownDocument.MAX_LIST_LEVEL) * 20).dp
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    modifier = Modifier.padding(start = indentDp)
+                                ) {
                                     Text(
-                                        text = "${block.number + itemIdx}.",
+                                        text = "${numbers[itemIdx]}${block.numberStyle.delimiter}",
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = colors.onSurfaceVariant,
                                         modifier = Modifier.padding(top = 4.dp).width(26.dp)
                                     )
                                     InlineFormattedField(
                                         raw = item.text,
+                                        linkDefs = linkDefs,
                                         enabled = !locked,
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
                                         placeholder = stringResource(R.string.list_item_placeholder),
@@ -2208,7 +2459,8 @@ private fun BlockEditorItem(
                                                 cur.withListItems(updated)
                                             }
                                         },
-                                        onFocused = onFocused,
+                                        onFocused = { onListItemFocused(itemIdx) },
+                                        onCaretChanged = { offset -> onListItemCaretChanged(itemIdx, offset) },
                                         fieldKey = item.id,
                                         focusRequester = itemRequester,
                                         registerFocusRequester = { req -> registerFocusKey(item.id, req) },
@@ -2228,7 +2480,11 @@ private fun BlockEditorItem(
                         listItems.forEachIndexed { itemIdx, item ->
                             key(item.id) {
                                 val itemRequester = remember(item.id) { FocusRequester() }
-                                Row(verticalAlignment = Alignment.Top) {
+                                val indentDp = (item.level.coerceIn(0, MarkdownDocument.MAX_LIST_LEVEL) * 20).dp
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    modifier = Modifier.padding(start = indentDp)
+                                ) {
                                     CheckboxControl(
                                         checked = item.checked,
                                         enabled = !locked,
@@ -2245,6 +2501,7 @@ private fun BlockEditorItem(
                                     )
                                     InlineFormattedField(
                                         raw = item.text,
+                                        linkDefs = linkDefs,
                                         enabled = !locked,
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                                             color = colors.onBackground,
@@ -2260,7 +2517,8 @@ private fun BlockEditorItem(
                                                 cur.withListItems(updated)
                                             }
                                         },
-                                        onFocused = onFocused,
+                                        onFocused = { onListItemFocused(itemIdx) },
+                                        onCaretChanged = { offset -> onListItemCaretChanged(itemIdx, offset) },
                                         fieldKey = item.id,
                                         focusRequester = itemRequester,
                                         registerFocusRequester = { req -> registerFocusKey(item.id, req) },
@@ -2277,6 +2535,7 @@ private fun BlockEditorItem(
                     ) {
                         InlineFormattedField(
                             raw = block.text,
+                            linkDefs = linkDefs,
                             enabled = !locked,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 color = colors.onSurfaceVariant,
@@ -2422,6 +2681,7 @@ private fun BlockEditorItem(
             // Block action menu (lock, convert, delete) — hidden for empty separator paragraph fields
             val isEmptyParagraphField = block.kind == BlockKind.PARAGRAPH && block.text.isEmpty()
             if (!isEmptyParagraphField) {
+                var headingSubmenuExpanded by remember(block.uid) { mutableStateOf(false) }
                 Box {
                     IconButton(
                         onClick = { if (menuExpanded) onMenuDismiss() else onMenuClick() },
@@ -2456,14 +2716,20 @@ private fun BlockEditorItem(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.style_heading_1)) },
+                            text = { Text(stringResource(R.string.style_heading)) },
+                            trailingIcon = {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null
+                                )
+                            },
                             enabled = !locked,
-                            onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.HEADING_1) } }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.style_heading_2)) },
-                            enabled = !locked,
-                            onClick = { if (!locked) { onMenuDismiss(); onConvert(BlockKind.HEADING_2) } }
+                            onClick = {
+                                if (!locked) {
+                                    onMenuDismiss()
+                                    headingSubmenuExpanded = true
+                                }
+                            }
                         )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.style_paragraph)) },
@@ -2486,6 +2752,32 @@ private fun BlockEditorItem(
                             enabled = !locked,
                             onClick = { if (!locked) { onMenuDismiss(); onDelete() } }
                         )
+                    }
+                    DropdownMenu(
+                        expanded = headingSubmenuExpanded,
+                        onDismissRequest = { headingSubmenuExpanded = false }
+                    ) {
+                        val headingOptions = listOf(
+                            BlockKind.HEADING_1 to R.string.style_heading_1,
+                            BlockKind.HEADING_2 to R.string.style_heading_2,
+                            BlockKind.HEADING_3 to R.string.style_heading_3,
+                            BlockKind.HEADING_4 to R.string.style_heading_4,
+                            BlockKind.HEADING_5 to R.string.style_heading_5,
+                            BlockKind.HEADING_6 to R.string.style_heading_6
+                        )
+                        headingOptions.forEach { (kind, labelRes) ->
+                            DropdownMenuItem(
+                                text = { Text(stringResource(labelRes)) },
+                                trailingIcon = if (block.kind == kind) {
+                                    { Icon(Icons.Default.Check, contentDescription = null) }
+                                } else null,
+                                enabled = !locked,
+                                onClick = {
+                                    headingSubmenuExpanded = false
+                                    if (!locked) onConvert(kind)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -2534,6 +2826,7 @@ private fun CheckboxControl(
 @Composable
 private fun InlineFormattedField(
     raw: String,
+    linkDefs: Map<String, String> = emptyMap(),
     enabled: Boolean,
     textStyle: androidx.compose.ui.text.TextStyle,
     placeholder: String,
@@ -2548,8 +2841,8 @@ private fun InlineFormattedField(
     onBackspaceEmpty: (() -> Boolean)? = null
 ) {
     val colors = MaterialTheme.colorScheme
-    val transformation = remember(colors.primary, colors.surfaceContainerHigh) {
-        MarkdownInlineVisualTransformation(colors.primary, colors.surfaceContainerHigh)
+    val transformation = remember(colors.primary, colors.surfaceContainerHigh, linkDefs) {
+        MarkdownInlineVisualTransformation(colors.primary, colors.surfaceContainerHigh, linkDefs)
     }
     var focused by remember(fieldKey) { mutableStateOf(false) }
     var field by remember(fieldKey) { mutableStateOf(TextFieldValue(raw, TextRange(raw.length))) }
@@ -2908,6 +3201,7 @@ private fun InsertBlockBar(
     enabled: Boolean,
     canUndo: Boolean,
     onUndo: () -> Unit,
+    onInsertLink: () -> Unit,
     onInsert: (MdBlock) -> Unit,
     isCursorInTable: Boolean,
     canRemoveTableRow: Boolean,
@@ -2959,6 +3253,11 @@ private fun InsertBlockBar(
                 icon = Icons.Default.Code,
                 label = stringResource(R.string.style_code),
                 onClick = { onInsert(MdBlock(BlockKind.CODE)) }
+            )
+            InsertIconButton(
+                icon = Icons.Default.Link,
+                label = stringResource(R.string.fmt_insert_link),
+                onClick = onInsertLink
             )
             TableMenuButton(
                 isCursorInTable = isCursorInTable,
