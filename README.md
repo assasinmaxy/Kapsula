@@ -1,54 +1,120 @@
 # Kapsula (Капсула)
 
-Offline-first encrypted Android notebook with folder hierarchy, versioned backups, image attachments, Markdown tables, and optional self-hosted Docker sync server.
+Offline-first encrypted Android notebook with folder hierarchy, versioned backups, image attachments, Markdown tables, and optional self-hosted sync server.
 
-## What's New in v1.1.2
+---
 
-- **Clear, concise key backup email & consistent `KAPSULA-ENC-1-...` format:**
-  - Removed technical comment noise from the key email so non-technical users immediately see their password-protected key (`KAPSULA-ENC-1-...`) and 3 short steps to use it.
-  - Moved the standalone OpenSSL decryption commands into a separate **For advanced users** section at the bottom of the email.
-  - Unified the key format across UI, email, and saved key file (`KAPSULA-ENC-1-...`).
-- **Import local encrypted database (`.enc`) directly in the app:**
-  - Added **Import encrypted DB (.enc)** right on the empty home screen (immediately visible after restoring a vault by key & password on a new device), in the top-right overflow menu (`⋮`), and in **Settings**.
-  - Decrypts using your active key and password (with an interactive password prompt if the `.enc` file uses a different password), restoring folders, notes, backups, and encrypted image attachments. Supports both two-layer `v1.1.1+` archives and legacy `v1.1.0` archives.
+## Why your notes are safe here (plain language)
 
-## What's New in v1.1.1
+Imagine a regular paper notebook, but everything written in it is scrambled into a secret alphabet that only you know. That is what Kapsula does with every note.
 
-- **Fixed image attachment error (`Can only use lower 16 bits for requestCode`):** upgraded `androidx.fragment` via `androidx.fragment:fragment-ktx:1.8.5` (eliminating the legacy `fragment:1.2.5` conflict pulled by `biometric:1.1.0` against `activity-compose:1.9.3`) and added `OpenDocument` fallback for image selection.
-- **Fixed camera error (`Camera is unavailable on this device`):** declared `<queries>` for `ACTION_IMAGE_CAPTURE` and `ACTION_GET_CONTENT` in `AndroidManifest.xml` (Android 11+ package visibility) and added `TakePictureWithPermissionsContract` granting `FLAG_GRANT_READ_URI_PERMISSION | FLAG_GRANT_WRITE_URI_PERMISSION` + `ClipData` for the `FileProvider` output URI.
-- **Mandatory vault password on creation & two-factor archive encryption (Key + Password):**
-  - Creating a new vault now requires setting a vault password (min. 6 characters) before generating the master key. Restoring a legacy unencrypted key also prompts to set a vault password.
-  - Exported and synced `.enc` database archives (`schema_version = 2`) use **two-layer standard OpenSSL encryption**: inner layer encrypted with the master key (`KAPSULA-1-...`), outer layer encrypted with the vault password (`AES-256-CBC` + `PBKDF2WithHmacSHA256`, `600,000` iterations). Even with the master key alone, the archive cannot be decrypted without the password.
+Here is how it works, without complicated words:
 
-## What's New in v1.1.0
+- **The key is born on your phone and never leaves it.** When you create your vault, the app generates a secret key right on your device. It is stored in the phone's secure chip. The key is never sent anywhere — not to the sync server, not to us.
+- **The server only stores sealed boxes.** When your notes sync, the server receives them already scrambled (encrypted). For the server your notes look like a pile of sealed metal boxes: it can stack them, sort them, and hand them back to you — but it cannot look inside and cannot read a single word.
+- **Nobody can open the boxes without your two secrets.** To restore your notes you need **both** the key **and** your vault password. Even if someone steals your encrypted backup file, or the entire server, or both — all they get is sealed boxes. There is no "master key" hidden anywhere: there is nothing to hack, because the code to the lock exists only in your head and on your phone.
+- **You can check it yourself.** The encrypted files use standard OpenSSL encryption. A curious (or advanced) user can download their encrypted archive from the server and try to open it on a computer — it is truly unreadable without your key and password. Instructions are at the bottom of this page.
 
-- **Password-protected keys & standard OpenSSL offline decryption:** exported master keys and encrypted vault snapshots use standard OpenSSL `AES-256-CBC` with `PBKDF2WithHmacSHA256` (`600,000` iterations, `Salted__` header). You can decrypt both the key and the vault database without the app using the standard `openssl` CLI.
-- **Security audit improvements:** PIN derivation upgraded to `PBKDF2WithHmacSHA256` (`600,000` iterations) with brute-force lockout after 5 failed attempts; master key stays wrapped in `AndroidKeyStore` (`AES-256-GCM`); `FLAG_SECURE` protects key display screens; temporary secret buffers are zeroed after use.
-- **Editor formatting toolbar & tables:** buttons for **Bold**, **Underline**, **Bullet list** (`•`), **Numbered list** (`1.`), **Insert table**, **Add column**, **Add row**, plus full Markdown table rendering in Preview.
-- **Image & photo attachments:** attach images from the gallery or take a photo with the camera; all attachments are encrypted on disk with AES-256-GCM.
-- **Streamlined main screen UI:** removed the top-bar folder button; tapping the bottom `+` button opens a menu to choose between **New note** and **New folder**. Folder rows no longer display nesting level or the "Folder" subtitle.
-- **Localization (EN default + RU):** follows the device language with English as default fallback — including the app installer label (`Kapsula` by default, `Капсула` for Russian locale).
-- **Zero-knowledge sync without server key prompt:** removed the unnecessary server access token field from app sync settings; only the encrypted database and OpenSSL-encrypted vault snapshot are synced.
-- **Easy encrypted DB download from server:** the server provides a web page (`GET /`) and direct download endpoints for encrypted vault snapshots (`/download/snapshots/<vault>.enc`) and the raw encrypted SQLite file (`/download/kapsula.db`).
-- **Signed release APK:** built as signed `kapsula-v1.1.0.apk` without `debug` in the filename or manifest.
-- **Fixed crash on "Save key to file":** safe background/fallback file saving (`SafeFileSaver`) and state preservation across activity switches.
+What this means for you in practice:
 
-## Key Features
+1. If you lose your phone, your notes are safe from strangers — they are encrypted.
+2. But you are also responsible for your key and password: **we cannot restore them for you.** Keep them somewhere safe (see the first steps below).
+3. The PIN code you set is just the lock on the app's door on this phone. It is convenient and quick — but the real protection of your notes is the key + vault password pair.
 
-- **On-device encryption (AES-256-GCM):** the master key is generated on the device and stored wrapped by `AndroidKeyStore`. The sync server never receives your key or password and cannot decrypt your notes.
-- **Vault transfer & recovery:** export/save your key (plaintext `KAPSULA-1-...` or OpenSSL password-protected `kapsula-key.enc.txt`) during onboarding or in Settings, and restore the vault on a new device.
-- **App lock:** fingerprint (`BiometricPrompt`) and fallback PIN with lockout protection.
-- **Folder hierarchy:** up to 100 nesting levels, up to 1,000 notes and 1,000 subfolders per level.
-- **Editor & Preview:** formatting toolbar, Markdown tables, bullet/numbered lists, checklists, links, and encrypted image/camera attachments.
-- **Hidden backups:** automatic pre-edit backups (default 3, configurable) with history inspection and one-tap restore in note properties.
-- **Offline & auto-sync:** works completely offline; optional background auto-sync (`WorkManager`) merges simultaneous edits with `git`-style conflict markers and timestamps.
-- **Import & export:** import/export notes, folders, or the entire vault as `.md`/`.txt`, or export a portable OpenSSL-encrypted `.enc` vault snapshot.
+---
 
-## Decrypting Without the App (OpenSSL CLI)
+## First steps in the app
+
+1. **Create a vault.** On first launch tap *Create new vault*. The app asks for a **vault password** (minimum 6 characters). This is the password that encrypts your notes. Write it down somewhere safe and keep it separately from the phone — without it not even your own backups can be opened.
+2. **Save your key.** The app will show a key string like `KAPSULA-ENC-1-...` and offer to email it to yourself or save it to a file. Do it. The key + your password together are the only way to restore your notes on a new phone if this one is lost. Keep them in different places (for example: key in your email, password in your head/paper notebook).
+3. **Set a PIN (optional but recommended).** The PIN unlocks the app on this phone — it is a quick alternative to fingerprint. It does not encrypt anything and is not needed on other devices. If your phone has a fingerprint sensor, you can unlock with it too.
+4. **Use it like a normal notebook.** Tap **+** to create notes and folders, write text, add photos, record audio, attach files. The app works fully offline — no account required.
+
+Restoring on a new device: install Kapsula, tap *Restore by key*, paste your saved key (`KAPSULA-ENC-1-...`), enter your vault password — your notes come back.
+
+---
+
+## Syncing between devices: use your own server
+
+Sync is optional. Without it, Kapsula is a fully offline app. If you want automatic backup and several devices with the same notes, run your own sync server. This is the recommended way: **you** own the machine, the server still cannot read anything (see above), and there are no subscription fees.
+
+### Requirements
+
+- Any always-on Linux machine: a home computer, a mini-PC (like a Raspberry Pi), or a rented VPS.
+- Docker + Docker Compose plugin.
+- ~200 MB of disk space plus room for your notes.
+
+### Quick install (3 commands)
+
+```bash
+git clone https://github.com/<your-account>/kapsula.git
+cd kapsula/server
+chmod +x install.sh && ./install.sh
+```
+
+The installer asks for a port (default `8080`), generates strong database passwords and a server token into the `.env` file, then builds and starts two containers: PostgreSQL and the Kapsula server.
+
+When it finishes, it prints something like:
+
+```
+URL for Android app          : http://192.168.1.50:8080
+Server token (v1 self-host)  : 3f9c...
+```
+
+### Connect the Android app
+
+1. Open Kapsula → **Settings** → sync section.
+2. Enter the server URL: `http://<SERVER_IP>:<PORT>` — exactly as the installer printed it.
+3. Tap **Test**, then **Save**.
+4. Paste the server token when the app asks for it (the token is in the server's `.env` file, variable `KAPSULA_SERVER_TOKEN`).
+
+Notes:
+
+- On your home network the phone and server must be on the same Wi-Fi/LAN. To sync from anywhere, forward the chosen port on your router to the server, or use a VPN like Tailscale/WireGuard.
+- Plain `http://` between your devices is fine on a trusted home network. For access over the internet, put the server behind a reverse proxy with HTTPS (nginx/Caddy/Traefik) and use the `https://` URL in the app.
+
+### Optional: cloud mode with user accounts (email registration)
+
+By default the self-hosted server is a personal vault. If you want to let several people register with email confirmation (each with their own storage quota, 250 MB by default), enable cloud mode in the server's `.env`:
+
+```env
+KAPSULA_CLOUD_MODE=1
+KAPSULA_SMTP_HOST=smtp.gmail.com
+KAPSULA_SMTP_PORT=587
+KAPSULA_SMTP_USER=your.address@gmail.com
+KAPSULA_SMTP_PASSWORD=<gmail-app-password>
+KAPSULA_SMTP_FROM=your.address@gmail.com
+KAPSULA_SMTP_TLS=1
+```
+
+Then restart with `docker compose up -d`. Users register in the app with an email + password and confirm with a 6-digit code sent to their inbox. Accounts can be managed on the server with the admin CLI:
+
+```bash
+docker compose exec kapsula-server python -m app.admin list
+docker compose exec kapsula-server python -m app.admin set-plan user@example.com --plan free --limit-mb 250 --forever
+docker compose exec kapsula-server python -m app.admin block user@example.com
+```
+
+### Everyday server maintenance
+
+```bash
+cd kapsula/server
+docker compose ps          # check it is running
+docker compose logs -f     # view logs
+docker compose restart     # restart
+docker compose down        # stop (data stays in ./data and the postgres volume)
+docker compose up -d --build   # update after pulling new code
+```
+
+Your encrypted data lives in `server/data/` and the PostgreSQL volume. Backing that folder up is enough — but remember, it is all sealed boxes: restoring still requires each user's key and password.
+
+---
+
+## Decrypting without the app (OpenSSL CLI)
 
 Both password-protected exported keys and encrypted vault snapshots (exported from the app or downloaded from the sync server) can be decrypted on any Linux/macOS/Windows machine with OpenSSL 3.x / 1.1.1+.
 
-Vault archives (`v1.1.1`, `schema_version = 2`) use **two-factor layered OpenSSL encryption** (inner layer: master key, outer layer: vault password), so having only the master key without the password is not enough to decrypt the archive:
+Vault archives (`schema_version = 2`) use **two-factor layered OpenSSL encryption** (inner layer: master key, outer layer: vault password), so having only the master key without the password is not enough to decrypt the archive:
 
 ### 1. Decrypt the password-protected master key (`kapsula-key.enc.txt`)
 
@@ -71,26 +137,15 @@ openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
 
 Enter your vault password when prompted (for the outer layer); `$KEY` decrypts the inner layer. The output is a UTF-8 JSON file containing all folders, notes, and metadata.
 
-## Project Structure
+---
+
+## Project structure
 
 - `android/` — Android app (Kotlin, Jetpack Compose, Material 3, Room, WorkManager, BiometricPrompt, minSdk 26 / targetSdk 35).
-- `server/` — FastAPI + SQLite (WAL) sync server in Docker with `install.sh`.
+- `server/` — FastAPI + PostgreSQL sync server in Docker with `install.sh` (see `server/README.md` for all environment variables and the admin CLI).
 - `SPEC.md` — original technical specification.
 
-## Quick Start: Sync Server (Docker)
-
-```bash
-cd server
-chmod +x install.sh
-./install.sh
-```
-
-The script launches `kapsula-server` on port `8080` with zero-knowledge encrypted storage in `server/data/`:
-
-- Open `http://<SERVER_IP>:8080/` in a browser to download your encrypted vault snapshot (`/download/snapshots/<vault_id>.enc`) or raw encrypted SQLite database (`/download/kapsula.db`).
-- In the Android app go to **Settings**, enter `http://<SERVER_IP>:8080`, tap **Test**, then **Save**. No server access key is required by default (an optional `KAPSULA_SERVER_TOKEN` env var can still be configured on the server if desired).
-
-## Building the Android Release APK
+## Building the Android release APK
 
 Configure release signing in a file outside git (e.g. `~/.config/kapsula/signing.properties` with `storeFile`, `storePassword`, `keyAlias`, `keyPassword`) and set `KAPSULA_SIGNING_PROPS`:
 
@@ -99,5 +154,3 @@ cd android
 KAPSULA_SIGNING_PROPS=~/.config/kapsula/signing.properties \
   gradle testDebugUnitTest assembleRelease --no-daemon
 ```
-
-Signed release APK output: `android/app/build/outputs/apk/release/kapsula-v1.1.2.apk`.
