@@ -809,6 +809,28 @@ class VaultRepository(
         scheduleSync()
     }
 
+    /**
+     * Handles removal of an attachment reference from a note's content.
+     * If any backup of the note still references `kapsula-attachment://<attachmentId>`,
+     * the attachment record and encrypted file are preserved (hidden from the note's UI)
+     * so restoring that backup can still display it. Otherwise the attachment is deleted.
+     *
+     * @return `true` if kept for backups, `false` if deleted.
+     */
+    suspend fun onAttachmentRemovedFromNote(noteId: String, attachmentId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val ref = "kapsula-attachment://$attachmentId"
+            val referencedInBackups = getBackups(noteId).any { backup ->
+                backup.content.contains(ref)
+            }
+            if (referencedInBackups) {
+                true
+            } else {
+                deleteAttachment(attachmentId)
+                false
+            }
+        }
+
     /** Renames an attachment (its file name shown in blocks); marks it dirty for sync. */
     suspend fun renameAttachment(attachmentId: String, newName: String) = withContext(Dispatchers.IO) {
         val clean = newName.trim().ifEmpty { "audio.m4a" }

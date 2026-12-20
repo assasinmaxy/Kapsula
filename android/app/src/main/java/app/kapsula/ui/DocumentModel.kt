@@ -660,10 +660,11 @@ object MarkdownDocument {
 
     /**
      * Inserts an empty editable paragraph around structured blocks (code, tables,
-     * images, audio, dividers) so text can always be typed before and after
-     * them, ensures a trailing text block after non-text blocks, and collapses
-     * consecutive empty paragraphs into one. Empty paragraphs serialize to
-     * nothing, leaving the stored Markdown unchanged.
+     * images, audio, dividers) and between any two adjacent non-paragraph blocks
+     * so text can always be typed between any elements, ensures a trailing text
+     * block after non-text blocks, and collapses consecutive empty paragraphs
+     * into one. Empty paragraphs serialize to nothing, leaving the stored
+     * Markdown unchanged.
      */
     fun ensureTextBlocks(blocks: List<MdBlock>): List<MdBlock> {
         fun isStructured(kind: BlockKind): Boolean = kind == BlockKind.CODE ||
@@ -671,17 +672,19 @@ object MarkdownDocument {
             kind == BlockKind.IMAGE || kind == BlockKind.AUDIO || kind == BlockKind.DIVIDER
         if (blocks.isEmpty()) return listOf(MdBlock(BlockKind.PARAGRAPH))
         val out = mutableListOf<MdBlock>()
-        for ((i, block) in blocks.withIndex()) {
-            if (isStructured(block.kind) && (out.isEmpty() || isStructured(out.last().kind))) {
+        for (block in blocks) {
+            if (out.isEmpty()) {
+                if (isStructured(block.kind)) {
+                    out.add(MdBlock(BlockKind.PARAGRAPH))
+                }
+            } else if (
+                out.last().kind != BlockKind.PARAGRAPH &&
+                block.kind != BlockKind.PARAGRAPH &&
+                !(out.last().isList && block.isList)
+            ) {
                 out.add(MdBlock(BlockKind.PARAGRAPH))
             }
             out.add(block)
-            if (isStructured(block.kind)) {
-                val next = blocks.getOrNull(i + 1)
-                if (next == null || isStructured(next.kind)) {
-                    out.add(MdBlock(BlockKind.PARAGRAPH))
-                }
-            }
         }
         if (out.isEmpty() || !out.last().isPlainText) {
             out.add(MdBlock(BlockKind.PARAGRAPH))

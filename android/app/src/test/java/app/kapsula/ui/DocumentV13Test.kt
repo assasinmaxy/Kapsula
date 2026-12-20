@@ -359,14 +359,14 @@ class DocumentV13Test {
         assertEquals("world", res1.blocks[2].text)
         assertEquals(listAtCaret.uid, res1.blocks[1].uid)
 
-        // Cursor inside the table -> inserts the new block immediately after the table.
+        // Cursor inside the table -> inserts the new block after the table, separated by an editable paragraph.
         val listAfterTable = MdBlock(BlockKind.CHECKLIST, items = listOf(MdListItem(text = "")))
         val res2 = MarkdownDocument.insertBlockAtCaret(blocks, focusedBlockIndex = 1, caretOffset = null, newBlock = listAfterTable)
         assertEquals(
-            listOf(BlockKind.PARAGRAPH, BlockKind.TABLE, BlockKind.CHECKLIST),
+            listOf(BlockKind.PARAGRAPH, BlockKind.TABLE, BlockKind.PARAGRAPH, BlockKind.CHECKLIST),
             res2.blocks.map { it.kind }
         )
-        assertEquals(listAfterTable.uid, res2.blocks[2].uid)
+        assertEquals(listAfterTable.uid, res2.blocks[3].uid)
     }
 
     @Test
@@ -468,5 +468,145 @@ class DocumentV13Test {
         assertEquals(p1.uid, normalized[0].uid)
         assertEquals("", normalized.last().text)
         assertEquals("| A | B |\n| --- | --- |\n| 1 | 2 |", MarkdownDocument.serialize(normalized))
+    }
+
+    @Test
+    fun ensureTextBlocksInsertsEmptyParagraphBetweenImageAndQuote() {
+        val image = MdBlock(BlockKind.IMAGE, imageAlt = "pic.png", imageId = "img-1")
+        val quote = MdBlock(BlockKind.QUOTE, text = "Some quote")
+        val normalized = MarkdownDocument.ensureTextBlocks(listOf(image, quote))
+
+        assertEquals(
+            listOf(BlockKind.PARAGRAPH, BlockKind.IMAGE, BlockKind.PARAGRAPH, BlockKind.QUOTE),
+            normalized.map { it.kind }
+        )
+        assertEquals("", normalized[0].text)
+        assertEquals("", normalized[2].text)
+        assertEquals(image.uid, normalized[1].uid)
+        assertEquals(quote.uid, normalized[3].uid)
+    }
+
+    @Test
+    fun ensureTextBlocksInsertsEmptyParagraphsBetweenMultipleAdjacentBlocks() {
+        val image = MdBlock(BlockKind.IMAGE, imageAlt = "pic.png", imageId = "img-1")
+        val quote = MdBlock(BlockKind.QUOTE, text = "Quote")
+        val table = MdBlock(BlockKind.TABLE, table = MdTable(listOf("A", "B"), listOf(listOf("1", "2"))))
+        val normalized = MarkdownDocument.ensureTextBlocks(listOf(image, quote, table))
+
+        assertEquals(
+            listOf(
+                BlockKind.PARAGRAPH,
+                BlockKind.IMAGE,
+                BlockKind.PARAGRAPH,
+                BlockKind.QUOTE,
+                BlockKind.PARAGRAPH,
+                BlockKind.TABLE,
+                BlockKind.PARAGRAPH
+            ),
+            normalized.map { it.kind }
+        )
+        assertTrue(normalized.filter { it.kind == BlockKind.PARAGRAPH }.all { it.text.isEmpty() })
+
+        // Verify separation across all non-paragraph block kinds.
+        val allKinds = listOf(
+            MdBlock(BlockKind.HEADING_1, text = "H1"),
+            MdBlock(BlockKind.HEADING_2, text = "H2"),
+            MdBlock(BlockKind.HEADING_3, text = "H3"),
+            MdBlock(BlockKind.BULLET, items = listOf(MdListItem(text = "b"))),
+            MdBlock(BlockKind.NUMBERED, items = listOf(MdListItem(text = "n"))),
+            MdBlock(BlockKind.CHECKLIST, items = listOf(MdListItem(text = "c"))),
+            MdBlock(BlockKind.QUOTE, text = "q"),
+            MdBlock(BlockKind.CODE, code = "x"),
+            MdBlock(BlockKind.DIVIDER),
+            MdBlock(BlockKind.AUDIO, imageAlt = "a.m4a", imageId = "aud-1"),
+            MdBlock(BlockKind.IMAGE, imageAlt = "i.png", imageId = "img-2"),
+            MdBlock(BlockKind.TABLE, table = MdTable(listOf("C"), emptyList()))
+        )
+        val separated = MarkdownDocument.ensureTextBlocks(allKinds)
+        for (idx in 0 until separated.lastIndex) {
+            val bothLists = separated[idx].isList && separated[idx + 1].isList
+            assertFalse(
+                "Adjacent non-paragraph blocks at $idx: ${separated[idx].kind} -> ${separated[idx + 1].kind}",
+                separated[idx].kind != BlockKind.PARAGRAPH && separated[idx + 1].kind != BlockKind.PARAGRAPH && !bothLists
+            )
+        }
+        assertEquals(BlockKind.PARAGRAPH, separated.last().kind)
+
+        // Adjacent lists stay directly adjacent so ListBlockDefaults.SeparateListSpacing applies cleanly.
+        val lists = listOf(
+            MdBlock(BlockKind.BULLET, items = listOf(MdListItem(text = "b"))),
+            MdBlock(BlockKind.NUMBERED, items = listOf(MdListItem(text = "n"))),
+            MdBlock(BlockKind.CHECKLIST, items = listOf(MdListItem(text = "c")))
+        )
+        assertEquals(
+            listOf(BlockKind.BULLET, BlockKind.NUMBERED, BlockKind.CHECKLIST),
+            MarkdownDocument.ensureTextBlocks(lists).map { it.kind }
+        )
+    }
+
+    @Test
+    fun ensureTextBlocksIsIdempotent() {
+        val samples = listOf(
+            emptyList(),
+            listOf(MdBlock(BlockKind.IMAGE, imageAlt = "a.png", imageId = "1"), MdBlock(BlockKind.QUOTE, text = "q")),
+            listOf(
+                MdBlock(BlockKind.IMAGE, imageAlt = "a.png", imageId = "1"),
+                MdBlock(BlockKind.QUOTE, text = "q"),
+                MdBlock(BlockKind.TABLE, table = MdTable(listOf("H"), listOf(listOf("v"))))
+            ),
+            listOf(
+                MdBlock(BlockKind.HEADING_1, text = "Title"),
+                MdBlock(BlockKind.PARAGRAPH, text = "Body"),
+                MdBlock(BlockKind.BULLET, items = listOf(MdListItem(text = "Item"))),
+                MdBlock(BlockKind.CHECKLIST, items = listOf(MdListItem(text = "Todo")))
+            )
+        )
+        samples.forEach { sample ->
+            val once = MarkdownDocument.ensureTextBlocks(sample)
+            val twice = MarkdownDocument.ensureTextBlocks(once)
+            assertEquals(once, twice)
+        }
+    }
+
+    @Test
+    fun ensureTextBlocksSerializesAndReparsesWithoutLosingElementsOrGaps() {
+        val image = MdBlock(BlockKind.IMAGE, imageAlt = "photo.jpg", imageId = "img-1")
+        val quote = MdBlock(BlockKind.QUOTE, text = "Quoted text")
+        val table = MdBlock(BlockKind.TABLE, table = MdTable(listOf("Col1", "Col2"), listOf(listOf("a", "b"))))
+
+        val normalized = MarkdownDocument.ensureTextBlocks(listOf(image, quote, table))
+        val markdown = MarkdownDocument.serialize(normalized)
+
+        assertTrue(markdown.contains("![photo.jpg](kapsula-attachment://img-1)\n\n> Quoted text"))
+        assertTrue(markdown.contains("> Quoted text\n\n| Col1 | Col2 |"))
+
+        val reparsed = MarkdownDocument.ensureTextBlocks(MarkdownDocument.parse(markdown))
+        assertEquals(normalized.map { it.kind }, reparsed.map { it.kind })
+        assertEquals(markdown, MarkdownDocument.serialize(reparsed))
+    }
+
+    @Test
+    fun insertBlockAtCaretKeepsEmptyParagraphBetweenAdjacentInsertedBlocks() {
+        val start = MarkdownDocument.ensureTextBlocks(emptyList())
+        val image = MdBlock(BlockKind.IMAGE, imageAlt = "pic.jpg", imageId = "img-9")
+        val afterImage = MarkdownDocument.insertBlockAtCaret(
+            blocks = start,
+            focusedBlockIndex = 0,
+            caretOffset = 0,
+            newBlock = image
+        )
+        // Focus moves to the empty paragraph after the image; inserting a quote there must still keep an empty paragraph between image and quote.
+        val imageIdx = afterImage.blocks.indexOfFirst { it.uid == image.uid }
+        val quote = MdBlock(BlockKind.QUOTE, text = "")
+        val afterQuote = MarkdownDocument.insertBlockAtCaret(
+            blocks = afterImage.blocks,
+            focusedBlockIndex = imageIdx + 1,
+            caretOffset = 0,
+            newBlock = quote
+        )
+        assertEquals(
+            listOf(BlockKind.PARAGRAPH, BlockKind.IMAGE, BlockKind.PARAGRAPH, BlockKind.QUOTE),
+            afterQuote.blocks.map { it.kind }
+        )
     }
 }

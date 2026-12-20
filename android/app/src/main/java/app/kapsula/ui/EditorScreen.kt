@@ -248,7 +248,46 @@ fun EditorScreen(
         saver.schedule(sourceText.ifEmpty { MarkdownDocument.serialize(blocks) })
     }
 
+    suspend fun reloadAttachments() {
+        val list = repo.getAttachmentsForNote(noteId)
+        attachments = list
+        list.forEach { att ->
+            if (!decodedBitmaps.containsKey(att.id)) {
+                loadDecodedBitmap(repo, att.id)?.let { decodedBitmaps[att.id] = it }
+            }
+        }
+    }
+
+    fun handleRemovedAttachments(previousBlocks: List<MdBlock>, nextBlocks: List<MdBlock>) {
+        val previousIds = previousBlocks
+            .filter { it.kind == BlockKind.IMAGE || it.kind == BlockKind.AUDIO }
+            .map { it.imageId }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        val nextIds = nextBlocks
+            .filter { it.kind == BlockKind.IMAGE || it.kind == BlockKind.AUDIO }
+            .map { it.imageId }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        val removedIds = previousIds - nextIds
+        if (removedIds.isEmpty()) return
+        scope.launch {
+            var anyDeleted = false
+            removedIds.forEach { attId ->
+                val keptForBackups = repo.onAttachmentRemovedFromNote(noteId, attId)
+                if (!keptForBackups) {
+                    decodedBitmaps.remove(attId)
+                    anyDeleted = true
+                }
+            }
+            if (anyDeleted) {
+                reloadAttachments()
+            }
+        }
+    }
+
     fun onBlocksChanged(updated: List<MdBlock>, groupKey: String? = null) {
+        val previousBlocks = blocks
         val normalized = MarkdownDocument.ensureTextBlocks(updated)
         blocks = normalized
         sourceText = MarkdownDocument.serialize(normalized)
@@ -256,6 +295,7 @@ fun EditorScreen(
         undoHistory.record(EditorSnapshot(title, normalized), groupKey = groupKey)
         canUndo = undoHistory.canUndo
         saver.schedule(sourceText)
+        handleRemovedAttachments(previousBlocks, normalized)
     }
 
     fun onSourceChanged(value: String) {
@@ -277,16 +317,6 @@ fun EditorScreen(
         sourceText = MarkdownDocument.serialize(normalized)
         canUndo = undoHistory.canUndo
         saver.schedule(sourceText)
-    }
-
-    suspend fun reloadAttachments() {
-        val list = repo.getAttachmentsForNote(noteId)
-        attachments = list
-        list.forEach { att ->
-            if (!decodedBitmaps.containsKey(att.id)) {
-                loadDecodedBitmap(repo, att.id)?.let { decodedBitmaps[att.id] = it }
-            }
-        }
     }
 
     LaunchedEffect(noteId) {
@@ -806,7 +836,7 @@ fun EditorScreen(
                         bitmaps = decodedBitmaps,
                         attachments = attachments,
                         onImageClick = { id ->
-                            viewerAttachments = attachments
+                            viewerAttachments = visibleAttachmentsForBlocks(blocks, attachments)
                             viewerInitialId = id
                         },
                         onLinkClick = { url ->
@@ -886,22 +916,29 @@ fun EditorScreen(
                         },
                         onRecordAudio = { startRecordingFlow() },
                         onOpenImage = { id ->
-                            viewerAttachments = attachments
+                            viewerAttachments = visibleAttachmentsForBlocks(blocks, attachments)
                             viewerInitialId = id
                         },
                         onOpenAudio = { id ->
-                            viewerAttachments = attachments
+                            viewerAttachments = visibleAttachmentsForBlocks(blocks, attachments)
                             viewerInitialId = id
                         },
                         onDeleteAttachment = { att ->
-                            scope.launch {
-                                repo.deleteAttachment(att.id)
-                                decodedBitmaps.remove(att.id)
-                                val cleaned = blocks.filterNot {
-                                    it.kind == BlockKind.IMAGE && it.imageId == att.id
+                            val hadInBlocks = blocks.any {
+                                (it.kind == BlockKind.IMAGE || it.kind == BlockKind.AUDIO) && it.imageId == att.id
+                            }
+                            val cleaned = blocks.filterNot {
+                                (it.kind == BlockKind.IMAGE || it.kind == BlockKind.AUDIO) && it.imageId == att.id
+                            }
+                            onBlocksChanged(cleaned)
+                            if (!hadInBlocks) {
+                                scope.launch {
+                                    val keptForBackups = repo.onAttachmentRemovedFromNote(noteId, att.id)
+                                    if (!keptForBackups) {
+                                        decodedBitmaps.remove(att.id)
+                                        reloadAttachments()
+                                    }
                                 }
-                                onBlocksChanged(cleaned)
-                                reloadAttachments()
                             }
                         },
                         onFocusedBlockChange = { index -> activeBlockIndex = index },
@@ -1032,6 +1069,7 @@ fun EditorScreen(
                             undoHistory.record(EditorSnapshot(restored.title, restoredBlocks), groupKey = null)
                             canUndo = undoHistory.canUndo
                             documentEpoch += 1
+                            reloadAttachments()
                             withContext(Dispatchers.Main.immediate) {
                                 Toast.makeText(
                                     context,
@@ -1050,8 +1088,19 @@ fun EditorScreen(
     }
 }
 
+internal fun visibleAttachmentsForBlocks(
+    blocks: List<MdBlock>,
+    attachments: List<AttachmentItem>
+): List<AttachmentItem> {
+    val referencedIds = blocks
+        .filter { it.kind == BlockKind.IMAGE || it.kind == BlockKind.AUDIO }
+        .map { it.imageId }
+        .toSet()
+    return attachments.filter { it.id in referencedIds }
+}
+
 @Composable
-private fun PreviewContent(
+internal fun PreviewContent(
     title: String,
     updatedLabel: String?,
     readOnly: Boolean,
@@ -1062,9 +1111,6 @@ private fun PreviewContent(
     onLinkClick: (String) -> Unit,
     repo: VaultRepository
 ) {
-    val referencedIds = blocks.filter { it.kind == BlockKind.IMAGE || it.kind == BlockKind.AUDIO }
-        .map { it.imageId }.toSet()
-    val unreferenced = attachments.filter { it.id !in referencedIds }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1107,24 +1153,6 @@ private fun PreviewContent(
                 onLinkClick = onLinkClick,
                 repo = repo
             )
-        }
-        if (unreferenced.isNotEmpty()) {
-            Spacer(Modifier.height(KapsulaDimens.space3))
-            Text(
-                text = stringResource(R.string.attachments_label, unreferenced.size),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(KapsulaDimens.space2))
-            unreferenced.forEach { att ->
-                decodedBitmapImage(
-                    bitmap = bitmaps[att.id],
-                    contentDescription = att.fileName,
-                    onClick = { onImageClick(att.id) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(KapsulaDimens.space2))
-            }
         }
         Spacer(Modifier.height(96.dp))
     }
