@@ -25,7 +25,8 @@ data class InlineSegment(
     val underline: Boolean = false,
     val strike: Boolean = false,
     val code: Boolean = false,
-    val linkUrl: String? = null
+    val linkUrl: String? = null,
+    val wikiTarget: String? = null
 )
 
 data class DetailedInlineSegment(
@@ -50,12 +51,14 @@ data class DetailedInlineParse(
  */
 object InlineMarkdown {
 
+    private val WIKI_LINK_REGEX = Regex("^\\[\\[([^\\]|\\n]+?)(?:\\|([^\\]\\n]*))?\\]\\]$")
     private val INLINE_LINK_REGEX = Regex("^\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)$")
     private val FULL_REF_LINK_REGEX = Regex("^\\[([^\\]]+)]\\[([^\\]]*)]$")
     private val SHORTCUT_REF_LINK_REGEX = Regex("^\\[([^\\]]+)]$")
 
     private val TOKEN_REGEX = Regex(
-        "(\\[[^\\]]+\\]\\(https?://[^)\\s]+\\))|" +
+        "(\\[\\[[^\\]\\n]+\\]\\])|" +
+            "(\\[[^\\]]+\\]\\(https?://[^)\\s]+\\))|" +
             "(\\[[^\\]]+\\]\\[[^\\]]*\\])|" +
             "(\\[[^\\]]+\\](?!\\[|\\())|" +
             "(https?://[^\\s)]+)|" +
@@ -118,6 +121,31 @@ object InlineMarkdown {
             val rawStart = m.range.first
             val rawEnd = m.range.last + 1
             when {
+                token.startsWith("[[") -> {
+                    val wiki = WIKI_LINK_REGEX.find(token)
+                    if (wiki != null) {
+                        val rawTarget = wiki.groupValues[1]
+                        val target = rawTarget.trim()
+                        val rawDisplay = wiki.groupValues[2]
+                        if (target.isEmpty()) {
+                            addPlain(rawStart, rawEnd, token)
+                        } else if (rawDisplay.isNotEmpty()) {
+                            val contentStart = rawStart + 2 + rawTarget.length + 1
+                            addStyled(
+                                rawStart, rawEnd, contentStart, contentStart + rawDisplay.length,
+                                rawDisplay, InlineSegment(rawDisplay, 0, 0, wikiTarget = target)
+                            )
+                        } else {
+                            val contentStart = rawStart + 2
+                            addStyled(
+                                rawStart, rawEnd, contentStart, contentStart + rawTarget.length,
+                                rawTarget, InlineSegment(rawTarget, 0, 0, wikiTarget = target)
+                            )
+                        }
+                    } else {
+                        addPlain(rawStart, rawEnd, token)
+                    }
+                }
                 token.startsWith("[") -> {
                     val md = INLINE_LINK_REGEX.find(token)
                     val fullRef = if (md == null) FULL_REF_LINK_REGEX.find(token) else null
@@ -218,7 +246,8 @@ object InlineMarkdown {
         parse: DetailedInlineParse,
         linkColor: Color,
         codeBackground: Color,
-        onLinkClick: ((String) -> Unit)? = null
+        onLinkClick: ((String) -> Unit)? = null,
+        onWikiLinkClick: ((String) -> Unit)? = null
     ): AnnotatedString = buildAnnotatedString {
         parse.segments.forEach { detailed ->
             val seg = detailed.segment
@@ -232,7 +261,8 @@ object InlineMarkdown {
             if (seg.underline) span = span.copy(textDecoration = TextDecoration.Underline)
             if (seg.strike) span = span.copy(textDecoration = TextDecoration.LineThrough)
             if (seg.code) span = span.copy(fontFamily = FontFamily.Monospace, background = codeBackground)
-            if (!seg.linkUrl.isNullOrEmpty()) {
+            val isLink = !seg.linkUrl.isNullOrEmpty() || !seg.wikiTarget.isNullOrEmpty()
+            if (isLink) {
                 span = span.copy(color = linkColor, textDecoration = TextDecoration.Underline)
             }
             if (span != SpanStyle()) addStyle(span, start, end)
@@ -246,6 +276,16 @@ object InlineMarkdown {
                     linkInteractionListener = { onLinkClick?.invoke(url) }
                 )
                 addLink(link, start, end)
+            } else if (!seg.wikiTarget.isNullOrEmpty()) {
+                val target = seg.wikiTarget
+                val link = LinkAnnotation.Clickable(
+                    tag = "wiki:$target",
+                    styles = TextLinkStyles(
+                        style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)
+                    ),
+                    linkInteractionListener = { onWikiLinkClick?.invoke(target) }
+                )
+                addLink(link, start, end)
             }
         }
     }
@@ -255,8 +295,29 @@ object InlineMarkdown {
         linkColor: Color,
         codeBackground: Color,
         onLinkClick: ((String) -> Unit)? = null,
-        linkDefs: Map<String, String> = emptyMap()
-    ): AnnotatedString = styledPlain(parseDetailed(markdown, linkDefs), linkColor, codeBackground, onLinkClick)
+        linkDefs: Map<String, String> = emptyMap(),
+        onWikiLinkClick: ((String) -> Unit)? = null
+    ): AnnotatedString = styledPlain(
+        parseDetailed(markdown, linkDefs),
+        linkColor,
+        codeBackground,
+        onLinkClick,
+        onWikiLinkClick
+    )
+
+    /** Returns normalized (trimmed, lowercase) wiki-link target titles found in [markdown]. */
+    fun extractWikiLinkTargets(markdown: String): Set<String> =
+        parseDetailed(markdown).segments
+            .mapNotNull { it.segment.wikiTarget?.trim()?.lowercase()?.takeIf { t -> t.isNotEmpty() } }
+            .toSet()
+
+    /** Returns the wiki-link target if [caret] in [markdown] is inside a `[[...]]` token. */
+    fun wikiLinkAt(markdown: String, caret: Int): String? {
+        val pos = caret.coerceIn(0, markdown.length)
+        return parseDetailed(markdown).segments
+            .firstOrNull { !it.segment.wikiTarget.isNullOrEmpty() && pos in it.rawStart..it.rawEnd }
+            ?.segment?.wikiTarget
+    }
 
     /** Offset mapping between raw Markdown offsets and visible plain-text offsets. */
     fun offsetMapping(parse: DetailedInlineParse): OffsetMapping {
@@ -304,5 +365,43 @@ class MarkdownInlineVisualTransformation(
         val parse = InlineMarkdown.parseDetailed(text.text, linkDefs)
         val styled = InlineMarkdown.styledPlain(parse, linkColor, codeBackground)
         return TransformedText(styled, InlineMarkdown.offsetMapping(parse))
+    }
+}
+
+data class WikiAutocompleteMatch(
+    val startIndex: Int,
+    val endIndex: Int,
+    val query: String
+)
+
+object WikiLinkAutocomplete {
+    fun activeQuery(raw: String, caret: Int): WikiAutocompleteMatch? {
+        val pos = caret.coerceIn(0, raw.length)
+        val beforeCaret = raw.substring(0, pos)
+        val openIdx = beforeCaret.lastIndexOf("[[")
+        if (openIdx < 0) return null
+        val afterOpen = beforeCaret.substring(openIdx + 2)
+        if (afterOpen.contains("]]") || afterOpen.contains('\n') || afterOpen.contains('|')) {
+            return null
+        }
+        return WikiAutocompleteMatch(startIndex = openIdx, endIndex = pos, query = afterOpen)
+    }
+
+    fun filterSuggestions(titles: List<String>, query: String, limit: Int = 8): List<String> {
+        val q = query.trim().lowercase()
+        return titles
+            .asSequence()
+            .filter { it.isNotBlank() && (q.isEmpty() || it.lowercase().contains(q)) }
+            .distinct()
+            .take(limit)
+            .toList()
+    }
+
+    fun applySuggestion(raw: String, match: WikiAutocompleteMatch, selectedTitle: String): Pair<String, Int> {
+        val consumeClosing = if (raw.startsWith("]]", match.endIndex)) 2 else 0
+        val inserted = "[[$selectedTitle]]"
+        val updated = raw.substring(0, match.startIndex) + inserted + raw.substring(match.endIndex + consumeClosing)
+        val newCaret = match.startIndex + inserted.length
+        return updated to newCaret
     }
 }

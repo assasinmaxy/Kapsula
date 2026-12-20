@@ -82,6 +82,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -182,6 +184,7 @@ fun EditorScreen(
     importExport: ImportExportManager,
     noteId: String,
     onBack: () -> Unit,
+    onOpenNote: (String) -> Unit = {},
     startInEdit: Boolean = false,
     initialScrollIndex: Int = 0,
     onScrollIndexChanged: (Int) -> Unit = {}
@@ -221,6 +224,9 @@ fun EditorScreen(
     val audioRecorder = remember { AudioRecorder(context) }
     val undoHistory = remember(noteId) { EditorUndoHistory() }
     var canUndo by remember(noteId) { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    var backlinks by remember { mutableStateOf<List<NoteItem>>(emptyList()) }
+    var allNoteTitles by remember { mutableStateOf<List<String>>(emptyList()) }
     // Debounced, serialized autosave (400 ms). New input cancels only the timer.
     val titleHolder = remember { arrayOf("") }
     val saver = remember(noteId) {
@@ -362,6 +368,23 @@ fun EditorScreen(
             documentEpoch += 1
         }
         reloadAttachments()
+        allNoteTitles = runCatching {
+            repo.getAllNotesDecrypted()
+                .filter { it.id != noteId }
+                .sortedByDescending { it.updatedAt }
+                .map { it.title }
+                .distinct()
+        }.getOrDefault(emptyList())
+    }
+
+    LaunchedEffect(noteId, title, mode) {
+        val effectiveTitle = title.trim()
+        backlinks = if (effectiveTitle.isNotEmpty()) {
+            runCatching { repo.findBacklinks(effectiveTitle, excludeNoteId = noteId) }
+                .getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
     }
 
     LaunchedEffect(noteId, mode) {
@@ -676,7 +699,7 @@ fun EditorScreen(
             }
     }
 
-    fun saveAndExit() {
+    fun saveAndNavigate(navigate: () -> Unit) {
         undoHistory.reset()
         canUndo = false
         scope.launch {
@@ -686,7 +709,26 @@ fun EditorScreen(
             if (loaded == null || loaded.title != title || loaded.content != markdown) {
                 repo.updateNote(noteId, title, markdown)
             }
-            onBack()
+            navigate()
+        }
+    }
+
+    fun saveAndExit() {
+        saveAndNavigate(onBack)
+    }
+
+    fun openWikiLink(targetTitle: String) {
+        scope.launch {
+            val target = repo.findNoteByTitle(targetTitle)
+            if (target != null) {
+                if (target.id != noteId) {
+                    saveAndNavigate { onOpenNote(target.id) }
+                }
+            } else {
+                snackbarHostState.showSnackbar(
+                    context.getString(R.string.wiki_link_not_found, targetTitle)
+                )
+            }
         }
     }
 
@@ -723,6 +765,7 @@ fun EditorScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -868,6 +911,9 @@ fun EditorScreen(
                         onLinkClick = { url ->
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                         },
+                        onWikiLinkClick = { targetTitle -> openWikiLink(targetTitle) },
+                        backlinks = backlinks,
+                        onOpenBacklink = { targetId -> saveAndNavigate { onOpenNote(targetId) } },
                         repo = repo
                     )
                 }
@@ -879,6 +925,10 @@ fun EditorScreen(
                         blocks = blocks,
                         linkDefs = linkDefs,
                         linkDefMap = linkDefMap,
+                        allNoteTitles = allNoteTitles,
+                        backlinks = backlinks,
+                        onWikiLinkClick = { targetTitle -> openWikiLink(targetTitle) },
+                        onOpenBacklink = { targetId -> saveAndNavigate { onOpenNote(targetId) } },
                         readOnly = readOnly,
                         lockedBlockKeys = lockedBlockKeys,
                         bitmaps = decodedBitmaps,
@@ -1161,6 +1211,9 @@ internal fun PreviewContent(
     attachments: List<AttachmentItem>,
     onImageClick: (String) -> Unit,
     onLinkClick: (String) -> Unit,
+    onWikiLinkClick: (String) -> Unit = {},
+    backlinks: List<NoteItem> = emptyList(),
+    onOpenBacklink: (String) -> Unit = {},
     repo: VaultRepository
 ) {
     Column(
@@ -1204,10 +1257,71 @@ internal fun PreviewContent(
                 attachments = attachments,
                 onImageClick = onImageClick,
                 onLinkClick = onLinkClick,
+                onWikiLinkClick = onWikiLinkClick,
                 repo = repo
             )
         }
+        if (backlinks.isNotEmpty()) {
+            Spacer(Modifier.height(KapsulaDimens.space4))
+            BacklinksSection(
+                backlinks = backlinks,
+                onOpenNote = onOpenBacklink
+            )
+        }
         Spacer(Modifier.height(96.dp))
+    }
+}
+
+@Composable
+private fun BacklinksSection(
+    backlinks: List<NoteItem>,
+    onOpenNote: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier = modifier.fillMaxWidth()) {
+        HorizontalDivider(color = colors.outlineVariant)
+        Spacer(Modifier.height(KapsulaDimens.space3))
+        Text(
+            text = stringResource(R.string.mentioned_in),
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.onSurfaceVariant
+        )
+        Spacer(Modifier.height(KapsulaDimens.space2))
+        Column(verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space1)) {
+            backlinks.forEach { backlink ->
+                Surface(
+                    color = colors.surfaceContainerLow,
+                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
+                        .clickable { onOpenNote(backlink.id) }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(
+                            horizontal = KapsulaDimens.space3,
+                            vertical = KapsulaDimens.space2
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Link,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(KapsulaDimens.space2))
+                        Text(
+                            text = backlink.title.ifBlank { stringResource(R.string.untitled) },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.primary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1257,6 +1371,7 @@ private fun MarkdownBlocksView(
     attachments: List<AttachmentItem>,
     onImageClick: (String) -> Unit,
     onLinkClick: (String) -> Unit,
+    onWikiLinkClick: (String) -> Unit = {},
     repo: VaultRepository
 ) {
     val linkColor = MaterialTheme.colorScheme.primary
@@ -1278,7 +1393,7 @@ private fun MarkdownBlocksView(
             when (block.kind) {
                 BlockKind.HEADING_1,
                 BlockKind.HEADING_2 -> Text(
-                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
+                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
                     style = headingStyleFor(block.kind),
                     color = colors.onBackground,
                     modifier = Modifier.padding(top = KapsulaDimens.space2)
@@ -1286,17 +1401,17 @@ private fun MarkdownBlocksView(
                 BlockKind.HEADING_3,
                 BlockKind.HEADING_4,
                 BlockKind.HEADING_5 -> Text(
-                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
+                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
                     style = headingStyleFor(block.kind),
                     color = colors.onBackground
                 )
                 BlockKind.HEADING_6 -> Text(
-                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
+                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
                     style = headingStyleFor(block.kind),
                     color = colors.onSurfaceVariant
                 )
                 BlockKind.PARAGRAPH -> Text(
-                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
+                    text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.onBackground
                 )
@@ -1329,7 +1444,7 @@ private fun MarkdownBlocksView(
                                 }
                             }
                             Text(
-                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
+                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = colors.onBackground,
                                 modifier = Modifier.weight(1f)
@@ -1353,7 +1468,7 @@ private fun MarkdownBlocksView(
                                 modifier = Modifier.width(26.dp)
                             )
                             Text(
-                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
+                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = colors.onBackground,
                                 modifier = Modifier.weight(1f)
@@ -1397,7 +1512,7 @@ private fun MarkdownBlocksView(
                             }
                             Spacer(Modifier.width(KapsulaDimens.space2))
                             Text(
-                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
+                                text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     textDecoration = if (item.checked) TextDecoration.LineThrough else null
                                 ),
@@ -1412,7 +1527,7 @@ private fun MarkdownBlocksView(
                     modifier = Modifier.padding(vertical = KapsulaDimens.space1)
                 ) {
                     Text(
-                        text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs),
+                        text = InlineMarkdown.render(block.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick),
                         style = MaterialTheme.typography.bodyLarge.copy(fontStyle = FontStyle.Italic),
                         color = colors.onSurfaceVariant
                     )
@@ -1433,7 +1548,7 @@ private fun MarkdownBlocksView(
                             .padding(KapsulaDimens.space3)
                     )
                 }
-                BlockKind.TABLE -> BlockTablePreview(block.table, linkColor, inlineCodeBg, onLinkClick, linkDefs)
+                BlockKind.TABLE -> BlockTablePreview(block.table, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick)
                 BlockKind.IMAGE -> {
                     val bitmap = bitmaps[block.imageId]
                     decodedBitmapImage(
@@ -1469,7 +1584,8 @@ private fun BlockTablePreview(
     linkColor: Color,
     inlineCodeBg: Color,
     onLinkClick: (String) -> Unit,
-    linkDefs: Map<String, String> = emptyMap()
+    linkDefs: Map<String, String> = emptyMap(),
+    onWikiLinkClick: (String) -> Unit = {}
 ) {
     val t = table ?: return
     val cols = t.columns.coerceAtLeast(1)
@@ -1480,11 +1596,11 @@ private fun BlockTablePreview(
     val headerStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
     val bodyStyle = MaterialTheme.typography.bodyMedium
     val headerRendered = List(cols) { col ->
-        InlineMarkdown.render(t.header.getOrElse(col) { "" }, linkColor, inlineCodeBg, onLinkClick, linkDefs)
+        InlineMarkdown.render(t.header.getOrElse(col) { "" }, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick)
     }
     val rowsRendered = t.rows.map { row ->
         List(cols) { col ->
-            InlineMarkdown.render(row.getOrElse(col) { "" }, linkColor, inlineCodeBg, onLinkClick, linkDefs)
+            InlineMarkdown.render(row.getOrElse(col) { "" }, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick)
         }
     }
     val minCharWidthPx = remember(textMeasurer, headerStyle) {
@@ -1664,6 +1780,10 @@ private fun EditContent(
     blocks: List<MdBlock>,
     linkDefs: List<MdLinkDef>,
     linkDefMap: Map<String, String>,
+    allNoteTitles: List<String> = emptyList(),
+    backlinks: List<NoteItem> = emptyList(),
+    onWikiLinkClick: (String) -> Unit = {},
+    onOpenBacklink: (String) -> Unit = {},
     readOnly: Boolean,
     lockedBlockKeys: Set<String>,
     bitmaps: Map<String, ImageBitmap>,
@@ -1806,6 +1926,8 @@ private fun EditContent(
                 BlockEditorItem(
                     block = block,
                     linkDefs = linkDefMap,
+                    allNoteTitles = allNoteTitles,
+                    onWikiLinkClick = onWikiLinkClick,
                     locked = locked,
                     bitmaps = bitmaps,
                     attachments = attachments,
@@ -1951,6 +2073,15 @@ private fun EditContent(
                     },
                     modifier = Modifier.padding(top = extraTopPadding)
                 )
+            }
+            if (backlinks.isNotEmpty()) {
+                item(key = "backlinks_$epoch") {
+                    Spacer(Modifier.height(KapsulaDimens.space2))
+                    BacklinksSection(
+                        backlinks = backlinks,
+                        onOpenNote = onOpenBacklink
+                    )
+                }
             }
             item(key = "bottom_spacer_$epoch") {
                 Spacer(Modifier.height(120.dp))
@@ -2271,6 +2402,8 @@ private fun EditContent(
 private fun BlockEditorItem(
     block: MdBlock,
     linkDefs: Map<String, String> = emptyMap(),
+    allNoteTitles: List<String> = emptyList(),
+    onWikiLinkClick: (String) -> Unit = {},
     locked: Boolean,
     bitmaps: Map<String, ImageBitmap>,
     attachments: List<AttachmentItem>,
@@ -2331,6 +2464,8 @@ private fun BlockEditorItem(
                     BlockKind.HEADING_6 -> InlineFormattedField(
                         raw = block.text,
                         linkDefs = linkDefs,
+                        allNoteTitles = allNoteTitles,
+                        onWikiLinkClick = onWikiLinkClick,
                         enabled = !locked,
                         textStyle = headingStyleFor(block.kind).copy(
                             color = if (block.kind == BlockKind.HEADING_6) colors.onSurfaceVariant else colors.onBackground
@@ -2349,6 +2484,8 @@ private fun BlockEditorItem(
                     BlockKind.PARAGRAPH -> InlineFormattedField(
                         raw = block.text,
                         linkDefs = linkDefs,
+                        allNoteTitles = allNoteTitles,
+                        onWikiLinkClick = onWikiLinkClick,
                         enabled = !locked,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
                         placeholder = stringResource(R.string.paragraph_placeholder),
@@ -2399,6 +2536,8 @@ private fun BlockEditorItem(
                                     InlineFormattedField(
                                         raw = item.text,
                                         linkDefs = linkDefs,
+                                        allNoteTitles = allNoteTitles,
+                                        onWikiLinkClick = onWikiLinkClick,
                                         enabled = !locked,
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
                                         placeholder = stringResource(R.string.list_item_placeholder),
@@ -2447,6 +2586,8 @@ private fun BlockEditorItem(
                                     InlineFormattedField(
                                         raw = item.text,
                                         linkDefs = linkDefs,
+                                        allNoteTitles = allNoteTitles,
+                                        onWikiLinkClick = onWikiLinkClick,
                                         enabled = !locked,
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
                                         placeholder = stringResource(R.string.list_item_placeholder),
@@ -2502,6 +2643,8 @@ private fun BlockEditorItem(
                                     InlineFormattedField(
                                         raw = item.text,
                                         linkDefs = linkDefs,
+                                        allNoteTitles = allNoteTitles,
+                                        onWikiLinkClick = onWikiLinkClick,
                                         enabled = !locked,
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                                             color = colors.onBackground,
@@ -2536,6 +2679,8 @@ private fun BlockEditorItem(
                         InlineFormattedField(
                             raw = block.text,
                             linkDefs = linkDefs,
+                            allNoteTitles = allNoteTitles,
+                            onWikiLinkClick = onWikiLinkClick,
                             enabled = !locked,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 color = colors.onSurfaceVariant,
@@ -2827,6 +2972,8 @@ private fun CheckboxControl(
 private fun InlineFormattedField(
     raw: String,
     linkDefs: Map<String, String> = emptyMap(),
+    allNoteTitles: List<String> = emptyList(),
+    onWikiLinkClick: ((String) -> Unit)? = null,
     enabled: Boolean,
     textStyle: androidx.compose.ui.text.TextStyle,
     placeholder: String,
@@ -2948,6 +3095,78 @@ private fun InlineFormattedField(
                 }
             }
         )
+        if (fieldFocused && enabled) {
+            val wikiMatch = WikiLinkAutocomplete.activeQuery(field.text, field.selection.start)
+            val suggestions = if (wikiMatch != null) {
+                WikiLinkAutocomplete.filterSuggestions(allNoteTitles, wikiMatch.query)
+            } else {
+                emptyList()
+            }
+            if (wikiMatch != null && suggestions.isNotEmpty()) {
+                Surface(
+                    color = colors.surfaceContainerHigh,
+                    tonalElevation = 3.dp,
+                    shadowElevation = 4.dp,
+                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .heightIn(max = 180.dp)
+                ) {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        suggestions.forEachIndexed { idx, suggestion ->
+                            if (idx > 0) HorizontalDivider(color = colors.outlineVariant)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val (updated, newCaret) = WikiLinkAutocomplete.applySuggestion(
+                                            field.text,
+                                            wikiMatch,
+                                            suggestion
+                                        )
+                                        apply(updated, newCaret)
+                                    }
+                                    .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Link,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(KapsulaDimens.space2))
+                                Text(
+                                    text = suggestion,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurface,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            val wikiTargetAtCaret = InlineMarkdown.wikiLinkAt(field.text, field.selection.start)
+            if (wikiTargetAtCaret != null && onWikiLinkClick != null) {
+                TextButton(
+                    onClick = { onWikiLinkClick(wikiTargetAtCaret) },
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Link,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(KapsulaDimens.space1))
+                    Text(
+                        text = stringResource(R.string.wiki_link_open, wikiTargetAtCaret),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
         if (focused && enabled) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

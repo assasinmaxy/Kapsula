@@ -1,8 +1,10 @@
 package app.kapsula.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.LinkAnnotation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -109,5 +111,118 @@ class InlineMarkdownTest {
         // Inside "site" (raw index 4 -> 'i') maps to plain index 3 + 1 = 4
         assertEquals(4, mapping.originalToTransformed(5))
         assertEquals(parse.plain.length, mapping.originalToTransformed(raw.length))
+    }
+
+    @Test
+    fun parsesWikiLinksWithAndWithoutDisplayText() {
+        val parse = InlineMarkdown.parseDetailed("See [[Project Plan]] and [[Meeting Notes|yesterday's notes]].")
+        assertEquals("See Project Plan and yesterday's notes.", parse.plain)
+        val wikis = parse.segments.filter { !it.segment.wikiTarget.isNullOrEmpty() }
+        assertEquals(2, wikis.size)
+        assertEquals("Project Plan", wikis[0].segment.text)
+        assertEquals("Project Plan", wikis[0].segment.wikiTarget)
+        assertEquals("yesterday's notes", wikis[1].segment.text)
+        assertEquals("Meeting Notes", wikis[1].segment.wikiTarget)
+        assertFalse(parse.plain.contains("[["))
+        assertFalse(parse.plain.contains("]]"))
+    }
+
+    @Test
+    fun wikiLinkTrimsTargetAndIgnoresBlankOrCode() {
+        val parse = InlineMarkdown.parseDetailed("[[  Trimmed Title  |alias]] and [[   ]] and `[[Code Link]]`")
+        assertEquals("alias and [[   ]] and [[Code Link]]", parse.plain)
+        val wikis = parse.segments.filter { !it.segment.wikiTarget.isNullOrEmpty() }
+        assertEquals(1, wikis.size)
+        assertEquals("Trimmed Title", wikis[0].segment.wikiTarget)
+        assertEquals("alias", wikis[0].segment.text)
+    }
+
+    @Test
+    fun wikiLinkOffsetMappingRoundTripsContent() {
+        val raw = "Go [[Target|Alias]]!"
+        val parse = InlineMarkdown.parseDetailed(raw)
+        assertEquals("Go Alias!", parse.plain)
+        val mapping = InlineMarkdown.offsetMapping(parse)
+        // "Alias" starts at raw index 12 ("Go [[Target|" is 12 chars) -> plain index 3
+        assertEquals(3, mapping.originalToTransformed(12))
+        assertEquals(5, mapping.originalToTransformed(14))
+        // At the plain->link boundary the mapping follows the same convention as
+        // other inline markers (see offsetMappingRoundTripsContentOffsetsAcrossMarkers):
+        // plain index 3 (end of "Go ") maps to raw index 3 (start of "[["), while the
+        // first character inside the link display ("A" at plain 3 -> raw 12) is reachable
+        // from raw 12 and deeper offsets round-trip inside the link text.
+        assertEquals(3, mapping.transformedToOriginal(3))
+        assertEquals(14, mapping.transformedToOriginal(5))
+        assertEquals(13, mapping.transformedToOriginal(4))
+        assertEquals(parse.plain.length, mapping.originalToTransformed(raw.length))
+        assertEquals(raw.length, mapping.transformedToOriginal(parse.plain.length))
+    }
+
+    @Test
+    fun rendersWikiLinkAsClickableAnnotation() {
+        val rendered = InlineMarkdown.render(
+            markdown = "Open [[Roadmap|the roadmap]]",
+            linkColor = Color.Blue,
+            codeBackground = Color.LightGray,
+            onWikiLinkClick = {}
+        )
+        assertEquals("Open the roadmap", rendered.text)
+        val links = rendered.getLinkAnnotations(0, rendered.length)
+        assertEquals(1, links.size)
+        val clickable = links[0].item as LinkAnnotation.Clickable
+        assertEquals("wiki:Roadmap", clickable.tag)
+    }
+
+    @Test
+    fun extractsNormalizedWikiLinkTargetsAndDetectsCaretTarget() {
+        val md = "Link [[First Note]] and [[  second note |Second]] and `[[Ignored]]`"
+        val targets = InlineMarkdown.extractWikiLinkTargets(md)
+        assertEquals(setOf("first note", "second note"), targets)
+
+        assertEquals("First Note", InlineMarkdown.wikiLinkAt(md, 8))
+        assertEquals("second note", InlineMarkdown.wikiLinkAt(md, 30))
+        assertNull(InlineMarkdown.wikiLinkAt(md, 1))
+        assertNull(InlineMarkdown.wikiLinkAt(md, md.length - 3))
+    }
+
+    @Test
+    fun markdownDocumentSerializesWikiLinksUnchanged() {
+        val md = "# Heading\n\nSee [[Note A]] and [[Note B|alias]].\n\n- [[List Link]]"
+        val blocks = MarkdownDocument.parse(md)
+        val serialized = MarkdownDocument.serialize(blocks)
+        assertTrue(serialized.contains("[[Note A]]"))
+        assertTrue(serialized.contains("[[Note B|alias]]"))
+        assertTrue(serialized.contains("[[List Link]]"))
+    }
+
+    @Test
+    fun wikiLinkAutocompleteFiltersAndAppliesSuggestions() {
+        assertNull(WikiLinkAutocomplete.activeQuery("Hello [world", 12))
+        assertNull(WikiLinkAutocomplete.activeQuery("Hello [[Done]] more", 19))
+        assertNull(WikiLinkAutocomplete.activeQuery("Hello [[Target|ali", 18))
+
+        val match = WikiLinkAutocomplete.activeQuery("See [[proj", 10)!!
+        assertEquals(4, match.startIndex)
+        assertEquals(10, match.endIndex)
+        assertEquals("proj", match.query)
+
+        val filtered = WikiLinkAutocomplete.filterSuggestions(
+            listOf("Daily", "Project Alpha", "project beta", "Notes"),
+            match.query
+        )
+        assertEquals(listOf("Project Alpha", "project beta"), filtered)
+
+        val (applied, caret) = WikiLinkAutocomplete.applySuggestion("See [[proj", match, "Project Alpha")
+        assertEquals("See [[Project Alpha]]", applied)
+        assertEquals(applied.length, caret)
+
+        val closedMatch = WikiLinkAutocomplete.activeQuery("See [[proj]]", 10)!!
+        val (appliedClosed, caretClosed) = WikiLinkAutocomplete.applySuggestion(
+            "See [[proj]]",
+            closedMatch,
+            "Project Alpha"
+        )
+        assertEquals("See [[Project Alpha]]", appliedClosed)
+        assertEquals(appliedClosed.length, caretClosed)
     }
 }

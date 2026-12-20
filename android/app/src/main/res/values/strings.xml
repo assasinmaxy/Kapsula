@@ -389,4 +389,9 @@
     <string name="about_open_link_failed">Could not open link</string>
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
+
+    <!-- Wiki-links & Backlinks -->
+    <string name="mentioned_in">Mentioned in</string>
+    <string name="wiki_link_not_found">Note "%1$s" not found</string>
+    <string name="wiki_link_open">Open %1$s</string>
 </resources>

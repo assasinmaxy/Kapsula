@@ -21,6 +21,7 @@ import app.kapsula.data.compressWithQualitySteps
 import app.kapsula.data.computeScaledDimensions
 import app.kapsula.data.readExifOrientation
 import app.kapsula.sync.SyncWorker
+import app.kapsula.ui.InlineMarkdown
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -906,6 +907,26 @@ class VaultRepository(
             .filter { it.title.lowercase().contains(q) || it.content.lowercase().contains(q) }
             .sortedByDescending { it.updatedAt }
     }
+
+    suspend fun findNoteByTitle(title: String): NoteItem? = withContext(Dispatchers.IO) {
+        val normalized = title.trim().lowercase()
+        if (normalized.isEmpty()) return@withContext null
+        getAllNotesDecrypted()
+            .sortedByDescending { it.updatedAt }
+            .firstOrNull { it.title.trim().lowercase() == normalized }
+    }
+
+    suspend fun findBacklinks(title: String, excludeNoteId: String? = null): List<NoteItem> =
+        withContext(Dispatchers.IO) {
+            val normalized = title.trim().lowercase()
+            if (normalized.isEmpty()) return@withContext emptyList()
+            getAllNotesDecrypted()
+                .filter { note ->
+                    note.id != excludeNoteId &&
+                        normalized in InlineMarkdown.extractWikiLinkTargets(note.content)
+                }
+                .sortedByDescending { it.updatedAt }
+        }
 
     /**
      * Builds a complete JSON snapshot of the vault and encrypts it with two-layer OpenSSL-standard

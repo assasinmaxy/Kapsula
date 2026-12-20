@@ -14,6 +14,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,7 @@ class MainActivity : FragmentActivity() {
                     var screenType by rememberSaveable { mutableStateOf("lock") }
                     var currentFolderId by rememberSaveable { mutableStateOf<String?>(null) }
                     var activeNoteId by rememberSaveable { mutableStateOf<String?>(null) }
+                    var noteBackStack by rememberSaveable { mutableStateOf(listOf<String>()) }
                     var returnFolderId by rememberSaveable { mutableStateOf<String?>(null) }
                     var openNoteInEdit by rememberSaveable { mutableStateOf(false) }
                     var editorScrollIndex by rememberSaveable { mutableStateOf(0) }
@@ -158,15 +160,19 @@ class MainActivity : FragmentActivity() {
                                     screenType = "browser"
                                 },
                                 onOpenNote = { noteId ->
+                                    noteBackStack = emptyList()
                                     activeNoteId = noteId
                                     returnFolderId = currentFolderId
                                     openNoteInEdit = false
+                                    editorScrollIndex = 0
                                     screenType = "editor"
                                 },
                                 onOpenNewNote = { noteId ->
+                                    noteBackStack = emptyList()
                                     activeNoteId = noteId
                                     returnFolderId = currentFolderId
                                     openNoteInEdit = true
+                                    editorScrollIndex = 0
                                     screenType = "editor"
                                 },
                                 onOpenSettings = {
@@ -193,18 +199,35 @@ class MainActivity : FragmentActivity() {
                         "editor" -> {
                             val noteId = activeNoteId
                             if (noteId != null) {
-                                EditorScreen(
-                                    repo = app.repository,
-                                    importExport = app.importExport,
-                                    noteId = noteId,
-                                    startInEdit = openNoteInEdit,
-                                    initialScrollIndex = editorScrollIndex,
-                                    onScrollIndexChanged = { editorScrollIndex = it },
-                                    onBack = {
-                                        currentFolderId = returnFolderId
-                                        screenType = "browser"
-                                    }
-                                )
+                                key(noteId) {
+                                    EditorScreen(
+                                        repo = app.repository,
+                                        importExport = app.importExport,
+                                        noteId = noteId,
+                                        startInEdit = openNoteInEdit,
+                                        initialScrollIndex = editorScrollIndex,
+                                        onScrollIndexChanged = { editorScrollIndex = it },
+                                        onOpenNote = { targetNoteId ->
+                                            if (targetNoteId != noteId) {
+                                                noteBackStack = noteBackStack + noteId
+                                                activeNoteId = targetNoteId
+                                                openNoteInEdit = false
+                                                editorScrollIndex = 0
+                                            }
+                                        },
+                                        onBack = {
+                                            if (noteBackStack.isNotEmpty()) {
+                                                activeNoteId = noteBackStack.last()
+                                                noteBackStack = noteBackStack.dropLast(1)
+                                                openNoteInEdit = false
+                                                editorScrollIndex = 0
+                                            } else {
+                                                currentFolderId = returnFolderId
+                                                screenType = "browser"
+                                            }
+                                        }
+                                    )
+                                }
                             } else {
                                 screenType = "browser"
                             }
