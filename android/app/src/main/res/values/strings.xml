@@ -420,7 +420,7 @@
     <string name="template_no_matches">No matching templates</string>
     <string name="delete_template">Delete template</string>
     <string name="new_note_from_template_title">New note from template</string>
-    <string name="template_placeholders_hint">Supports {{date}}, {{time}}, {{title}}</string>
+    <string name="template_placeholders_hint">Supports {{date}}, {{time}}</string>
 
     <!-- Share & Quick Note Widget -->
     <string name="shared_note_title">Shared note</string>

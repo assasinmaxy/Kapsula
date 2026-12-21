@@ -422,7 +422,7 @@
     <string name="template_no_matches">Нет подходящих шаблонов</string>
     <string name="delete_template">Удалить шаблон</string>
     <string name="new_note_from_template_title">Новая заметка из шаблона</string>
-    <string name="template_placeholders_hint">Поддерживаются {{date}}, {{time}}, {{title}}</string>
+    <string name="template_placeholders_hint">Поддерживаются {{date}}, {{time}}</string>
 
     <!-- Share & Quick Note Widget -->
     <string name="shared_note_title">Общая заметка</string>

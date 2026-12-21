@@ -127,7 +127,7 @@ class NoteTemplatesTest {
             locale = Locale.US
         )
         assertEquals(
-            "Title: Project Kickoff\nDate: 2026-12-21\nTime: 09:05\nUnknown: {{author}} {{custom_1}}",
+            "Title: {{title}}\nDate: 2026-12-21\nTime: 09:05\nUnknown: {{author}} {{custom_1}}",
             result
         )
     }
@@ -185,7 +185,7 @@ class NoteTemplatesTest {
         assertEquals(folder.id, created.folderId)
         assertEquals("Alice Sync", created.title)
         assertEquals(
-            "# Alice Sync\n\nCreated $expectedDate at $expectedTime\nKeep: {{keep_me}}",
+            "# {{title}}\n\nCreated $expectedDate at $expectedTime\nKeep: {{keep_me}}",
             created.content
         )
 

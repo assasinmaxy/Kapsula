@@ -6,7 +6,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Pure helpers for substituting template placeholders (`{{date}}`, `{{time}}`, `{{title}}`)
+ * Pure helpers for substituting template placeholders (`{{date}}`, `{{time}}`)
  * and filtering template lists. Unknown placeholders are preserved intact.
  */
 object TemplatePlaceholders {
@@ -21,12 +21,13 @@ object TemplatePlaceholders {
     }
 
     /**
-     * Substitutes `{{date}}`, `{{time}}`, and `{{title}}` in [input].
-     * Unknown placeholders (e.g. `{{author}}`, `{{unknown}}`) are kept intact.
+     * Substitutes `{{date}}` and `{{time}}` in [input].
+     * Unknown placeholders (e.g. `{{title}}`, `{{author}}`, `{{unknown}}`) are kept intact.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun substitute(
         input: String,
-        title: String,
+        title: String = "",
         nowMillis: Long = System.currentTimeMillis(),
         locale: Locale = Locale.getDefault()
     ): String {
@@ -37,7 +38,6 @@ object TemplatePlaceholders {
             when (match.groupValues[1].lowercase(Locale.ROOT)) {
                 "date" -> dateStr
                 "time" -> timeStr
-                "title" -> title
                 else -> match.value
             }
         }
