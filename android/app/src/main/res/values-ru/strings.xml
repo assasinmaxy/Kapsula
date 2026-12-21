@@ -71,6 +71,15 @@
     <string name="biometric_title">Вход в Капсулу</string>
     <string name="biometric_subtitle">Подтвердите отпечаток пальца</string>
     <string name="biometric_negative">Использовать PIN</string>
+    <string name="unlock_biometry_only_subtitle">Включён вход только по биометрии</string>
+    <string name="unlock_biometrics">Войти по биометрии</string>
+    <string name="biometry_only_temp_unavailable">Биометрический датчик временно недоступен. Попробуйте снова.</string>
+    <string name="biometry_only_none_enrolled_fallback">На устройстве не настроена биометрия. Введите PIN-код для входа.</string>
+    <string name="biometry_only_no_hardware_fallback">Биометрический датчик отсутствует или недоступен. Введите PIN-код для входа.</string>
+    <string name="biometry_only_onboarding_title">Включить вход только по биометрии?</string>
+    <string name="biometry_only_onboarding_message">Вы можете отключить вход по PIN-коду и открывать Капсулу исключительно по биометрии.\n\nПреимущества: биометрия удобнее (не нужно вводить PIN каждый раз), а также её нельзя подсмотреть или угадать, как PIN-код.\n\nУчтите: PIN при этом будет недоступен как запасной вход (кроме случая, когда биометрия не настроена или недоступна на устройстве). Настройку можно изменить позже в разделе «Безопасность».</string>
+    <string name="biometry_only_onboarding_enable">Включить</string>
+    <string name="biometry_only_onboarding_keep_pin">Оставить PIN</string>
 
     <!-- Main Screen -->
     <string name="search_placeholder">Поиск по заметкам...</string>
@@ -167,6 +176,10 @@
     <string name="encrypted_db_saved_fallback">Зашифрованная БД сохранена в %1$s</string>
     <string name="security_backups_section">Безопасность и бэкапы</string>
     <string name="fingerprint_unlock_setting">Вход по отпечатку пальца</string>
+    <string name="biometry_only_setting">Вход только по биометрии</string>
+    <string name="biometry_only_setting_desc">Отключить вход по PIN-коду, пока доступна биометрия</string>
+    <string name="biometry_only_confirm_title">Подтвердите вход по биометрии</string>
+    <string name="biometry_only_confirm_subtitle">Подтвердите биометрию, чтобы отключить вход по PIN-коду</string>
     <string name="backup_limit_label">Максимум скрытых бэкапов на заметку (1–50)</string>
     <string name="vault_password_section">Пароль на ключ и БД (OpenSSL)</string>
     <string name="vault_password_status_set">Пароль задан. Для расшифровки архива БД требуются и ключ, и пароль (двухслойный OpenSSL AES-256-CBC + PBKDF2-SHA256).</string>

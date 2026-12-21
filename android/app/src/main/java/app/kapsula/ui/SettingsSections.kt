@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -55,6 +57,8 @@ import kotlinx.coroutines.withContext
 
 const val KAPSULA_GITHUB_URL = "https://github.com/assasinmaxy/Kapsula"
 const val KAPSULA_RELEASES_URL = "https://github.com/assasinmaxy/Kapsula/releases"
+
+internal const val BIOMETRY_ONLY_SWITCH_TAG = "biometry_only_switch"
 
 enum class SettingsSection {
     SYNC,
@@ -411,6 +415,10 @@ internal fun SecuritySettingsSection(
     onVaultPasswordSaved: () -> Unit,
     biometricEnabled: Boolean,
     onBiometricEnabledChange: (Boolean) -> Unit,
+    biometryOnly: Boolean = false,
+    onBiometryOnlyChange: (Boolean) -> Unit = {},
+    biometricHardwareAvailable: Boolean? = null,
+    onRequestBiometricConfirmation: ((onSuccess: () -> Unit) -> Unit)? = null,
     showExportedKey: Boolean,
     onToggleShowExportedKey: () -> Unit,
     displayedKey: String,
@@ -495,6 +503,7 @@ internal fun SecuritySettingsSection(
         }
 
         SettingsSectionBlock(stringResource(R.string.settings_section_security)) {
+            val hardwareAvailable = biometricHardwareAvailable ?: remember(context) { hasBiometricHardware(context) }
             KapsulaCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2)) {
                     Row(
@@ -506,8 +515,10 @@ internal fun SecuritySettingsSection(
                     ) {
                         Text(
                             stringResource(R.string.fingerprint_unlock_setting),
-                            style = MaterialTheme.typography.bodyLarge
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f)
                         )
+                        Spacer(Modifier.width(KapsulaDimens.space2))
                         Switch(
                             checked = biometricEnabled,
                             onCheckedChange = {
@@ -515,6 +526,66 @@ internal fun SecuritySettingsSection(
                                 crypto.biometricEnabled = it
                             }
                         )
+                    }
+                    if (hardwareAvailable) {
+                        HairlineDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .padding(vertical = KapsulaDimens.space1),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(R.string.biometry_only_setting),
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                                Text(
+                                    stringResource(R.string.biometry_only_setting_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.width(KapsulaDimens.space2))
+                            Switch(
+                                checked = biometryOnly,
+                                modifier = Modifier.testTag(BIOMETRY_ONLY_SWITCH_TAG),
+                                onCheckedChange = { enable ->
+                                    if (!enable) {
+                                        crypto.biometryOnly = false
+                                        onBiometryOnlyChange(false)
+                                    } else {
+                                        val onConfirmed = {
+                                            crypto.biometricEnabled = true
+                                            crypto.biometryOnly = true
+                                            onBiometryOnlyChange(true)
+                                        }
+                                        if (onRequestBiometricConfirmation != null) {
+                                            onRequestBiometricConfirmation(onConfirmed)
+                                        } else {
+                                            val activity = context.findFragmentActivity()
+                                            if (activity == null || getBiometricStatus(context) != BiometricStatus.AVAILABLE) {
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.biometric_unavailable),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            } else {
+                                                launchBiometricPrompt(
+                                                    activity = activity,
+                                                    title = context.getString(R.string.biometry_only_confirm_title),
+                                                    subtitle = context.getString(R.string.biometry_only_confirm_subtitle),
+                                                    negativeButtonText = context.getString(R.string.cancel),
+                                                    onSuccess = onConfirmed
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }

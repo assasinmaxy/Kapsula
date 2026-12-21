@@ -32,6 +32,84 @@ class LockScreenLogicTest {
     }
 
     @Test
+    fun biometryOffKeepsPinAndOptionalBiometricForEveryStatus() {
+        BiometricStatus.entries.forEach { status ->
+            assertEquals(
+                LockScreenUnlockMode.PIN_AND_OPTIONAL_BIOMETRIC,
+                resolveLockScreenUnlockMode(biometryOnly = false, biometricStatus = status)
+            )
+        }
+    }
+
+    @Test
+    fun biometryOnRequiresBiometricWhenAvailableAndFallsBackToPinOnlyWhenBiometryIsMissing() {
+        assertEquals(
+            LockScreenUnlockMode.BIOMETRY_ONLY,
+            resolveLockScreenUnlockMode(
+                biometryOnly = true,
+                biometricStatus = BiometricStatus.AVAILABLE
+            )
+        )
+        assertEquals(
+            LockScreenUnlockMode.BIOMETRY_ONLY_TEMP_UNAVAILABLE,
+            resolveLockScreenUnlockMode(
+                biometryOnly = true,
+                biometricStatus = BiometricStatus.TEMPORARILY_UNAVAILABLE
+            )
+        )
+        assertEquals(
+            LockScreenUnlockMode.BIOMETRY_ONLY_PIN_FALLBACK,
+            resolveLockScreenUnlockMode(
+                biometryOnly = true,
+                biometricStatus = BiometricStatus.NONE_ENROLLED
+            )
+        )
+        assertEquals(
+            LockScreenUnlockMode.BIOMETRY_ONLY_PIN_FALLBACK,
+            resolveLockScreenUnlockMode(
+                biometryOnly = true,
+                biometricStatus = BiometricStatus.NO_HARDWARE
+            )
+        )
+    }
+
+    @Test
+    fun biometryOnlyOnboardingRequiresInitializedVaultUnaskedFlagAndAvailableBiometrics() {
+        assertTrue(
+            shouldShowBiometryOnlyOnboarding(
+                isInitialized = true,
+                alreadyAsked = false,
+                biometricStatus = BiometricStatus.AVAILABLE
+            )
+        )
+        assertFalse(
+            shouldShowBiometryOnlyOnboarding(
+                isInitialized = false,
+                alreadyAsked = false,
+                biometricStatus = BiometricStatus.AVAILABLE
+            )
+        )
+        assertFalse(
+            shouldShowBiometryOnlyOnboarding(
+                isInitialized = true,
+                alreadyAsked = true,
+                biometricStatus = BiometricStatus.AVAILABLE
+            )
+        )
+        BiometricStatus.entries
+            .filter { it != BiometricStatus.AVAILABLE }
+            .forEach { status ->
+                assertFalse(
+                    shouldShowBiometryOnlyOnboarding(
+                        isInitialized = true,
+                        alreadyAsked = false,
+                        biometricStatus = status
+                    )
+                )
+            }
+    }
+
+    @Test
     fun biometricAutoLaunchWaitsForResumedAndPreventsDuplicates() {
         assertEquals(200L, BIOMETRIC_AUTO_PROMPT_DELAY_MS)
 

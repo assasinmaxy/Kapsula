@@ -45,7 +45,9 @@ fun SettingsScreen(
     crypto: CryptoManager,
     repo: VaultRepository,
     importExport: ImportExportManager,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    biometricHardwareAvailable: Boolean? = null,
+    onRequestBiometricConfirmation: ((onSuccess: () -> Unit) -> Unit)? = null
 ) {
     SecureWindowEffect()
     val context = LocalContext.current
@@ -58,6 +60,7 @@ fun SettingsScreen(
     var serverUrl by remember { mutableStateOf(crypto.serverUrl) }
     var serverToken by remember { mutableStateOf(crypto.serverToken) }
     var biometricEnabled by remember { mutableStateOf(crypto.biometricEnabled) }
+    var biometryOnly by remember { mutableStateOf(crypto.biometryOnly) }
     var backupLimit by remember { mutableStateOf(crypto.backupLimit.toString()) }
     var hasVaultPassword by remember { mutableStateOf(crypto.hasVaultPassword()) }
     var passwordVersion by remember { mutableIntStateOf(0) }
@@ -295,7 +298,23 @@ fun SettingsScreen(
                         passwordError = null
                     },
                     biometricEnabled = biometricEnabled,
-                    onBiometricEnabledChange = { biometricEnabled = it },
+                    onBiometricEnabledChange = { enabled ->
+                        biometricEnabled = enabled
+                        if (!enabled && biometryOnly) {
+                            biometryOnly = false
+                            crypto.biometryOnly = false
+                        }
+                    },
+                    biometryOnly = biometryOnly,
+                    onBiometryOnlyChange = { enabled ->
+                        biometryOnly = enabled
+                        if (enabled && !biometricEnabled) {
+                            biometricEnabled = true
+                            crypto.biometricEnabled = true
+                        }
+                    },
+                    biometricHardwareAvailable = biometricHardwareAvailable,
+                    onRequestBiometricConfirmation = onRequestBiometricConfirmation,
                     showExportedKey = showExportedKey,
                     onToggleShowExportedKey = { showExportedKey = !showExportedKey },
                     displayedKey = displayedKey,

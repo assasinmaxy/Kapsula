@@ -31,12 +31,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.kapsula.security.SecureSession
 import app.kapsula.security.SharedMediaTokens
 import app.kapsula.security.VaultImageProvider
+import app.kapsula.ui.BiometryOnlyOnboardingDialog
 import app.kapsula.ui.EditorScreen
 import app.kapsula.ui.KapsulaTheme
 import app.kapsula.ui.LockScreen
 import app.kapsula.ui.MainScreen
 import app.kapsula.ui.SettingsScreen
 import app.kapsula.ui.TrashScreen
+import app.kapsula.ui.getBiometricStatus
+import app.kapsula.ui.launchBiometricPrompt
+import app.kapsula.ui.shouldShowBiometryOnlyOnboarding
 
 class MainActivity : FragmentActivity() {
     private var pendingAction by mutableStateOf<PendingLaunchAction?>(null)
@@ -104,6 +108,7 @@ class MainActivity : FragmentActivity() {
                     var resumeScreen by rememberSaveable { mutableStateOf("browser") }
 
                     var lockSignal by remember { mutableIntStateOf(vaultLockedSignal) }
+                    var showBiometryOnlyOnboarding by rememberSaveable { mutableStateOf(false) }
                     val lifecycleOwner = LocalLifecycleOwner.current
                     // After a process recreation the key is no longer in memory, so
                     // restore the lock screen instead of resuming a working screen
@@ -169,6 +174,18 @@ class MainActivity : FragmentActivity() {
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
+                        }
+                    }
+
+                    LaunchedEffect(screenType) {
+                        if (screenType != "lock" &&
+                            shouldShowBiometryOnlyOnboarding(
+                                isInitialized = app.crypto.isInitialized(),
+                                alreadyAsked = app.crypto.biometryOnlyOnboardingAsked,
+                                biometricStatus = getBiometricStatus(this@MainActivity)
+                            )
+                        ) {
+                            showBiometryOnlyOnboarding = true
                         }
                     }
 
@@ -291,6 +308,29 @@ class MainActivity : FragmentActivity() {
                             )
                         }
                         else -> screenType = "lock"
+                    }
+
+                    if (showBiometryOnlyOnboarding) {
+                        BiometryOnlyOnboardingDialog(
+                            onEnable = {
+                                app.crypto.biometryOnlyOnboardingAsked = true
+                                showBiometryOnlyOnboarding = false
+                                launchBiometricPrompt(
+                                    activity = this@MainActivity,
+                                    title = getString(R.string.biometry_only_confirm_title),
+                                    subtitle = getString(R.string.biometry_only_confirm_subtitle),
+                                    negativeButtonText = getString(R.string.cancel),
+                                    onSuccess = {
+                                        app.crypto.biometricEnabled = true
+                                        app.crypto.biometryOnly = true
+                                    }
+                                )
+                            },
+                            onKeepPin = {
+                                app.crypto.biometryOnlyOnboardingAsked = true
+                                showBiometryOnlyOnboarding = false
+                            }
+                        )
                     }
                 }
             }

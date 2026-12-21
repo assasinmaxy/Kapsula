@@ -715,4 +715,23 @@ class VaultAndCryptoTest {
         val newMasterWrapped = crypto.getStableExportedKey()!!
         assertNotEquals(rewrapped, newMasterWrapped)
     }
+
+    @Test
+    fun biometryOnlyAndOnboardingAskedSettingsPersistAcrossInstances() {
+        val fresh = CryptoManager(context, useKeyStore = false)
+        assertFalse("Biometry-only must default to off", fresh.biometryOnly)
+        assertFalse("Onboarding question must default to not asked", fresh.biometryOnlyOnboardingAsked)
+
+        fresh.biometryOnly = true
+        fresh.biometryOnlyOnboardingAsked = true
+
+        val reloaded = CryptoManager(context, useKeyStore = false)
+        assertTrue("Biometry-only flag must persist", reloaded.biometryOnly)
+        assertTrue("Onboarding asked flag must persist", reloaded.biometryOnlyOnboardingAsked)
+
+        reloaded.biometryOnly = false
+        val afterDisable = CryptoManager(context, useKeyStore = false)
+        assertFalse("Disabling biometry-only must persist", afterDisable.biometryOnly)
+        assertTrue("Disabling biometry-only must keep the onboarding flag", afterDisable.biometryOnlyOnboardingAsked)
+    }
 }

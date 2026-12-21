@@ -8,8 +8,8 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -61,7 +61,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -104,11 +103,67 @@ internal fun canAutoLaunchBiometric(
         lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
         !isPromptActive
 
+internal enum class LockScreenUnlockMode {
+    PIN_AND_OPTIONAL_BIOMETRIC,
+    BIOMETRY_ONLY,
+    BIOMETRY_ONLY_TEMP_UNAVAILABLE,
+    BIOMETRY_ONLY_PIN_FALLBACK
+}
+
+internal fun resolveLockScreenUnlockMode(
+    biometryOnly: Boolean,
+    biometricStatus: BiometricStatus
+): LockScreenUnlockMode = when {
+    !biometryOnly -> LockScreenUnlockMode.PIN_AND_OPTIONAL_BIOMETRIC
+    biometricStatus == BiometricStatus.AVAILABLE -> LockScreenUnlockMode.BIOMETRY_ONLY
+    biometricStatus == BiometricStatus.TEMPORARILY_UNAVAILABLE -> LockScreenUnlockMode.BIOMETRY_ONLY_TEMP_UNAVAILABLE
+    else -> LockScreenUnlockMode.BIOMETRY_ONLY_PIN_FALLBACK
+}
+
+internal fun shouldShowBiometryOnlyOnboarding(
+    isInitialized: Boolean,
+    alreadyAsked: Boolean,
+    biometricStatus: BiometricStatus
+): Boolean = isInitialized && !alreadyAsked && biometricStatus == BiometricStatus.AVAILABLE
+
+@Composable
+internal fun BiometryOnlyOnboardingDialog(
+    onEnable: () -> Unit,
+    onKeepPin: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onKeepPin,
+        title = {
+            Text(
+                text = stringResource(R.string.biometry_only_onboarding_title),
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.biometry_only_onboarding_message),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        },
+        confirmButton = {
+            Button(onClick = onEnable) {
+                Text(stringResource(R.string.biometry_only_onboarding_enable))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onKeepPin) {
+                Text(stringResource(R.string.biometry_only_onboarding_keep_pin))
+            }
+        }
+    )
+}
+
 @Composable
 fun LockScreen(
     activity: FragmentActivity,
     crypto: CryptoManager,
-    onUnlocked: () -> Unit
+    onUnlocked: () -> Unit,
+    biometricStatusOverride: BiometricStatus? = null
 ) {
     SecureWindowEffect()
     val context = LocalContext.current
@@ -129,60 +184,73 @@ fun LockScreen(
     var biometricPromptActive by remember { mutableStateOf(false) }
     var autoBiometricAttempted by rememberSaveable { mutableStateOf(false) }
 
-    fun canUseBiometric(): Boolean {
-        val manager = BiometricManager.from(context)
-        return manager.canAuthenticate(
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.BIOMETRIC_WEAK
-        ) == BiometricManager.BIOMETRIC_SUCCESS
+    val biometricStatus = remember(biometricStatusOverride) {
+        biometricStatusOverride ?: getBiometricStatus(context)
     }
+    val biometricAvailable = biometricStatus == BiometricStatus.AVAILABLE
+    val unlockMode = resolveLockScreenUnlockMode(
+        biometryOnly = crypto.biometryOnly,
+        biometricStatus = biometricStatus
+    )
+    val effectiveBiometricEnabled = crypto.biometricEnabled || crypto.biometryOnly
 
     fun launchBiometric(showUnavailableToast: Boolean = false) {
         if (biometricPromptActive) return
         if (activity.isFinishing || activity.isDestroyed) return
-        if (!canUseBiometric()) {
+        if (!biometricAvailable) {
             if (showUnavailableToast) {
-                Toast.makeText(context, context.getString(R.string.biometric_unavailable), Toast.LENGTH_SHORT).show()
+                val messageRes = if (crypto.biometryOnly &&
+                    biometricStatus == BiometricStatus.TEMPORARILY_UNAVAILABLE
+                ) {
+                    R.string.biometry_only_temp_unavailable
+                } else {
+                    R.string.biometric_unavailable
+                }
+                Toast.makeText(context, context.getString(messageRes), Toast.LENGTH_SHORT).show()
             }
             return
         }
 
         biometricPromptActive = true
-        val executor = ContextCompat.getMainExecutor(context)
-        val prompt = BiometricPrompt(
-            activity,
-            executor,
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    biometricPromptActive = false
-                    SecureSession.reset()
-                    onUnlocked()
-                }
-
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    biometricPromptActive = false
+        val launched = launchBiometricPrompt(
+            activity = activity,
+            title = context.getString(R.string.biometric_title),
+            subtitle = context.getString(R.string.biometric_subtitle),
+            negativeButtonText = if (crypto.biometryOnly) {
+                context.getString(R.string.cancel)
+            } else {
+                context.getString(R.string.biometric_negative)
+            },
+            onSuccess = {
+                biometricPromptActive = false
+                SecureSession.reset()
+                onUnlocked()
+            },
+            onError = { errorCode, errString ->
+                biometricPromptActive = false
+                if (crypto.biometryOnly &&
+                    errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                    errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
+                    errorCode != BiometricPrompt.ERROR_CANCELED &&
+                    errString.isNotBlank()
+                ) {
+                    error = errString.toString()
                 }
             }
         )
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(context.getString(R.string.biometric_title))
-            .setSubtitle(context.getString(R.string.biometric_subtitle))
-            .setNegativeButtonText(context.getString(R.string.biometric_negative))
-            .build()
-        runCatching {
-            prompt.authenticate(info)
-        }.onFailure {
+        if (!launched) {
             biometricPromptActive = false
         }
     }
 
-    LaunchedEffect(crypto.biometricEnabled, activity) {
-        if (!crypto.biometricEnabled || autoBiometricAttempted) return@LaunchedEffect
+    LaunchedEffect(effectiveBiometricEnabled, biometricAvailable, activity) {
+        if (!effectiveBiometricEnabled || !biometricAvailable || autoBiometricAttempted) return@LaunchedEffect
         activity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (autoBiometricAttempted) return@repeatOnLifecycle
             delay(BIOMETRIC_AUTO_PROMPT_DELAY_MS)
             if (
                 canAutoLaunchBiometric(
-                    biometricEnabled = crypto.biometricEnabled,
+                    biometricEnabled = effectiveBiometricEnabled,
                     autoAttempted = autoBiometricAttempted,
                     lifecycleState = activity.lifecycle.currentState,
                     isPromptActive = biometricPromptActive
@@ -193,8 +261,6 @@ fun LockScreen(
             }
         }
     }
-
-    val biometricAvailable = remember { canUseBiometric() }
 
     fun submitPin() {
         if (verifying) return
@@ -264,53 +330,106 @@ fun LockScreen(
         )
         Spacer(Modifier.height(KapsulaDimens.space2))
         Text(
-            stringResource(R.string.unlock_subtitle),
+            if (unlockMode == LockScreenUnlockMode.BIOMETRY_ONLY ||
+                unlockMode == LockScreenUnlockMode.BIOMETRY_ONLY_TEMP_UNAVAILABLE
+            ) {
+                stringResource(R.string.unlock_biometry_only_subtitle)
+            } else {
+                stringResource(R.string.unlock_subtitle)
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(KapsulaDimens.space4))
 
-        PasswordTextField(
-            value = pin,
-            onValueChange = { if (it.length <= 12) pin = it; error = null },
-            label = { Text(stringResource(R.string.pin_field_label)) },
-            keyboardType = KeyboardType.NumberPassword,
-            imeAction = ImeAction.Done,
-            keyboardActions = KeyboardActions(onDone = { submitPin() }),
-            modifier = Modifier.fillMaxWidth()
-        )
-        error?.let { message ->
-            Spacer(Modifier.height(KapsulaDimens.space2))
-            Text(
-                message,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        Spacer(Modifier.height(KapsulaDimens.space3))
-        Button(
-            onClick = { submitPin() },
-            enabled = !verifying,
-            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(KapsulaDimens.touchTarget)
-        ) {
-            Text(stringResource(R.string.unlock_button))
-        }
-        if (crypto.biometricEnabled && biometricAvailable) {
-            Spacer(Modifier.height(KapsulaDimens.space2))
-            OutlinedButton(
-                onClick = { launchBiometric(showUnavailableToast = true) },
-                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(KapsulaDimens.touchTarget)
-            ) {
-                Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(KapsulaDimens.space2))
-                Text(stringResource(R.string.unlock_fingerprint))
+        when (unlockMode) {
+            LockScreenUnlockMode.BIOMETRY_ONLY,
+            LockScreenUnlockMode.BIOMETRY_ONLY_TEMP_UNAVAILABLE -> {
+                if (unlockMode == LockScreenUnlockMode.BIOMETRY_ONLY_TEMP_UNAVAILABLE) {
+                    StatusBanner(text = stringResource(R.string.biometry_only_temp_unavailable))
+                    Spacer(Modifier.height(KapsulaDimens.space3))
+                }
+                error?.let { message ->
+                    Text(
+                        message,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(KapsulaDimens.space3))
+                }
+                Button(
+                    onClick = {
+                        error = null
+                        launchBiometric(showUnavailableToast = true)
+                    },
+                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(KapsulaDimens.touchTarget)
+                ) {
+                    Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(KapsulaDimens.space2))
+                    Text(stringResource(R.string.unlock_biometrics))
+                }
+            }
+            LockScreenUnlockMode.PIN_AND_OPTIONAL_BIOMETRIC,
+            LockScreenUnlockMode.BIOMETRY_ONLY_PIN_FALLBACK -> {
+                if (unlockMode == LockScreenUnlockMode.BIOMETRY_ONLY_PIN_FALLBACK) {
+                    val fallbackMsg = if (biometricStatus == BiometricStatus.NONE_ENROLLED) {
+                        stringResource(R.string.biometry_only_none_enrolled_fallback)
+                    } else {
+                        stringResource(R.string.biometry_only_no_hardware_fallback)
+                    }
+                    StatusBanner(text = fallbackMsg)
+                    Spacer(Modifier.height(KapsulaDimens.space3))
+                }
+                PasswordTextField(
+                    value = pin,
+                    onValueChange = { if (it.length <= 12) pin = it; error = null },
+                    label = { Text(stringResource(R.string.pin_field_label)) },
+                    keyboardType = KeyboardType.NumberPassword,
+                    imeAction = ImeAction.Done,
+                    keyboardActions = KeyboardActions(onDone = { submitPin() }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let { message ->
+                    Spacer(Modifier.height(KapsulaDimens.space2))
+                    Text(
+                        message,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(Modifier.height(KapsulaDimens.space3))
+                Button(
+                    onClick = { submitPin() },
+                    enabled = !verifying,
+                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(KapsulaDimens.touchTarget)
+                ) {
+                    Text(stringResource(R.string.unlock_button))
+                }
+                if (unlockMode == LockScreenUnlockMode.PIN_AND_OPTIONAL_BIOMETRIC &&
+                    crypto.biometricEnabled &&
+                    biometricAvailable
+                ) {
+                    Spacer(Modifier.height(KapsulaDimens.space2))
+                    OutlinedButton(
+                        onClick = { launchBiometric(showUnavailableToast = true) },
+                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(KapsulaDimens.touchTarget)
+                    ) {
+                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(KapsulaDimens.space2))
+                        Text(stringResource(R.string.unlock_fingerprint))
+                    }
+                }
             }
         }
     }

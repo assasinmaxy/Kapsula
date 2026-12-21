@@ -379,6 +379,14 @@ class CryptoManager(
         get() = prefs.getBoolean(KEY_BIOMETRIC_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_BIOMETRIC_ENABLED, value).apply()
 
+    var biometryOnly: Boolean
+        get() = prefs.getBoolean(KEY_BIOMETRY_ONLY, false)
+        set(value) = prefs.edit().putBoolean(KEY_BIOMETRY_ONLY, value).apply()
+
+    var biometryOnlyOnboardingAsked: Boolean
+        get() = prefs.getBoolean(KEY_BIOMETRY_ONLY_ONBOARDING_ASKED, false)
+        set(value) = prefs.edit().putBoolean(KEY_BIOMETRY_ONLY_ONBOARDING_ASKED, value).apply()
+
     var backupLimit: Int
         get() = prefs.getInt(KEY_BACKUP_LIMIT, 3).coerceIn(1, 50)
         set(value) = prefs.edit().putInt(KEY_BACKUP_LIMIT, value.coerceIn(1, 50)).apply()
@@ -603,6 +611,8 @@ class CryptoManager(
         private const val KEY_FAILED_PIN_ATTEMPTS = "failed_pin_attempts"
         private const val KEY_PIN_LOCKOUT_UNTIL = "pin_lockout_until"
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
+        private const val KEY_BIOMETRY_ONLY = "biometry_only"
+        private const val KEY_BIOMETRY_ONLY_ONBOARDING_ASKED = "biometry_only_onboarding_asked"
         private const val KEY_BACKUP_LIMIT = "backup_limit"
         private const val KEY_SYNC_ENABLED = "sync_enabled"
         private const val KEY_SYNC_MODE = "sync_mode"

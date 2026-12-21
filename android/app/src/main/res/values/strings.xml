@@ -71,6 +71,15 @@
     <string name="biometric_title">Unlock Kapsula</string>
     <string name="biometric_subtitle">Verify your fingerprint</string>
     <string name="biometric_negative">Use PIN</string>
+    <string name="unlock_biometry_only_subtitle">Biometry-only unlock is enabled</string>
+    <string name="unlock_biometrics">Unlock with biometrics</string>
+    <string name="biometry_only_temp_unavailable">Biometric sensor is temporarily unavailable. Try again.</string>
+    <string name="biometry_only_none_enrolled_fallback">No biometrics are enrolled on this device. Enter your PIN code to unlock.</string>
+    <string name="biometry_only_no_hardware_fallback">Biometric hardware is unavailable on this device. Enter your PIN code to unlock.</string>
+    <string name="biometry_only_onboarding_title">Enable biometry-only unlock?</string>
+    <string name="biometry_only_onboarding_message">You can disable PIN entry and unlock Kapsula with biometrics only.\n\nBenefits: biometrics are faster and more convenient (no need to enter a PIN every time), and unlike a PIN they cannot be peeked over your shoulder or guessed.\n\nNote: PIN will not be available as a fallback, except when biometrics are unavailable or not enrolled on the device. You can change this anytime in Settings.</string>
+    <string name="biometry_only_onboarding_enable">Enable</string>
+    <string name="biometry_only_onboarding_keep_pin">Keep PIN</string>
 
     <!-- Main Screen -->
     <string name="search_placeholder">Search notes...</string>
@@ -167,6 +176,10 @@
     <string name="encrypted_db_saved_fallback">Encrypted database saved to %1$s</string>
     <string name="security_backups_section">Security &amp; backups</string>
     <string name="fingerprint_unlock_setting">Unlock with fingerprint</string>
+    <string name="biometry_only_setting">Biometry-only unlock</string>
+    <string name="biometry_only_setting_desc">Disable PIN entry when biometrics are available</string>
+    <string name="biometry_only_confirm_title">Confirm biometry-only unlock</string>
+    <string name="biometry_only_confirm_subtitle">Verify your biometrics to disable PIN unlock</string>
     <string name="backup_limit_label">Max hidden backups per note (1–50)</string>
     <string name="vault_password_section">Vault &amp; backup password (OpenSSL)</string>
     <string name="vault_password_status_set">Password is set. Both your key and this password are required to decrypt the database archive (two-layer OpenSSL AES-256-CBC + PBKDF2-SHA256).</string>
