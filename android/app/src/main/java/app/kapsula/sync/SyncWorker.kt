@@ -30,6 +30,18 @@ class SyncWorker(
         private const val UNIQUE_PERIODIC = "kapsula_sync_periodic"
 
         fun enqueue(context: Context) {
+            enqueueInternal(context, ExistingWorkPolicy.REPLACE)
+        }
+
+        /**
+         * Non-disruptive enqueue: keeps any already-queued or running sync work
+         * instead of cancelling and restarting it on rapid editor exits/resumes.
+         */
+        fun enqueueKeep(context: Context) {
+            enqueueInternal(context, ExistingWorkPolicy.KEEP)
+        }
+
+        private fun enqueueInternal(context: Context, policy: ExistingWorkPolicy) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
@@ -40,7 +52,7 @@ class SyncWorker(
             runCatching {
                 WorkManager.getInstance(context).enqueueUniqueWork(
                     UNIQUE_ONE_TIME,
-                    ExistingWorkPolicy.REPLACE,
+                    policy,
                     req
                 )
             }

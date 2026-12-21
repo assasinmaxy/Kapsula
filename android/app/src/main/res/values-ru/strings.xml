@@ -364,6 +364,12 @@
     <string name="cloud_storage_usage">Использовано %1$s МБ из %2$s МБ</string>
     <string name="cloud_last_sync">Последняя синхронизация: %1$s</string>
     <string name="cloud_never_synced">Ещё не синхронизировалось</string>
+    <string name="sync_status_syncing">Синхронизация…</string>
+    <string name="sync_status_error_retry">Ошибка синхронизации — повтор позже</string>
+    <string name="sync_unsynced_count">Несинхронизированных изменений: %1$d</string>
+    <string name="battery_opt_title">Надёжность фоновой синхронизации</string>
+    <string name="battery_opt_desc">Оптимизация батареи Android (Doze) может задерживать периодическую фоновую синхронизацию. Отправка при выходе из заметки и загрузка при открытии приложения работают и без отключения этой настройки.</string>
+    <string name="battery_opt_action">Настройки оптимизации батареи</string>
     <string name="cloud_devices_title">Устройства</string>
     <string name="cloud_this_device">Этот телефон</string>
     <string name="cloud_revoke_device">Отключить</string>

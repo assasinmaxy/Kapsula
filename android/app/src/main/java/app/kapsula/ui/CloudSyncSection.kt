@@ -1,5 +1,10 @@
 package app.kapsula.ui
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import app.kapsula.R
 import app.kapsula.crypto.CryptoManager
 import app.kapsula.data.repo.CloudAccountInfo
+import app.kapsula.data.repo.SyncStatus
 import app.kapsula.data.repo.VaultRepository
 import app.kapsula.sync.SyncWorker
 import kotlinx.coroutines.launch
@@ -102,6 +109,8 @@ fun CloudSyncPanel(
     var isSignedIn by remember { mutableStateOf(crypto.cloudDeviceToken.isNotBlank()) }
     var accountInfo by remember { mutableStateOf<CloudAccountInfo?>(null) }
     var lastSyncAt by remember { mutableStateOf(crypto.cloudLastSyncAt) }
+    val syncStatus by repo.syncStatus.collectAsState()
+    val unsyncedCount by repo.observeUnsyncedCount().collectAsState(initial = 0)
     var authStep by remember { mutableStateOf(CloudAuthStep.SIGN_IN) }
 
     var cloudUrl by remember { mutableStateOf(crypto.cloudServerUrl) }
@@ -142,6 +151,8 @@ fun CloudSyncPanel(
             account = accountInfo,
             emailFallback = crypto.cloudEmail,
             lastSyncAt = lastSyncAt,
+            syncStatus = syncStatus,
+            unsyncedCount = unsyncedCount,
             busy = busy,
             onSyncNow = {
                 onBusyChange(true)
@@ -555,6 +566,8 @@ fun CloudAccountCard(
     account: CloudAccountInfo?,
     emailFallback: String,
     lastSyncAt: Long = 0L,
+    syncStatus: SyncStatus = SyncStatus.Idle,
+    unsyncedCount: Int = 0,
     busy: Boolean,
     onSyncNow: () -> Unit,
     onRevokeDevice: (String) -> Unit,
@@ -603,6 +616,10 @@ fun CloudAccountCard(
                 text = lastSyncText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            SyncStatusSummary(
+                syncStatus = syncStatus,
+                unsyncedCount = unsyncedCount
             )
 
             val devices = account?.devices.orEmpty()
@@ -666,6 +683,91 @@ fun CloudAccountCard(
                 onClick = onLogout
             ) {
                 Text(stringResource(R.string.cloud_logout))
+            }
+        }
+    }
+}
+
+@Composable
+fun SyncStatusSummary(
+    syncStatus: SyncStatus,
+    unsyncedCount: Int,
+    modifier: Modifier = Modifier
+) {
+    val showStatus = syncStatus is SyncStatus.Syncing || syncStatus is SyncStatus.Error
+    val showUnsynced = unsyncedCount > 0
+    if (!showStatus && !showUnsynced) return
+    Column(modifier = modifier) {
+        when (syncStatus) {
+            is SyncStatus.Syncing -> {
+                Spacer(Modifier.height(KapsulaDimens.space1))
+                Text(
+                    text = stringResource(R.string.sync_status_syncing),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            is SyncStatus.Error -> {
+                Spacer(Modifier.height(KapsulaDimens.space1))
+                Text(
+                    text = stringResource(R.string.sync_status_error_retry),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            is SyncStatus.Idle -> Unit
+        }
+        if (showUnsynced) {
+            Spacer(Modifier.height(KapsulaDimens.space1))
+            Text(
+                text = stringResource(R.string.sync_unsynced_count, unsyncedCount),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+    return pm.isIgnoringBatteryOptimizations(context.packageName)
+}
+
+fun openBatteryOptimizationSettings(context: Context) {
+    val directIntent = Intent(
+        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+        Uri.parse("package:${context.packageName}")
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val fallbackIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(directIntent) }
+        .onFailure { runCatching { context.startActivity(fallbackIntent) } }
+}
+
+@Composable
+fun BatteryOptimizationCard(
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    KapsulaCard(modifier = modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(KapsulaDimens.space3)) {
+            Text(
+                text = stringResource(R.string.battery_opt_title),
+                style = MaterialTheme.typography.titleSmall
+            )
+            Spacer(Modifier.height(KapsulaDimens.space1))
+            Text(
+                text = stringResource(R.string.battery_opt_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            OutlinedButton(
+                onClick = onOpenSettings,
+                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget)
+            ) {
+                Text(stringResource(R.string.battery_opt_action))
             }
         }
     }

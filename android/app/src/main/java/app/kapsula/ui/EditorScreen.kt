@@ -147,6 +147,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.kapsula.KapsulaApp
 import app.kapsula.R
 import app.kapsula.data.DebouncedAutosaver
 import app.kapsula.data.repo.AttachmentItem
@@ -157,8 +158,10 @@ import app.kapsula.export.ImportExportManager
 import app.kapsula.export.SafeFileSaver
 import app.kapsula.export.StreamingSafWriter
 import app.kapsula.security.SecureSession
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -396,11 +399,19 @@ fun EditorScreen(
         }
     }
 
-    // Force flush on leaving the screen or backgrounding the app.
+    // Force flush and request a non-disruptive sync on leaving the screen or backgrounding.
+    // Use the application-level scope because rememberCoroutineScope() is cancelled in onDispose.
+    val syncScope = remember(context) {
+        (context.applicationContext as? KapsulaApp)?.appScope
+            ?: CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
     DisposableEffect(noteId) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                scope.launch { saver.flush() }
+                syncScope.launch {
+                    saver.flush()
+                    repo.requestSyncIfConfigured()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -409,7 +420,10 @@ fun EditorScreen(
             audioRecorder.cancel()
             undoHistory.reset()
             canUndo = false
-            scope.launch { saver.flush() }
+            syncScope.launch {
+                saver.flush()
+                repo.requestSyncIfConfigured()
+            }
         }
     }
 

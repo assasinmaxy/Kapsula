@@ -121,8 +121,14 @@ class MainActivity : FragmentActivity() {
                     }
                     DisposableEffect(lifecycleOwner) {
                         val observer = LifecycleEventObserver { _, event ->
-                            if (event == Lifecycle.Event.ON_START) {
-                                lockSignal = vaultLockedSignal
+                            when (event) {
+                                Lifecycle.Event.ON_START -> lockSignal = vaultLockedSignal
+                                Lifecycle.Event.ON_RESUME -> {
+                                    if (screenType != "lock" && app.crypto.isKeyLoaded()) {
+                                        app.repository.requestSyncThrottled()
+                                    }
+                                }
+                                else -> Unit
                             }
                         }
                         lifecycleOwner.lifecycle.addObserver(observer)

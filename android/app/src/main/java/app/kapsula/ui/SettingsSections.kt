@@ -36,10 +36,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -161,9 +169,26 @@ internal fun SyncSettingsSection(
     onBusyChange: (Boolean) -> Unit,
     onLaunchSaveEncryptedDb: (ByteArray) -> Unit,
     onLaunchImportEncryptedDb: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isIgnoringBatteryOptimizationsOverride: Boolean? = null,
+    onOpenBatteryOptimizationSettings: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val syncStatus by repo.syncStatus.collectAsState()
+    val unsyncedCount by repo.observeUnsyncedCount().collectAsState(initial = 0)
+    var ignoringBatteryOpt by remember(context, isIgnoringBatteryOptimizationsOverride) {
+        mutableStateOf(isIgnoringBatteryOptimizationsOverride ?: isIgnoringBatteryOptimizations(context))
+    }
+    DisposableEffect(lifecycleOwner, context, isIgnoringBatteryOptimizationsOverride) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && isIgnoringBatteryOptimizationsOverride == null) {
+                ignoringBatteryOpt = isIgnoringBatteryOptimizations(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -314,6 +339,11 @@ internal fun SyncSettingsSection(
                 ) {
                     Text(stringResource(R.string.sync_now_button))
                 }
+                SyncStatusSummary(
+                    syncStatus = syncStatus,
+                    unsyncedCount = unsyncedCount,
+                    modifier = Modifier.padding(horizontal = KapsulaDimens.space1)
+                )
                 Spacer(Modifier.height(KapsulaDimens.space2))
                 OutlinedButton(
                     enabled = !busy && serverUrl.isNotBlank(),
@@ -350,6 +380,14 @@ internal fun SyncSettingsSection(
             if (connectionStatus != null) {
                 Spacer(Modifier.height(KapsulaDimens.space2))
                 StatusBanner(text = connectionStatus)
+            }
+            if (crypto.isSyncConfigured() && !ignoringBatteryOpt) {
+                Spacer(Modifier.height(KapsulaDimens.space2))
+                BatteryOptimizationCard(
+                    onOpenSettings = {
+                        onOpenBatteryOptimizationSettings?.invoke() ?: openBatteryOptimizationSettings(context)
+                    }
+                )
             }
             Spacer(Modifier.height(KapsulaDimens.space2))
             OutlinedButton(

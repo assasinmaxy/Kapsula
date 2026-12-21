@@ -22,10 +22,15 @@ import app.kapsula.data.applyImageOrientation
 import app.kapsula.data.compressWithQualitySteps
 import app.kapsula.data.computeScaledDimensions
 import app.kapsula.data.readExifOrientation
+import app.kapsula.sync.SyncThrottle
 import app.kapsula.sync.SyncWorker
 import app.kapsula.ui.InlineMarkdown
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -107,13 +112,27 @@ class LimitExceededException(message: String) : IllegalStateException(message)
 class SnapshotPasswordRequiredException(message: String) : IllegalStateException(message)
 class SnapshotDecryptionException(message: String) : IllegalArgumentException(message)
 
+sealed class SyncStatus {
+    data object Idle : SyncStatus()
+    data object Syncing : SyncStatus()
+    data class Error(val message: String) : SyncStatus()
+}
+
 class VaultRepository(
     private val context: Context,
     private val crypto: CryptoManager,
-    private val db: KapsulaDatabase
+    private val db: KapsulaDatabase,
+    private val syncThrottle: SyncThrottle = SyncThrottle(),
+    private val enqueueKeepSync: () -> Unit = { SyncWorker.enqueueKeep(context) }
 ) {
     private val dao = db.dao()
     private val syncMutex = Mutex()
+    private val _syncStatus = MutableStateFlow<SyncStatus>(SyncStatus.Idle)
+    val syncStatus: StateFlow<SyncStatus> = _syncStatus.asStateFlow()
+    private val _lastSyncError = MutableStateFlow<String?>(null)
+    val lastSyncError: StateFlow<String?> = _lastSyncError.asStateFlow()
+    private val _lastSyncAt = MutableStateFlow(crypto.cloudLastSyncAt)
+    val lastSyncAt: StateFlow<Long> = _lastSyncAt.asStateFlow()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -1498,6 +1517,51 @@ class VaultRepository(
         }
     }
 
+    /**
+     * Non-disruptive sync request (ExistingWorkPolicy.KEEP).
+     * Does nothing when sync is disabled or not configured.
+     */
+    fun requestSyncIfConfigured(): Boolean {
+        if (!crypto.isSyncConfigured()) return false
+        enqueueKeepSync()
+        return true
+    }
+
+    /**
+     * Throttled non-disruptive sync request for app resume / returning to browser.
+     * Skips without consuming the throttle window when sync is off.
+     */
+    fun requestSyncThrottled(): Boolean {
+        if (!crypto.isSyncConfigured()) return false
+        if (!syncThrottle.shouldRun()) return false
+        enqueueKeepSync()
+        return true
+    }
+
+    suspend fun getUnsyncedCount(): Int = withContext(Dispatchers.IO) {
+        dao.getDirtyItemCount()
+    }
+
+    fun observeUnsyncedCount(): Flow<Int> = combine(
+        dao.observeDirtyFolderCount(),
+        dao.observeDirtyNoteCount(),
+        dao.observeDirtyBackupCount(),
+        dao.observeDirtyAttachmentCount()
+    ) { folders, notes, backups, attachments ->
+        folders + notes + backups + attachments
+    }
+
+    /**
+     * Immediately enqueues a catch-up sync if sync is configured and there are
+     * unsynced dirty records waiting in the local database.
+     */
+    suspend fun enqueueCatchUpSyncIfDirty(): Boolean {
+        if (!crypto.isSyncConfigured()) return false
+        if (getUnsyncedCount() <= 0) return false
+        enqueueKeepSync()
+        return true
+    }
+
     suspend fun testConnection(serverUrl: String, serverToken: String = crypto.serverToken): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanUrl = normalizeServerUrl(serverUrl)
@@ -1586,10 +1650,38 @@ class VaultRepository(
         withContext(Dispatchers.IO) {
             when (crypto.syncMode) {
                 CryptoManager.SYNC_MODE_OFF -> Result.success(Unit)
-                CryptoManager.SYNC_MODE_CLOUD -> syncCloudV2()
-                else -> syncSelfHostedV1()
+                CryptoManager.SYNC_MODE_CLOUD -> runTrackedSync { syncCloudV2() }
+                else -> {
+                    if (!crypto.syncEnabled || crypto.serverUrl.isBlank() || !crypto.hasMasterKey()) {
+                        Result.success(Unit)
+                    } else {
+                        runTrackedSync { syncSelfHostedV1() }
+                    }
+                }
             }
         }
+    }
+
+    internal suspend fun runTrackedSync(action: suspend () -> Result<Unit>): Result<Unit> {
+        _syncStatus.value = SyncStatus.Syncing
+        val result = try {
+            action()
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+        result.fold(
+            onSuccess = {
+                _lastSyncError.value = null
+                _lastSyncAt.value = crypto.cloudLastSyncAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                _syncStatus.value = SyncStatus.Idle
+            },
+            onFailure = { err ->
+                val message = err.message?.takeIf { it.isNotBlank() } ?: "Sync failed"
+                _lastSyncError.value = message
+                _syncStatus.value = SyncStatus.Error(message)
+            }
+        )
+        return result
     }
 
     private suspend fun syncSelfHostedV1(): Result<Unit> {

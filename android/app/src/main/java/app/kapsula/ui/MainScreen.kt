@@ -118,6 +118,10 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    LaunchedEffect(Unit) {
+        repo.requestSyncThrottled()
+    }
+
     var currentFolder by remember(currentFolderId) { mutableStateOf<FolderItem?>(null) }
     LaunchedEffect(currentFolderId) {
         currentFolder = if (currentFolderId != null) repo.getFolder(currentFolderId) else null

@@ -362,6 +362,12 @@
     <string name="cloud_storage_usage">Used %1$s MB of %2$s MB</string>
     <string name="cloud_last_sync">Last sync: %1$s</string>
     <string name="cloud_never_synced">Never synced</string>
+    <string name="sync_status_syncing">Syncing…</string>
+    <string name="sync_status_error_retry">Sync failed — will retry</string>
+    <string name="sync_unsynced_count">Unsynced changes: %1$d</string>
+    <string name="battery_opt_title">Background sync reliability</string>
+    <string name="battery_opt_desc">Android battery optimization (Doze) may delay periodic background sync. Saving when leaving a note and syncing when you open the app still work without changing this setting.</string>
+    <string name="battery_opt_action">Battery optimization settings</string>
     <string name="cloud_devices_title">Devices</string>
     <string name="cloud_this_device">This phone</string>
     <string name="cloud_revoke_device">Revoke</string>

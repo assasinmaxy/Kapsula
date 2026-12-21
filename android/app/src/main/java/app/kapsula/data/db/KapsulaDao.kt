@@ -188,6 +188,26 @@ interface KapsulaDao {
     @Query("SELECT * FROM attachments WHERE dirty = 1")
     suspend fun getDirtyAttachments(): List<AttachmentEntity>
 
+    @Query("SELECT COUNT(*) FROM folders WHERE dirty = 1")
+    fun observeDirtyFolderCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM notes WHERE dirty = 1")
+    fun observeDirtyNoteCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM note_backups WHERE dirty = 1")
+    fun observeDirtyBackupCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM attachments WHERE dirty = 1")
+    fun observeDirtyAttachmentCount(): Flow<Int>
+
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM folders WHERE dirty = 1) + " +
+            "(SELECT COUNT(*) FROM notes WHERE dirty = 1) + " +
+            "(SELECT COUNT(*) FROM note_backups WHERE dirty = 1) + " +
+            "(SELECT COUNT(*) FROM attachments WHERE dirty = 1)"
+    )
+    suspend fun getDirtyItemCount(): Int
+
     @Query("UPDATE folders SET dirty = 0, version = :version, baseVersion = :version WHERE id = :id")
     suspend fun markFolderSynced(id: String, version: Int)
 

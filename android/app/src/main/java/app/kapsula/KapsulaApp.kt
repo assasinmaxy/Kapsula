@@ -6,8 +6,14 @@ import app.kapsula.data.db.KapsulaDatabase
 import app.kapsula.data.repo.VaultRepository
 import app.kapsula.export.ImportExportManager
 import app.kapsula.sync.SyncWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class KapsulaApp : Application() {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     lateinit var crypto: CryptoManager
         private set
     lateinit var database: KapsulaDatabase
@@ -25,6 +31,9 @@ class KapsulaApp : Application() {
         importExport = ImportExportManager(this, repository)
         if (crypto.isSyncConfigured()) {
             SyncWorker.schedulePeriodic(this)
+            appScope.launch {
+                repository.enqueueCatchUpSyncIfDirty()
+            }
         }
     }
 }
