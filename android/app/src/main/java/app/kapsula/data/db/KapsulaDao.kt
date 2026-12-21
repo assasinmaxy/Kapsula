@@ -48,9 +48,9 @@ interface KapsulaDao {
     @Query(
         """
         SELECT * FROM folders
-        WHERE deleted = 1 AND deletedAt IS NOT NULL
+        WHERE deleted = 1
           AND (parentId IS NULL OR parentId NOT IN (SELECT id FROM folders WHERE deleted = 1))
-        ORDER BY deletedAt DESC
+        ORDER BY COALESCE(deletedAt, updatedAt) DESC
         """
     )
     fun observeTrashedFolders(): Flow<List<FolderEntity>>
@@ -58,17 +58,23 @@ interface KapsulaDao {
     @Query(
         """
         SELECT * FROM notes
-        WHERE deleted = 1 AND deletedAt IS NOT NULL
+        WHERE deleted = 1
           AND (folderId IS NULL OR folderId NOT IN (SELECT id FROM folders WHERE deleted = 1))
-        ORDER BY deletedAt DESC
+        ORDER BY COALESCE(deletedAt, updatedAt) DESC
         """
     )
     fun observeTrashedNotes(): Flow<List<NoteEntity>>
 
-    @Query("SELECT * FROM folders WHERE deleted = 1 ORDER BY deletedAt DESC")
+    @Query("SELECT * FROM folders WHERE deleted = 1 ORDER BY COALESCE(deletedAt, updatedAt) DESC")
+    fun observeAllTrashedFolders(): Flow<List<FolderEntity>>
+
+    @Query("SELECT * FROM notes WHERE deleted = 1 ORDER BY COALESCE(deletedAt, updatedAt) DESC")
+    fun observeAllTrashedNotes(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM folders WHERE deleted = 1 ORDER BY COALESCE(deletedAt, updatedAt) DESC")
     suspend fun getAllTrashedFolders(): List<FolderEntity>
 
-    @Query("SELECT * FROM notes WHERE deleted = 1 ORDER BY deletedAt DESC")
+    @Query("SELECT * FROM notes WHERE deleted = 1 ORDER BY COALESCE(deletedAt, updatedAt) DESC")
     suspend fun getAllTrashedNotes(): List<NoteEntity>
 
     @Query("SELECT * FROM folders WHERE id = :id")
@@ -84,10 +90,10 @@ interface KapsulaDao {
     @Query("SELECT * FROM folders WHERE deleted = 1 AND parentId IN (SELECT id FROM folders WHERE deleted = 1) ORDER BY deletedAt DESC")
     suspend fun getFoldersInsideTrashedFolders(): List<FolderEntity>
 
-    @Query("SELECT * FROM folders WHERE deleted = 1 AND parentId = :folderId ORDER BY deletedAt DESC")
+    @Query("SELECT * FROM folders WHERE deleted = 1 AND parentId = :folderId ORDER BY COALESCE(deletedAt, updatedAt) DESC")
     fun observeTrashedChildFolders(folderId: String): Flow<List<FolderEntity>>
 
-    @Query("SELECT * FROM notes WHERE deleted = 1 AND folderId = :folderId ORDER BY deletedAt DESC")
+    @Query("SELECT * FROM notes WHERE deleted = 1 AND folderId = :folderId ORDER BY COALESCE(deletedAt, updatedAt) DESC")
     fun observeTrashedFolderNotesDirect(folderId: String): Flow<List<NoteEntity>>
 
     @Query("SELECT * FROM attachments WHERE noteId = :noteId")

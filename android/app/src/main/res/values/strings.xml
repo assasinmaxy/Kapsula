@@ -240,6 +240,8 @@
     <string name="trash_empty">Empty trash</string>
     <string name="trash_empty_title">Trash is empty</string>
     <string name="trash_empty_subtitle">Deleted notes and folders appear here</string>
+    <string name="trash_folder_empty_title">Folder is empty</string>
+    <string name="trash_folder_empty_subtitle">No deleted notes or subfolders inside</string>
     <string name="trash_items_inside">%1$d items inside</string>
     <string name="trash_restored">"%1$s" restored</string>
     <string name="trash_restore_failed">Could not restore item</string>

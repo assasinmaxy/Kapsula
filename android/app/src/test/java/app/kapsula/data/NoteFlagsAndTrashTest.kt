@@ -192,4 +192,89 @@ class NoteFlagsAndTrashTest {
         val renamedColliding = repo.updateNote(n0.id, "Note1", "a3")!!
         assertEquals("Note11", renamedColliding.title)
     }
+
+    @Test
+    fun deletedFolderAppearsInTrashWithAccurateChildCountAndBrowsableChildren() = runBlocking {
+        val parent = repo.createFolder(null, "Work")
+        val sub = repo.createFolder(parent.id, "Specs")
+        val parentNote = repo.createNote(parent.id, "Overview", "overview text")
+        val subNote = repo.createNote(sub.id, "Draft", "draft text")
+
+        repo.deleteFolderRecursive(parent.id)
+
+        val rootTrash = repo.observeTrash().first()
+        assertEquals(listOf("Work"), rootTrash.map { it.title })
+        assertTrue(rootTrash[0].isFolder)
+        assertEquals(2, rootTrash[0].childCount)
+
+        val insideParent = repo.observeTrashFolderContents(parent.id).first()
+        assertEquals(setOf("Specs", "Overview"), insideParent.map { it.title }.toSet())
+        val subEntry = insideParent.first { it.id == sub.id }
+        assertTrue(subEntry.isFolder)
+        assertEquals(1, subEntry.childCount)
+        assertEquals(parentNote.id, insideParent.first { !it.isFolder }.id)
+
+        val insideSub = repo.observeTrashFolderContents(sub.id).first()
+        assertEquals(listOf(subNote.id), insideSub.map { it.id })
+        assertFalse(insideSub[0].isFolder)
+
+        assertEquals(null, repo.trashFolderParentId(parent.id))
+        assertEquals(parent.id, repo.trashFolderParentId(sub.id))
+        assertEquals(
+            listOf(parent.id to "Work", sub.id to "Specs"),
+            repo.trashFolderBreadcrumbs(sub.id).map { it.id to it.name }
+        )
+    }
+
+    @Test
+    fun noteDeletedBeforeItsFolderIsShownInsideFolderAndNotDuplicatedAtRoot() = runBlocking {
+        val folder = repo.createFolder(null, "Archive")
+        val earlyNote = repo.createNote(folder.id, "Old Note", "old")
+        repo.deleteNote(earlyNote.id)
+        // Before folder is deleted, note appears at trash root.
+        assertEquals(listOf(earlyNote.id), repo.observeTrash().first().map { it.id })
+
+        repo.deleteFolderRecursive(folder.id)
+
+        // After folder is deleted, only the folder appears at trash root; note is inside it.
+        val rootTrash = repo.observeTrash().first()
+        assertEquals(listOf(folder.id), rootTrash.map { it.id })
+        assertEquals(1, rootTrash[0].childCount)
+
+        val insideFolder = repo.observeTrashFolderContents(folder.id).first()
+        assertEquals(listOf(earlyNote.id), insideFolder.map { it.id })
+    }
+
+    @Test
+    fun deletedFolderWithoutDeletedAtStillAppearsInTrash() = runBlocking {
+        val folder = repo.createFolder(null, "SyncedDeleted")
+        val existing = db.dao().getFolderById(folder.id)!!
+        db.dao().upsertFolder(existing.copy(deleted = true, deletedAt = null))
+
+        val rootTrash = repo.observeTrash().first()
+        assertEquals(listOf(folder.id), rootTrash.map { it.id })
+        assertTrue(rootTrash[0].isFolder)
+    }
+
+    @Test
+    fun restoreAndPurgeFromTrashHandleFolderSubtrees() = runBlocking {
+        val parent = repo.createFolder(null, "RestoreMe")
+        val sub = repo.createFolder(parent.id, "Sub")
+        val note = repo.createNote(sub.id, "Inner", "secret")
+        repo.deleteFolderRecursive(parent.id)
+
+        assertTrue(repo.restoreFromTrash(parent.id))
+        assertTrue(repo.observeTrash().first().isEmpty())
+        assertEquals(listOf(parent.id), repo.observeFolders(null).first().map { it.id })
+        assertEquals(listOf(sub.id), repo.observeFolders(parent.id).first().map { it.id })
+        assertEquals(listOf(note.id), repo.observeNotes(sub.id).first().map { it.id })
+
+        // Delete again and permanently purge.
+        repo.deleteFolderRecursive(parent.id)
+        assertTrue(repo.purgeFromTrash(parent.id))
+        assertTrue(repo.observeTrash().first().isEmpty())
+        assertEquals(null, db.dao().getFolderById(parent.id))
+        assertEquals(null, db.dao().getFolderById(sub.id))
+        assertEquals(null, db.dao().getNoteById(note.id))
+    }
 }

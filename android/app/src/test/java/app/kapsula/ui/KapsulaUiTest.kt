@@ -1147,6 +1147,92 @@ class KapsulaUiTest {
     }
 
     @Test
+    fun trashScreenBrowsesNestedDeletedFoldersAndPopsOneLevelOnBack() {
+        crypto.generateAndSaveNewMasterKey()
+        val ids = runBlocking {
+            val parent = repo.createFolder(null, "ParentTrash")
+            val sub = repo.createFolder(parent.id, "SubTrash")
+            val innerNote = repo.createNote(sub.id, "InnerNote", "content")
+            val emptyFolder = repo.createFolder(null, "EmptyTrashFolder")
+            repo.deleteFolderRecursive(parent.id)
+            repo.deleteFolderRecursive(emptyFolder.id)
+            Triple(parent.id, sub.id, innerNote.id) to emptyFolder.id
+        }
+        val (parentId, subId, _) = ids.first
+        val emptyFolderId = ids.second
+
+        var trashFolderId by androidx.compose.runtime.mutableStateOf<String?>(null)
+        var backCalled = false
+        var dispatcher: androidx.activity.OnBackPressedDispatcher? = null
+        composeRule.setContent {
+            dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            MaterialTheme {
+                TrashScreen(
+                    repo = repo,
+                    currentTrashFolderId = trashFolderId,
+                    onOpenTrashFolder = { trashFolderId = it },
+                    onBack = { backCalled = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Root trash shows deleted folders with child count.
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            composeRule.onAllNodesWithText("ParentTrash").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("ParentTrash").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(parentId, trashFolderId)
+
+        // Inside ParentTrash, SubTrash is visible; tapping enters SubTrash.
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            composeRule.onAllNodesWithText("SubTrash").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("SubTrash").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(subId, trashFolderId)
+
+        // Inside SubTrash, InnerNote and parent breadcrumb are visible.
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            composeRule.onAllNodesWithText("InnerNote").fetchSemanticsNodes().isNotEmpty() &&
+                composeRule.onAllNodesWithText("ParentTrash").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("InnerNote").assertIsDisplayed()
+
+        // First back pops SubTrash -> ParentTrash (NOT all the way to root).
+        composeRule.runOnUiThread { dispatcher!!.onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals(parentId, trashFolderId)
+        assertFalse(backCalled)
+
+        // Second back pops ParentTrash -> root trash.
+        composeRule.runOnUiThread { dispatcher!!.onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals(null, trashFolderId)
+        assertFalse(backCalled)
+
+        // Opening an empty deleted folder displays the empty folder state.
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            composeRule.onAllNodesWithText("EmptyTrashFolder").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("EmptyTrashFolder").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(emptyFolderId, trashFolderId)
+        composeRule.onNodeWithText("Folder is empty").assertIsDisplayed()
+
+        // Back leaves empty folder to trash root, then exits TrashScreen.
+        composeRule.runOnUiThread { dispatcher!!.onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals(null, trashFolderId)
+        assertFalse(backCalled)
+
+        composeRule.runOnUiThread { dispatcher!!.onBackPressed() }
+        composeRule.waitForIdle()
+        assertTrue(backCalled)
+    }
+
+    @Test
     fun editorInsertsListAtCaretPositionAndAfterFocusedTable() {
         crypto.generateAndSaveNewMasterKey()
         val noteId = runBlocking {

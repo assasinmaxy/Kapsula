@@ -716,18 +716,26 @@ class VaultRepository(
         val childCount: Int = 0
     )
 
+    data class TrashFolderCrumb(
+        val id: String,
+        val name: String
+    )
+
     /** Top-level trash entries: trashed folders and notes not nested in a trashed folder. */
     fun observeTrash(): Flow<List<TrashEntry>> {
         val untitled = context.getString(R.string.untitled)
         return kotlinx.coroutines.flow.combine(
-            dao.observeTrashedFolders(),
-            dao.observeTrashedNotes()
-        ) { folders, notes ->
-            val folderEntries = folders.map { f ->
-                val childCount = notes.count { it.folderId == f.id } + folders.count { it.parentId == f.id }
+            dao.observeAllTrashedFolders(),
+            dao.observeAllTrashedNotes()
+        ) { allFolders, allNotes ->
+            val trashedFolderIds = allFolders.map { it.id }.toSet()
+            val topFolders = allFolders.filter { it.parentId == null || it.parentId !in trashedFolderIds }
+            val topNotes = allNotes.filter { it.folderId == null || it.folderId !in trashedFolderIds }
+            val folderEntries = topFolders.map { f ->
+                val childCount = allNotes.count { it.folderId == f.id } + allFolders.count { it.parentId == f.id }
                 TrashEntry(f.id, true, safeDecrypt(f.encryptedName, untitled), f.deletedAt ?: f.updatedAt, childCount)
             }
-            val noteEntries = notes.map { n ->
+            val noteEntries = topNotes.map { n ->
                 TrashEntry(n.id, false, safeDecrypt(n.encryptedTitle, untitled), n.deletedAt ?: n.updatedAt)
             }
             (folderEntries + noteEntries).sortedByDescending { it.deletedAt }
@@ -738,18 +746,48 @@ class VaultRepository(
     fun observeTrashFolderContents(folderId: String): Flow<List<TrashEntry>> {
         val untitled = context.getString(R.string.untitled)
         return kotlinx.coroutines.flow.combine(
-            dao.observeTrashedChildFolders(folderId),
-            dao.observeTrashedFolderNotesDirect(folderId)
-        ) { folders, notes ->
-            val folderEntries = folders.map { f ->
-                val childCount = notes.count { it.folderId == f.id } + folders.count { it.parentId == f.id }
+            dao.observeAllTrashedFolders(),
+            dao.observeAllTrashedNotes()
+        ) { allFolders, allNotes ->
+            val childFolders = allFolders.filter { it.parentId == folderId }
+            val childNotes = allNotes.filter { it.folderId == folderId }
+            val folderEntries = childFolders.map { f ->
+                val childCount = allNotes.count { it.folderId == f.id } + allFolders.count { it.parentId == f.id }
                 TrashEntry(f.id, true, safeDecrypt(f.encryptedName, untitled), f.deletedAt ?: f.updatedAt, childCount)
             }
-            val noteEntries = notes.map { n ->
+            val noteEntries = childNotes.map { n ->
                 TrashEntry(n.id, false, safeDecrypt(n.encryptedTitle, untitled), n.deletedAt ?: n.updatedAt)
             }
             (folderEntries + noteEntries).sortedByDescending { it.deletedAt }
         }
+    }
+
+    /**
+     * Returns the immediate parent folder id of a trashed folder when that parent
+     * is itself in the trash; otherwise returns null (meaning back goes to trash root).
+     */
+    suspend fun trashFolderParentId(folderId: String): String? = withContext(Dispatchers.IO) {
+        val folder = dao.getFolderById(folderId) ?: return@withContext null
+        val parentId = folder.parentId ?: return@withContext null
+        val parent = dao.getFolderById(parentId)
+        if (parent != null && parent.deleted) parent.id else null
+    }
+
+    /**
+     * Breadcrumb path of trashed folders from the top-most trashed ancestor down to [folderId].
+     */
+    suspend fun trashFolderBreadcrumbs(folderId: String): List<TrashFolderCrumb> = withContext(Dispatchers.IO) {
+        val untitled = context.getString(R.string.untitled)
+        val path = mutableListOf<TrashFolderCrumb>()
+        val visited = mutableSetOf<String>()
+        var currentId: String? = folderId
+        while (currentId != null && visited.add(currentId)) {
+            val folder = dao.getFolderById(currentId) ?: break
+            if (!folder.deleted) break
+            path.add(TrashFolderCrumb(folder.id, safeDecrypt(folder.encryptedName, untitled)))
+            currentId = folder.parentId
+        }
+        path.reversed()
     }
 
     /** Restores a trashed note or folder subtree by id; returns true when something was restored. */
@@ -1720,6 +1758,8 @@ class VaultRepository(
                         val id = f.getString("id")
                         val existing = dao.getFolderById(id)
                         if (existing == null || !existing.dirty) {
+                            val isDeleted = f.getBoolean("deleted")
+                            val updatedAt = f.getLong("updated_at")
                             dao.upsertFolder(
                                 FolderEntity(
                                     id = id,
@@ -1727,11 +1767,12 @@ class VaultRepository(
                                     encryptedName = f.getString("encrypted_name"),
                                     depth = f.getInt("depth"),
                                     createdAt = f.getLong("created_at"),
-                                    updatedAt = f.getLong("updated_at"),
-                                    deleted = f.getBoolean("deleted"),
+                                    updatedAt = updatedAt,
+                                    deleted = isDeleted,
                                     version = f.getInt("version"),
                                     baseVersion = f.getInt("version"),
-                                    dirty = false
+                                    dirty = false,
+                                    deletedAt = if (isDeleted) existing?.deletedAt ?: updatedAt else null
                                 )
                             )
                         }
@@ -2244,6 +2285,8 @@ class VaultRepository(
                         val id = f.getString("id")
                         val existing = dao.getFolderById(id)
                         if (existing == null || !existing.dirty) {
+                            val isDeleted = f.getBoolean("deleted")
+                            val updatedAt = f.getLong("updated_at")
                             dao.upsertFolder(
                                 FolderEntity(
                                     id = id,
@@ -2251,11 +2294,12 @@ class VaultRepository(
                                     encryptedName = f.getString("encrypted_name"),
                                     depth = f.getInt("depth"),
                                     createdAt = f.getLong("created_at"),
-                                    updatedAt = f.getLong("updated_at"),
-                                    deleted = f.getBoolean("deleted"),
+                                    updatedAt = updatedAt,
+                                    deleted = isDeleted,
                                     version = f.getInt("version"),
                                     baseVersion = f.getInt("version"),
-                                    dirty = false
+                                    dirty = false,
+                                    deletedAt = if (isDeleted) existing?.deletedAt ?: updatedAt else null
                                 )
                             )
                         }

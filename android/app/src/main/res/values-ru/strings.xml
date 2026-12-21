@@ -242,6 +242,8 @@
     <string name="trash_empty">Очистить корзину</string>
     <string name="trash_empty_title">Корзина пуста</string>
     <string name="trash_empty_subtitle">Удалённые заметки и папки появятся здесь</string>
+    <string name="trash_folder_empty_title">Папка пуста</string>
+    <string name="trash_folder_empty_subtitle">Внутри нет удалённых заметок или подпапок</string>
     <string name="trash_items_inside">Внутри объектов: %1$d</string>
     <string name="trash_restored">«%1$s» восстановлено</string>
     <string name="trash_restore_failed">Не удалось восстановить объект</string>

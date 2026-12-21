@@ -3,8 +3,10 @@ package app.kapsula.ui
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -45,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -88,11 +92,25 @@ fun TrashScreen(
     var entryToPurge by remember { mutableStateOf<VaultRepository.TrashEntry?>(null) }
     var showEmptyConfirm by remember { mutableStateOf(false) }
 
+    val breadcrumbs by produceState<List<VaultRepository.TrashFolderCrumb>>(
+        initialValue = emptyList(),
+        key1 = currentTrashFolderId
+    ) {
+        value = emptyList()
+        if (currentTrashFolderId != null) {
+            value = repo.trashFolderBreadcrumbs(currentTrashFolderId)
+        }
+    }
+    val parentTrashFolderId = remember(breadcrumbs) {
+        if (breadcrumbs.size >= 2) breadcrumbs[breadcrumbs.size - 2].id else null
+    }
+    val currentFolderName = breadcrumbs.lastOrNull()?.name.orEmpty()
+
     BackHandler {
         when {
             entryToPurge != null -> entryToPurge = null
             showEmptyConfirm -> showEmptyConfirm = false
-            currentTrashFolderId != null -> onOpenTrashFolder(null)
+            currentTrashFolderId != null -> onOpenTrashFolder(parentTrashFolderId)
             else -> onBack()
         }
     }
@@ -101,18 +119,6 @@ fun TrashScreen(
         repo.observeTrashFolderContents(currentTrashFolderId).collectAsState(initial = emptyList()).value
     } else {
         repo.observeTrash().collectAsState(initial = emptyList()).value
-    }
-
-    val currentFolderName = remember(currentTrashFolderId) {
-        var name = ""
-        if (currentTrashFolderId != null) {
-            kotlinx.coroutines.runBlocking {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    name = repo.trashFolderName(currentTrashFolderId)
-                }
-            }
-        }
-        name
     }
 
     fun restore(entry: VaultRepository.TrashEntry) {
@@ -168,7 +174,7 @@ fun TrashScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = {
-                        if (currentTrashFolderId != null) onOpenTrashFolder(null) else onBack()
+                        if (currentTrashFolderId != null) onOpenTrashFolder(parentTrashFolderId) else onBack()
                     }) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
@@ -186,56 +192,81 @@ fun TrashScreen(
             )
         }
     ) { padding ->
-        if (entries.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        Icons.Default.Delete,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(40.dp)
-                    )
-                    Spacer(Modifier.size(KapsulaDimens.space2))
-                    Text(
-                        text = stringResource(R.string.trash_empty_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = stringResource(R.string.trash_empty_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            if (currentTrashFolderId != null && breadcrumbs.isNotEmpty()) {
+                TrashBreadcrumbs(
+                    breadcrumbs = breadcrumbs,
+                    onOpenRoot = { onOpenTrashFolder(null) },
+                    onOpenFolder = { id -> onOpenTrashFolder(id) }
+                )
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentPadding = PaddingValues(
-                    start = KapsulaDimens.space3,
-                    end = KapsulaDimens.space3,
-                    top = KapsulaDimens.space2,
-                    bottom = 32.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
-            ) {
-                items(entries, key = { "${if (it.isFolder) "tf_" else "tn_"}${it.id}" }) { entry ->
-                    TrashRow(
-                        entry = entry,
-                        resetKey = entry.id,
-                        onRestore = { restore(entry) },
-                        onPurge = { entryToPurge = entry },
-                        onClick = {
-                            if (entry.isFolder) onOpenTrashFolder(entry.id)
-                        }
-                    )
+            if (entries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            if (currentTrashFolderId != null) Icons.Default.Folder else Icons.Default.Delete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(40.dp)
+                        )
+                        Spacer(Modifier.size(KapsulaDimens.space2))
+                        Text(
+                            text = stringResource(
+                                if (currentTrashFolderId != null) {
+                                    R.string.trash_folder_empty_title
+                                } else {
+                                    R.string.trash_empty_title
+                                }
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = stringResource(
+                                if (currentTrashFolderId != null) {
+                                    R.string.trash_folder_empty_subtitle
+                                } else {
+                                    R.string.trash_empty_subtitle
+                                }
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(
+                        start = KapsulaDimens.space3,
+                        end = KapsulaDimens.space3,
+                        top = KapsulaDimens.space2,
+                        bottom = 32.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                ) {
+                    items(entries, key = { "${if (it.isFolder) "tf_" else "tn_"}${it.id}" }) { entry ->
+                        TrashRow(
+                            entry = entry,
+                            resetKey = entry.id,
+                            onRestore = { restore(entry) },
+                            onPurge = { entryToPurge = entry },
+                            onClick = {
+                                if (entry.isFolder) onOpenTrashFolder(entry.id)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -461,6 +492,58 @@ private fun TrashRow(
                         }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun TrashBreadcrumbs(
+    breadcrumbs: List<VaultRepository.TrashFolderCrumb>,
+    onOpenRoot: () -> Unit,
+    onOpenFolder: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space1),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = stringResource(R.string.trash_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
+                .clickable(onClick = onOpenRoot)
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+        )
+        breadcrumbs.forEachIndexed { index, crumb ->
+            val isLast = index == breadcrumbs.lastIndex
+            Text(
+                text = " / ",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = crumb.name,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (isLast) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (isLast) {
+                    Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                } else {
+                    Modifier
+                        .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
+                        .clickable { onOpenFolder(crumb.id) }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                }
+            )
         }
     }
 }
