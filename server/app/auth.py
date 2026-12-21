@@ -1,17 +1,35 @@
 import hashlib
+import logging
 import os
 import secrets
+import threading
 import time
+from collections import deque
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Deque, Dict, Optional, Set, Tuple
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
-from fastapi import Header, HTTPException, status
+from fastapi import Header, HTTPException, Request, status
 
 from . import config, db
 
+logger = logging.getLogger("kapsula.auth")
+
 _ph = PasswordHasher()
+
+# Allowlist cache & synchronization
+_allowlist_lock = threading.Lock()
+_allowlist_cache_file: Optional[str] = None
+_allowlist_cache_mtime_ns: Optional[int] = None
+_allowlist_cache_size: Optional[int] = None
+_allowlist_cache_expires_at: float = 0.0
+_allowlist_cache_values: Set[str] = set()
+
+# In-memory sliding window rate limiter for v1 sync endpoints
+_rate_limit_lock = threading.Lock()
+_vault_hits: Dict[str, Deque[float]] = {}
+_ip_hits: Dict[str, Deque[float]] = {}
 
 
 def hash_password(password: str) -> str:
@@ -67,6 +85,284 @@ def _get_server_token() -> str:
     return os.environ.get("KAPSULA_SERVER_TOKEN", config.SERVER_TOKEN).strip()
 
 
+def _parse_bool_env(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _get_allowed_vaults_env() -> Set[str]:
+    raw = os.environ.get("KAPSULA_ALLOWED_VAULTS", config.ALLOWED_VAULTS)
+    result: Set[str] = set()
+    for part in raw.split(","):
+        vid = part.strip()
+        if vid:
+            result.add(vid)
+    return result
+
+
+def _get_allowed_vaults_file() -> str:
+    return os.environ.get("KAPSULA_ALLOWED_VAULTS_FILE", config.ALLOWED_VAULTS_FILE).strip()
+
+
+def _get_auto_capture() -> bool:
+    return _parse_bool_env("KAPSULA_AUTO_CAPTURE", config.AUTO_CAPTURE)
+
+
+def _get_max_vaults() -> int:
+    raw = os.environ.get("KAPSULA_MAX_VAULTS")
+    if raw is None or not raw.strip():
+        return config.MAX_VAULTS
+    try:
+        return int(raw.strip())
+    except ValueError:
+        return config.MAX_VAULTS
+
+
+def _get_allowlist_cache_ttl() -> float:
+    raw = os.environ.get("KAPSULA_ALLOWED_VAULTS_CACHE_TTL_SECONDS")
+    if raw is None or not raw.strip():
+        return config.ALLOWED_VAULTS_CACHE_TTL_SECONDS
+    try:
+        return max(0.0, float(raw.strip()))
+    except ValueError:
+        return config.ALLOWED_VAULTS_CACHE_TTL_SECONDS
+
+
+def _parse_allowlist_file(path: str) -> Set[str]:
+    result: Set[str] = set()
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            for line in f:
+                # Strip inline comments starting with '#'
+                cleaned = line.split("#", 1)[0].strip()
+                if cleaned:
+                    result.add(cleaned)
+    except FileNotFoundError:
+        return set()
+    return result
+
+
+def reset_allowlist_cache() -> None:
+    """Clear the cached allowlist (useful in tests)."""
+    global _allowlist_cache_file, _allowlist_cache_mtime_ns, _allowlist_cache_size
+    global _allowlist_cache_expires_at, _allowlist_cache_values
+    with _allowlist_lock:
+        _allowlist_cache_file = None
+        _allowlist_cache_mtime_ns = None
+        _allowlist_cache_size = None
+        _allowlist_cache_expires_at = 0.0
+        _allowlist_cache_values = set()
+
+
+def _load_file_allowlist_locked(path: str, now: float) -> Set[str]:
+    """Load allowed vault IDs from file using mtime/size + short TTL cache.
+
+    Caller must hold _allowlist_lock.
+    """
+    global _allowlist_cache_file, _allowlist_cache_mtime_ns, _allowlist_cache_size
+    global _allowlist_cache_expires_at, _allowlist_cache_values
+
+    if not path:
+        return set()
+
+    try:
+        st = os.stat(path)
+        mtime_ns = st.st_mtime_ns
+        size = st.st_size
+    except FileNotFoundError:
+        mtime_ns = None
+        size = None
+
+    ttl = _get_allowlist_cache_ttl()
+    same_file = (
+        _allowlist_cache_file == path
+        and _allowlist_cache_mtime_ns == mtime_ns
+        and _allowlist_cache_size == size
+    )
+    if same_file and now < _allowlist_cache_expires_at:
+        return set(_allowlist_cache_values)
+
+    values = _parse_allowlist_file(path) if mtime_ns is not None else set()
+    _allowlist_cache_file = path
+    _allowlist_cache_mtime_ns = mtime_ns
+    _allowlist_cache_size = size
+    _allowlist_cache_expires_at = now + ttl
+    _allowlist_cache_values = set(values)
+    return values
+
+
+def _append_auto_captured_vault_locked(path: str, vault_id: str) -> None:
+    """Append the first auto-captured vault_id to allowed_vaults.txt.
+
+    Caller must hold _allowlist_lock.
+    """
+    global _allowlist_cache_file, _allowlist_cache_mtime_ns, _allowlist_cache_size
+    global _allowlist_cache_expires_at, _allowlist_cache_values
+
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    ts = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
+    line = f"{vault_id} # auto-captured on {ts}\n"
+    needs_leading_newline = False
+    if os.path.isfile(path) and os.path.getsize(path) > 0:
+        with open(path, "rb") as rf:
+            rf.seek(-1, os.SEEK_END)
+            if rf.read(1) != b"\n":
+                needs_leading_newline = True
+    with open(path, "a", encoding="utf-8") as wf:
+        if needs_leading_newline:
+            wf.write("\n")
+        wf.write(line)
+
+    # Immediately refresh cache so the next request sees the captured vault.
+    try:
+        st = os.stat(path)
+        _allowlist_cache_mtime_ns = st.st_mtime_ns
+        _allowlist_cache_size = st.st_size
+    except OSError:
+        _allowlist_cache_mtime_ns = None
+        _allowlist_cache_size = None
+    _allowlist_cache_file = path
+    _allowlist_cache_values = _parse_allowlist_file(path)
+    _allowlist_cache_expires_at = time.monotonic() + _get_allowlist_cache_ttl()
+
+
+def enforce_vault_allowlist(vault_id: str) -> str:
+    """Check vault_id against env + file allowlist with optional first-vault auto-capture."""
+    env_allowed = _get_allowed_vaults_env()
+    allowlist_file = _get_allowed_vaults_file()
+    auto_capture = _get_auto_capture()
+    max_vaults = _get_max_vaults()
+
+    with _allowlist_lock:
+        file_allowed = _load_file_allowlist_locked(allowlist_file, time.monotonic())
+        combined = env_allowed | file_allowed
+
+        if vault_id in combined:
+            return vault_id
+
+        if not combined and auto_capture and allowlist_file:
+            if max_vaults <= 0:
+                logger.warning(
+                    "Rejected vault_id=%s: KAPSULA_MAX_VAULTS=%s prevents auto-capture",
+                    vault_id,
+                    max_vaults,
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail={
+                        "code": "vault_not_allowed",
+                        "message": "This device is not allowed because the server vault limit has been reached.",
+                        "vault_id": vault_id,
+                    },
+                )
+            _append_auto_captured_vault_locked(allowlist_file, vault_id)
+            logger.info(
+                "Auto-captured first vault_id=%s into %s",
+                vault_id,
+                allowlist_file,
+            )
+            return vault_id
+
+        if len(combined) >= max_vaults:
+            logger.warning(
+                "Rejected vault_id=%s: not in allowlist and server max vaults reached (%d/%d). "
+                "Add it to %s to allow this device.",
+                vault_id,
+                len(combined),
+                max_vaults,
+                allowlist_file or "KAPSULA_ALLOWED_VAULTS",
+            )
+        else:
+            logger.warning(
+                "Rejected vault_id=%s: not in server allowlist. "
+                "Add this vault ID to %s (or KAPSULA_ALLOWED_VAULTS) to allow this device.",
+                vault_id,
+                allowlist_file or "KAPSULA_ALLOWED_VAULTS",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "vault_not_allowed",
+                "message": (
+                    "This device is not in the server's allowlist. "
+                    "Ask the server admin to add this vault ID to allowed_vaults.txt "
+                    "or KAPSULA_ALLOWED_VAULTS."
+                ),
+                "vault_id": vault_id,
+            },
+        )
+
+
+def reset_rate_limits() -> None:
+    """Clear in-memory v1 sync rate-limit state (useful in tests)."""
+    with _rate_limit_lock:
+        _vault_hits.clear()
+        _ip_hits.clear()
+
+
+def _get_sync_rate_limit_config() -> Tuple[int, int, int]:
+    def _read_int(name: str, default: int) -> int:
+        raw = os.environ.get(name)
+        if raw is None or not raw.strip():
+            return default
+        try:
+            return int(raw.strip())
+        except ValueError:
+            return default
+
+    window = _read_int("KAPSULA_SYNC_RATE_LIMIT_WINDOW_SECONDS", config.SYNC_RATE_LIMIT_WINDOW_SECONDS)
+    per_vault = _read_int("KAPSULA_SYNC_RATE_LIMIT_PER_VAULT", config.SYNC_RATE_LIMIT_PER_VAULT)
+    per_ip = _read_int("KAPSULA_SYNC_RATE_LIMIT_PER_IP", config.SYNC_RATE_LIMIT_PER_IP)
+    return max(1, window), per_vault, per_ip
+
+
+def _check_sliding_window(buckets: Dict[str, Deque[float]], key: str, now: float, window: int, limit: int) -> bool:
+    if limit <= 0:
+        return True
+    cutoff = now - window
+    dq = buckets.get(key)
+    if dq is None:
+        dq = deque()
+        buckets[key] = dq
+    while dq and dq[0] <= cutoff:
+        dq.popleft()
+    if len(dq) >= limit:
+        return False
+    dq.append(now)
+    return True
+
+
+def check_sync_rate_limit(vault_id: str, request: Optional[Request]) -> None:
+    """Enforce per-vault and per-IP in-memory sliding-window rate limits for v1 sync."""
+    window, per_vault, per_ip = _get_sync_rate_limit_config()
+    now = time.monotonic()
+    client_ip = request.client.host if (request is not None and request.client is not None) else ""
+
+    with _rate_limit_lock:
+        if not _check_sliding_window(_vault_hits, vault_id, now, window, per_vault):
+            logger.warning("Rate limit exceeded for vault_id=%s (%d/%ds)", vault_id, per_vault, window)
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={
+                    "code": "rate_limit_exceeded",
+                    "message": "Too many sync requests for this vault. Please retry shortly.",
+                },
+            )
+        if client_ip and not _check_sliding_window(_ip_hits, client_ip, now, window, per_ip):
+            logger.warning("Rate limit exceeded for ip=%s (%d/%ds)", client_ip, per_ip, window)
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={
+                    "code": "rate_limit_exceeded",
+                    "message": "Too many sync requests from this IP address. Please retry shortly.",
+                },
+            )
+
+
 def verify_auth(
     authorization: Optional[str] = Header(default=None),
     x_vault_id: Optional[str] = Header(default=None),
@@ -84,7 +380,8 @@ def verify_auth(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Invalid server token",
             )
-    return sanitize_vault_id(x_vault_id)
+    vault_id = sanitize_vault_id(x_vault_id)
+    return enforce_vault_allowlist(vault_id)
 
 
 def verify_auth_optional(

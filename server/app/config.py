@@ -9,6 +9,21 @@ DATABASE_URL = os.environ.get(
 SNAPSHOTS_DIR = os.environ.get("KAPSULA_SNAPSHOTS_DIR", "/data/snapshots")
 DB_PATH = os.environ.get("KAPSULA_DB_PATH", "/data/kapsula.db")
 
+# Self-hosted v1 vault-id allowlist & auto-capture
+ALLOWED_VAULTS = os.environ.get("KAPSULA_ALLOWED_VAULTS", "").strip()
+ALLOWED_VAULTS_FILE = os.environ.get(
+    "KAPSULA_ALLOWED_VAULTS_FILE",
+    os.path.join(os.path.dirname(DB_PATH) or "/data", "allowed_vaults.txt"),
+).strip()
+AUTO_CAPTURE = os.environ.get("KAPSULA_AUTO_CAPTURE", "1").strip() in ("1", "true", "TRUE", "yes")
+MAX_VAULTS = int(os.environ.get("KAPSULA_MAX_VAULTS", "3"))
+ALLOWED_VAULTS_CACHE_TTL_SECONDS = float(os.environ.get("KAPSULA_ALLOWED_VAULTS_CACHE_TTL_SECONDS", "5"))
+
+# Rate limits for self-hosted v1 sync endpoints (in-memory sliding window)
+SYNC_RATE_LIMIT_WINDOW_SECONDS = int(os.environ.get("KAPSULA_SYNC_RATE_LIMIT_WINDOW_SECONDS", "60"))
+SYNC_RATE_LIMIT_PER_VAULT = int(os.environ.get("KAPSULA_SYNC_RATE_LIMIT_PER_VAULT", "120"))
+SYNC_RATE_LIMIT_PER_IP = int(os.environ.get("KAPSULA_SYNC_RATE_LIMIT_PER_IP", "300"))
+
 SERVER_TOKEN = os.environ.get("KAPSULA_SERVER_TOKEN", "").strip()
 CLOUD_MODE = os.environ.get("KAPSULA_CLOUD_MODE", "0").strip() in ("1", "true", "TRUE", "yes")
 DEV_MODE = os.environ.get("KAPSULA_DEV_MODE", "0").strip() in ("1", "true", "TRUE", "yes")

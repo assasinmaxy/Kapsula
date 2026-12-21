@@ -211,9 +211,11 @@ def download_vault_snapshot(vault_id: str = Depends(auth.verify_auth)):
 
 @app.get("/api/v1/sync", response_model=SyncPullResponse)
 def sync_pull(
+    request: Request,
     since: int = Query(default=0, ge=0),
     vault_id: str = Depends(auth.verify_auth),
 ):
+    auth.check_sync_rate_limit(vault_id, request)
     now_ms = int(time.time() * 1000)
     with db.get_conn() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
@@ -323,6 +325,7 @@ def sync_push(
     request: Request,
     vault_id: str = Depends(auth.verify_auth),
 ):
+    auth.check_sync_rate_limit(vault_id, request)
     content_length = request.headers.get("content-length")
     if content_length and int(content_length) > config.MAX_PUSH_BODY_BYTES:
         raise HTTPException(

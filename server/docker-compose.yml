@@ -28,6 +28,15 @@ services:
       - KAPSULA_DATABASE_URL=${KAPSULA_DATABASE_URL:-postgresql://kapsula:kapsula@postgres:5432/kapsula}
       - KAPSULA_WORKERS=${KAPSULA_WORKERS:-2}
       - KAPSULA_SERVER_TOKEN=${KAPSULA_SERVER_TOKEN:-}
+      # Self-hosted v1 vault-id allowlist & auto-capture (optional):
+      # - KAPSULA_ALLOWED_VAULTS=vault_id_1,vault_id_2
+      # - KAPSULA_ALLOWED_VAULTS_FILE=/data/allowed_vaults.txt
+      # - KAPSULA_AUTO_CAPTURE=1
+      # - KAPSULA_MAX_VAULTS=3
+      # - KAPSULA_ALLOWED_VAULTS_CACHE_TTL_SECONDS=5
+      # - KAPSULA_SYNC_RATE_LIMIT_WINDOW_SECONDS=60
+      # - KAPSULA_SYNC_RATE_LIMIT_PER_VAULT=120
+      # - KAPSULA_SYNC_RATE_LIMIT_PER_IP=300
       - KAPSULA_CLOUD_MODE=${KAPSULA_CLOUD_MODE:-0}
       - KAPSULA_DEV_MODE=${KAPSULA_DEV_MODE:-0}
       - KAPSULA_SNAPSHOTS_DIR=/data/snapshots
