@@ -311,9 +311,13 @@
     <string name="code_cursor_right">Курсор вправо</string>
     <string name="fmt_insert_link">Вставить ссылку</string>
     <string name="insert_link_title">Вставить ссылку</string>
+    <string name="edit_link_title">Изменить ссылку</string>
+    <string name="edit_link_action">Изменить</string>
+    <string name="open_link_action">Открыть ссылку</string>
     <string name="link_name_label">Текст ссылки (необязательно)</string>
     <string name="link_url_label">URL</string>
     <string name="insert_link_confirm">Вставить</string>
+    <string name="edit_link_confirm">Сохранить</string>
     <string name="list_outdent">Уменьшить отступ</string>
     <string name="list_indent">Увеличить отступ</string>
     <string name="list_level_indicator">Уровень %1$d</string>

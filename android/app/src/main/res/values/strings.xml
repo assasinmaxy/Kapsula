@@ -308,10 +308,14 @@
     <string name="code_cursor_left">Move cursor left</string>
     <string name="code_cursor_right">Move cursor right</string>
     <string name="fmt_insert_link">Insert link</string>
-    <string name="insert_link_title">Insert reference link</string>
+    <string name="insert_link_title">Insert link</string>
+    <string name="edit_link_title">Edit link</string>
+    <string name="edit_link_action">Edit link</string>
+    <string name="open_link_action">Open link</string>
     <string name="link_name_label">Link title (optional)</string>
     <string name="link_url_label">URL</string>
     <string name="insert_link_confirm">Insert</string>
+    <string name="edit_link_confirm">Save</string>
     <string name="list_outdent">Decrease indent</string>
     <string name="list_indent">Increase indent</string>
     <string name="list_level_indicator">Level %1$d</string>

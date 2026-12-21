@@ -920,7 +920,8 @@ fun EditorScreen(
                             viewerInitialId = id
                         },
                         onLinkClick = { url ->
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                            val normalized = InlineMarkdown.normalizeUrl(url)
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized))) }
                         },
                         onWikiLinkClick = { targetTitle -> openWikiLink(targetTitle) },
                         onTagClick = { tag -> saveAndNavigate { onTagClick(tag) } },
@@ -939,6 +940,10 @@ fun EditorScreen(
                         linkDefMap = linkDefMap,
                         allNoteTitles = allNoteTitles,
                         backlinks = backlinks,
+                        onLinkClick = { url ->
+                            val normalized = InlineMarkdown.normalizeUrl(url)
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized))) }
+                        },
                         onWikiLinkClick = { targetTitle -> openWikiLink(targetTitle) },
                         onOpenBacklink = { targetId -> saveAndNavigate { onOpenNote(targetId) } },
                         readOnly = readOnly,
@@ -1831,6 +1836,7 @@ private fun EditContent(
     linkDefMap: Map<String, String>,
     allNoteTitles: List<String> = emptyList(),
     backlinks: List<NoteItem> = emptyList(),
+    onLinkClick: (String) -> Unit = {},
     onWikiLinkClick: (String) -> Unit = {},
     onOpenBacklink: (String) -> Unit = {},
     readOnly: Boolean,
@@ -1871,6 +1877,8 @@ private fun EditContent(
     val fieldFocusRequesters = remember { mutableStateMapOf<String, FocusRequester>() }
     var pendingFocusKey by remember { mutableStateOf<String?>(null) }
     var pendingFocusBlockIndex by remember { mutableStateOf<Int?>(null) }
+    var pendingCaretTargetKey by remember { mutableStateOf<String?>(null) }
+    var pendingCaretOffset by remember { mutableStateOf<Int?>(null) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState(
         initialFirstVisibleItemIndex = initialScrollIndex.coerceAtLeast(0)
     )
@@ -1976,7 +1984,14 @@ private fun EditContent(
                     block = block,
                     linkDefs = linkDefMap,
                     allNoteTitles = allNoteTitles,
+                    onLinkClick = onLinkClick,
                     onWikiLinkClick = onWikiLinkClick,
+                    pendingCaretTargetKey = pendingCaretTargetKey,
+                    pendingCaretOffset = pendingCaretOffset,
+                    onConsumePendingCaret = {
+                        pendingCaretTargetKey = null
+                        pendingCaretOffset = null
+                    },
                     locked = locked,
                     bitmaps = bitmaps,
                     attachments = attachments,
@@ -2380,12 +2395,14 @@ private fun EditContent(
                 TextButton(
                     enabled = linkUrlInput.trim().isNotEmpty(),
                     onClick = {
-                        val cleanUrl = linkUrlInput.trim()
-                        val cleanTitle = linkTitleInput.trim()
-                        val refId = MarkdownDocument.nextLinkDefId(linkDefs)
-                        val displayText = cleanTitle.ifEmpty { cleanUrl }
-                        val refSyntax = "[$displayText][$refId]"
-                        val updatedDefs = linkDefs + MdLinkDef(id = refId, url = cleanUrl)
+                        val linkSyntax = InlineMarkdown.formatLinkMarkdown(
+                            title = linkTitleInput,
+                            url = linkUrlInput
+                        )
+                        if (linkSyntax.isEmpty()) {
+                            showInsertLinkDialog = false
+                            return@TextButton
+                        }
 
                         val idx = focusedIndex
                         val targetBlock = blocks.getOrNull(idx)
@@ -2400,25 +2417,29 @@ private fun EditContent(
                                 if (itemIdx in items.indices) {
                                     val curText = items[itemIdx].text
                                     val offset = (focusedCaretOffset ?: curText.length).coerceIn(0, curText.length)
-                                    val nextText = curText.substring(0, offset) + refSyntax + curText.substring(offset)
+                                    val nextText = curText.substring(0, offset) + linkSyntax + curText.substring(offset)
                                     items[itemIdx] = items[itemIdx].copy(text = nextText)
                                     updatedBlocks[idx] = targetBlock.withListItems(items)
                                     pendingFocusBlockIndex = idx
                                     pendingFocusKey = items[itemIdx].id
-                                    focusedCaretOffset = offset + refSyntax.length
+                                    pendingCaretTargetKey = items[itemIdx].id
+                                    pendingCaretOffset = offset + linkSyntax.length
+                                    focusedCaretOffset = offset + linkSyntax.length
                                 }
                             } else {
                                 val curText = targetBlock.text
                                 val offset = (focusedCaretOffset ?: curText.length).coerceIn(0, curText.length)
-                                val nextText = curText.substring(0, offset) + refSyntax + curText.substring(offset)
+                                val nextText = curText.substring(0, offset) + linkSyntax + curText.substring(offset)
                                 updatedBlocks[idx] = targetBlock.copy(text = nextText)
                                 pendingFocusBlockIndex = idx
                                 pendingFocusKey = targetBlock.uid
-                                focusedCaretOffset = offset + refSyntax.length
+                                pendingCaretTargetKey = targetBlock.uid
+                                pendingCaretOffset = offset + linkSyntax.length
+                                focusedCaretOffset = offset + linkSyntax.length
                             }
-                            onBlocksAndLinksChanged(updatedBlocks, updatedDefs)
+                            onBlocksAndLinksChanged(updatedBlocks, linkDefs)
                         } else {
-                            val newParagraph = MdBlock(BlockKind.PARAGRAPH, text = refSyntax)
+                            val newParagraph = MdBlock(BlockKind.PARAGRAPH, text = linkSyntax)
                             val result = MarkdownDocument.insertBlockAtCaret(
                                 blocks = blocks,
                                 focusedBlockIndex = focusedIndex,
@@ -2428,9 +2449,11 @@ private fun EditContent(
                             val insertedIdx = result.blocks.indexOfFirst { it.uid == newParagraph.uid }.takeIf { it >= 0 } ?: 0
                             pendingFocusBlockIndex = insertedIdx
                             pendingFocusKey = newParagraph.uid
+                            pendingCaretTargetKey = newParagraph.uid
+                            pendingCaretOffset = linkSyntax.length
                             focusedIndex = insertedIdx
-                            focusedCaretOffset = refSyntax.length
-                            onBlocksAndLinksChanged(result.blocks, updatedDefs)
+                            focusedCaretOffset = linkSyntax.length
+                            onBlocksAndLinksChanged(result.blocks, linkDefs)
                         }
                         showInsertLinkDialog = false
                     }
@@ -2452,7 +2475,11 @@ private fun BlockEditorItem(
     block: MdBlock,
     linkDefs: Map<String, String> = emptyMap(),
     allNoteTitles: List<String> = emptyList(),
+    onLinkClick: (String) -> Unit = {},
     onWikiLinkClick: (String) -> Unit = {},
+    pendingCaretTargetKey: String? = null,
+    pendingCaretOffset: Int? = null,
+    onConsumePendingCaret: () -> Unit = {},
     locked: Boolean,
     bitmaps: Map<String, ImageBitmap>,
     attachments: List<AttachmentItem>,
@@ -2514,6 +2541,7 @@ private fun BlockEditorItem(
                         raw = block.text,
                         linkDefs = linkDefs,
                         allNoteTitles = allNoteTitles,
+                        onLinkClick = onLinkClick,
                         onWikiLinkClick = onWikiLinkClick,
                         enabled = !locked,
                         textStyle = headingStyleFor(block.kind).copy(
@@ -2528,12 +2556,15 @@ private fun BlockEditorItem(
                         onCaretChanged = onCaretChanged,
                         fieldKey = block.uid,
                         focusRequester = blockRequester,
-                        registerFocusRequester = { req -> registerFocusKey(block.uid, req) }
+                        registerFocusRequester = { req -> registerFocusKey(block.uid, req) },
+                        pendingCaretOffset = if (pendingCaretTargetKey == block.uid) pendingCaretOffset else null,
+                        onConsumePendingCaret = onConsumePendingCaret
                     )
                     BlockKind.PARAGRAPH -> InlineFormattedField(
                         raw = block.text,
                         linkDefs = linkDefs,
                         allNoteTitles = allNoteTitles,
+                        onLinkClick = onLinkClick,
                         onWikiLinkClick = onWikiLinkClick,
                         enabled = !locked,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
@@ -2546,7 +2577,9 @@ private fun BlockEditorItem(
                         onCaretChanged = onCaretChanged,
                         fieldKey = block.uid,
                         focusRequester = blockRequester,
-                        registerFocusRequester = { req -> registerFocusKey(block.uid, req) }
+                        registerFocusRequester = { req -> registerFocusKey(block.uid, req) },
+                        pendingCaretOffset = if (pendingCaretTargetKey == block.uid) pendingCaretOffset else null,
+                        onConsumePendingCaret = onConsumePendingCaret
                     )
                     BlockKind.BULLET -> Column(
                         modifier = Modifier.testTag(ListBlockTestTags.BULLET_BLOCK),
@@ -2586,6 +2619,7 @@ private fun BlockEditorItem(
                                         raw = item.text,
                                         linkDefs = linkDefs,
                                         allNoteTitles = allNoteTitles,
+                                        onLinkClick = onLinkClick,
                                         onWikiLinkClick = onWikiLinkClick,
                                         enabled = !locked,
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
@@ -2604,6 +2638,8 @@ private fun BlockEditorItem(
                                         fieldKey = item.id,
                                         focusRequester = itemRequester,
                                         registerFocusRequester = { req -> registerFocusKey(item.id, req) },
+                                        pendingCaretOffset = if (pendingCaretTargetKey == item.id) pendingCaretOffset else null,
+                                        onConsumePendingCaret = onConsumePendingCaret,
                                         onEnterSplit = { nextText -> onEnterSplitItem(itemIdx, nextText) },
                                         onBackspaceEmpty = { onBackspaceEmptyItem(itemIdx) },
                                         modifier = Modifier.weight(1f)
@@ -2636,6 +2672,7 @@ private fun BlockEditorItem(
                                         raw = item.text,
                                         linkDefs = linkDefs,
                                         allNoteTitles = allNoteTitles,
+                                        onLinkClick = onLinkClick,
                                         onWikiLinkClick = onWikiLinkClick,
                                         enabled = !locked,
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onBackground),
@@ -2654,6 +2691,8 @@ private fun BlockEditorItem(
                                         fieldKey = item.id,
                                         focusRequester = itemRequester,
                                         registerFocusRequester = { req -> registerFocusKey(item.id, req) },
+                                        pendingCaretOffset = if (pendingCaretTargetKey == item.id) pendingCaretOffset else null,
+                                        onConsumePendingCaret = onConsumePendingCaret,
                                         onEnterSplit = { nextText -> onEnterSplitItem(itemIdx, nextText) },
                                         onBackspaceEmpty = { onBackspaceEmptyItem(itemIdx) },
                                         modifier = Modifier.weight(1f)
@@ -2693,6 +2732,7 @@ private fun BlockEditorItem(
                                         raw = item.text,
                                         linkDefs = linkDefs,
                                         allNoteTitles = allNoteTitles,
+                                        onLinkClick = onLinkClick,
                                         onWikiLinkClick = onWikiLinkClick,
                                         enabled = !locked,
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -2714,6 +2754,8 @@ private fun BlockEditorItem(
                                         fieldKey = item.id,
                                         focusRequester = itemRequester,
                                         registerFocusRequester = { req -> registerFocusKey(item.id, req) },
+                                        pendingCaretOffset = if (pendingCaretTargetKey == item.id) pendingCaretOffset else null,
+                                        onConsumePendingCaret = onConsumePendingCaret,
                                         onEnterSplit = { nextText -> onEnterSplitItem(itemIdx, nextText) },
                                         onBackspaceEmpty = { onBackspaceEmptyItem(itemIdx) },
                                         modifier = Modifier.weight(1f)
@@ -2729,6 +2771,7 @@ private fun BlockEditorItem(
                             raw = block.text,
                             linkDefs = linkDefs,
                             allNoteTitles = allNoteTitles,
+                            onLinkClick = onLinkClick,
                             onWikiLinkClick = onWikiLinkClick,
                             enabled = !locked,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -2745,6 +2788,8 @@ private fun BlockEditorItem(
                             fieldKey = block.uid,
                             focusRequester = blockRequester,
                             registerFocusRequester = { req -> registerFocusKey(block.uid, req) },
+                            pendingCaretOffset = if (pendingCaretTargetKey == block.uid) pendingCaretOffset else null,
+                            onConsumePendingCaret = onConsumePendingCaret,
                             onEnterSplit = onEnterSplitQuote
                         )
                     }
@@ -3022,6 +3067,7 @@ private fun InlineFormattedField(
     raw: String,
     linkDefs: Map<String, String> = emptyMap(),
     allNoteTitles: List<String> = emptyList(),
+    onLinkClick: ((String) -> Unit)? = null,
     onWikiLinkClick: ((String) -> Unit)? = null,
     enabled: Boolean,
     textStyle: androidx.compose.ui.text.TextStyle,
@@ -3033,6 +3079,8 @@ private fun InlineFormattedField(
     fieldKey: Any? = null,
     focusRequester: FocusRequester? = null,
     registerFocusRequester: ((FocusRequester?) -> Unit)? = null,
+    pendingCaretOffset: Int? = null,
+    onConsumePendingCaret: () -> Unit = {},
     onEnterSplit: ((String) -> Boolean)? = null,
     onBackspaceEmpty: (() -> Boolean)? = null
 ) {
@@ -3043,11 +3091,19 @@ private fun InlineFormattedField(
     var focused by remember(fieldKey) { mutableStateOf(false) }
     var field by remember(fieldKey) { mutableStateOf(TextFieldValue(raw, TextRange(raw.length))) }
     var fieldFocused by remember(fieldKey) { mutableStateOf(false) }
+    var editingLink by remember(fieldKey) { mutableStateOf<EditableLinkMatch?>(null) }
     if (!fieldFocused && field.text != raw) {
         field = TextFieldValue(raw, TextRange(0))
     } else if (fieldFocused && field.text != raw) {
         val clamped = field.selection.start.coerceIn(0, raw.length)
         field = TextFieldValue(raw, TextRange(clamped))
+    }
+    LaunchedEffect(raw, pendingCaretOffset) {
+        val targetCaret = pendingCaretOffset ?: return@LaunchedEffect
+        val clamped = targetCaret.coerceIn(0, raw.length)
+        field = TextFieldValue(raw, TextRange(clamped))
+        onCaretChanged(clamped)
+        onConsumePendingCaret()
     }
     // Register this field's requester so an Enter split can move focus into
     // the newly created list item. Registration happens after composition.
@@ -3078,6 +3134,32 @@ private fun InlineFormattedField(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        if (!enabled) {
+            if (raw.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = textStyle.copy(color = colors.onSurfaceVariant.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                )
+            } else {
+                Text(
+                    text = InlineMarkdown.render(
+                        markdown = raw,
+                        linkColor = colors.primary,
+                        codeBackground = colors.surfaceContainerHigh,
+                        onLinkClick = onLinkClick,
+                        linkDefs = linkDefs,
+                        onWikiLinkClick = onWikiLinkClick
+                    ),
+                    style = textStyle,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                )
+            }
+        } else {
         BasicTextField(
             value = field,
             onValueChange = { next ->
@@ -3144,6 +3226,7 @@ private fun InlineFormattedField(
                 }
             }
         )
+        }
         if (fieldFocused && enabled) {
             val wikiMatch = WikiLinkAutocomplete.activeQuery(field.text, field.selection.start)
             val suggestions = if (wikiMatch != null) {
@@ -3215,6 +3298,96 @@ private fun InlineFormattedField(
                     )
                 }
             }
+            val linkAtCaret = InlineMarkdown.linkAt(field.text, field.selection.start, linkDefs)
+            if (linkAtCaret != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (onLinkClick != null) {
+                        TextButton(
+                            onClick = { onLinkClick(InlineMarkdown.normalizeUrl(linkAtCaret.url)) }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Link,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(KapsulaDimens.space1))
+                            Text(
+                                text = stringResource(R.string.open_link_action),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = { editingLink = linkAtCaret }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(KapsulaDimens.space1))
+                        Text(
+                            text = stringResource(R.string.edit_link_action),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+        editingLink?.let { match ->
+            var linkTitleInput by remember(match) { mutableStateOf(match.title) }
+            var linkUrlInput by remember(match) { mutableStateOf(match.url) }
+            AlertDialog(
+                onDismissRequest = { editingLink = null },
+                title = { Text(stringResource(R.string.edit_link_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)) {
+                        OutlinedTextField(
+                            value = linkTitleInput,
+                            onValueChange = { linkTitleInput = it },
+                            label = { Text(stringResource(R.string.link_name_label)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = linkUrlInput,
+                            onValueChange = { linkUrlInput = it },
+                            label = { Text(stringResource(R.string.link_url_label)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = linkUrlInput.trim().isNotEmpty(),
+                        onClick = {
+                            val (updated, newCaret) = InlineMarkdown.replaceLink(
+                                markdown = field.text,
+                                match = match,
+                                newTitle = linkTitleInput,
+                                newUrl = linkUrlInput
+                            )
+                            apply(updated, newCaret)
+                            onCaretChanged(newCaret)
+                            editingLink = null
+                        }
+                    ) {
+                        Text(stringResource(R.string.edit_link_confirm))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editingLink = null }) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+            )
         }
         if (focused && enabled) {
             Row(

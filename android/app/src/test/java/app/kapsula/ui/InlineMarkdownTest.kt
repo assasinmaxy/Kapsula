@@ -303,4 +303,121 @@ class InlineMarkdownTest {
             assertEquals(i, transformed.offsetMapping.transformedToOriginal(i))
         }
     }
+
+    @Test
+    fun parsesInlineLinksWithoutSchemeAndWithOptionalTitle() {
+        val parse = InlineMarkdown.parseDetailed(
+            "Visit [Site](example.com/docs) and [Home](link.com \"Homepage\")"
+        )
+        assertEquals("Visit Site and Home", parse.plain)
+        val links = parse.segments.filter { !it.segment.linkUrl.isNullOrEmpty() }
+        assertEquals(2, links.size)
+        assertEquals("Site", links[0].segment.text)
+        assertEquals("example.com/docs", links[0].segment.linkUrl)
+        assertEquals("Home", links[1].segment.text)
+        assertEquals("link.com", links[1].segment.linkUrl)
+    }
+
+    @Test
+    fun parsesAndRendersAutolinksWithoutBreakingUnderline() {
+        val parse = InlineMarkdown.parseDetailed(
+            "See <https://openclaw.ai> and <link.com/path?a=1> and <u>underlined</u>"
+        )
+        assertEquals("See https://openclaw.ai and link.com/path?a=1 and underlined", parse.plain)
+        val links = parse.segments.filter { !it.segment.linkUrl.isNullOrEmpty() }
+        assertEquals(2, links.size)
+        assertEquals("https://openclaw.ai", links[0].segment.text)
+        assertEquals("https://openclaw.ai", links[0].segment.linkUrl)
+        assertEquals("link.com/path?a=1", links[1].segment.text)
+        assertEquals("link.com/path?a=1", links[1].segment.linkUrl)
+        assertTrue(parse.segments.any { it.segment.underline && it.segment.text == "underlined" })
+
+        var clickedUrl: String? = null
+        val rendered = InlineMarkdown.render(
+            markdown = "Go <link.com>",
+            linkColor = Color.Blue,
+            codeBackground = Color.LightGray,
+            onLinkClick = { clickedUrl = it }
+        )
+        assertEquals("Go link.com", rendered.text)
+        val annotations = rendered.getLinkAnnotations(0, rendered.length)
+        assertEquals(1, annotations.size)
+        val urlAnnotation = annotations[0].item as LinkAnnotation.Url
+        assertEquals("https://link.com", urlAnnotation.url)
+        urlAnnotation.linkInteractionListener?.onClick(urlAnnotation)
+        assertEquals("https://link.com", clickedUrl)
+    }
+
+    @Test
+    fun normalizeUrlAddsHttpsOnlyWhenSchemeMissing() {
+        assertEquals("https://example.com", InlineMarkdown.normalizeUrl("example.com"))
+        assertEquals("https://example.com/path?x=1", InlineMarkdown.normalizeUrl("  example.com/path?x=1  "))
+        assertEquals("https://localhost:8080/api", InlineMarkdown.normalizeUrl("localhost:8080/api"))
+        assertEquals("https://openclaw.ai", InlineMarkdown.normalizeUrl("https://openclaw.ai"))
+        assertEquals("http://openclaw.ai", InlineMarkdown.normalizeUrl("http://openclaw.ai"))
+        assertEquals("mailto:hi@example.com", InlineMarkdown.normalizeUrl("mailto:hi@example.com"))
+        assertEquals("", InlineMarkdown.normalizeUrl("   "))
+    }
+
+    @Test
+    fun formatLinkMarkdownUsesAutolinkForEmptyTitleWithoutSpaces() {
+        assertEquals("<link.com>", InlineMarkdown.formatLinkMarkdown("", "link.com"))
+        assertEquals("<https://example.com>", InlineMarkdown.formatLinkMarkdown("   ", "https://example.com"))
+        assertEquals("[my site](my site)", InlineMarkdown.formatLinkMarkdown("", "my site"))
+        assertEquals("[Docs](example.com/docs)", InlineMarkdown.formatLinkMarkdown("Docs", "example.com/docs"))
+    }
+
+    @Test
+    fun linkOffsetMappingMapsEdgesOutsideLinkToPreventExtendingLinkText() {
+        val raw = "[Google](google.com)"
+        val parse = InlineMarkdown.parseDetailed(raw)
+        assertEquals("Google", parse.plain)
+        val mapping = InlineMarkdown.offsetMapping(parse)
+        // Left edge of plain "Google" (0) maps to rawStart (0, before '['), not inside "[Google".
+        assertEquals(0, mapping.transformedToOriginal(0))
+        // Right edge of plain "Google" (6) maps to rawEnd (20, after ')'), not inside "Google]".
+        assertEquals(raw.length, mapping.transformedToOriginal(parse.plain.length))
+        // Offsets strictly inside "Google" map to raw content offsets.
+        assertEquals(2, mapping.transformedToOriginal(1))
+        assertEquals(6, mapping.transformedToOriginal(5))
+        // Raw end maps to plain end.
+        assertEquals(parse.plain.length, mapping.originalToTransformed(raw.length))
+
+        val autolinkRaw = "Go <link.com>!"
+        val autoParse = InlineMarkdown.parseDetailed(autolinkRaw)
+        assertEquals("Go link.com!", autoParse.plain)
+        val autoMapping = InlineMarkdown.offsetMapping(autoParse)
+        // Plain 3 (start of "link.com") -> raw 3 (before '<'); plain 11 (end of "link.com") -> raw 13 (after '>').
+        assertEquals(3, autoMapping.transformedToOriginal(3))
+        assertEquals(13, autoMapping.transformedToOriginal(11))
+        // Strictly inside "link.com": plain 4 -> raw 5 ('i').
+        assertEquals(5, autoMapping.transformedToOriginal(4))
+    }
+
+    @Test
+    fun linkAtAndReplaceLinkEditInlineAutolinkAndReferenceLinks() {
+        val inlineMd = "See [Docs](example.com) now"
+        val inlineMatch = InlineMarkdown.linkAt(inlineMd, 7)!!
+        assertEquals("Docs", inlineMatch.title)
+        assertEquals("example.com", inlineMatch.url)
+        val (updatedInline, caret1) = InlineMarkdown.replaceLink(inlineMd, inlineMatch, "Guide", "kapsula.app")
+        assertEquals("See [Guide](kapsula.app) now", updatedInline)
+        assertEquals("See [Guide](kapsula.app)".length, caret1)
+
+        val autoMd = "Open <link.com>."
+        val autoMatch = InlineMarkdown.linkAt(autoMd, 8)!!
+        assertEquals("", autoMatch.title)
+        assertEquals("link.com", autoMatch.url)
+        assertTrue(autoMatch.isAutolink)
+        val (updatedAuto, caret2) = InlineMarkdown.replaceLink(autoMd, autoMatch, "Site", "https://link.com")
+        assertEquals("Open [Site](https://link.com).", updatedAuto)
+        assertEquals("Open [Site](https://link.com)".length, caret2)
+
+        val refMd = "Read [Ref][1]"
+        val refMatch = InlineMarkdown.linkAt(refMd, 7, mapOf("1" to "https://example.org"))!!
+        assertEquals("Ref", refMatch.title)
+        assertEquals("https://example.org", refMatch.url)
+        val (updatedRef, _) = InlineMarkdown.replaceLink(refMd, refMatch, "", "example.org")
+        assertEquals("Read <example.org>", updatedRef)
+    }
 }

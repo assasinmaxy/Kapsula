@@ -44,32 +44,69 @@ data class DetailedInlineParse(
     val segments: List<DetailedInlineSegment>
 )
 
+data class EditableLinkMatch(
+    val rawStart: Int,
+    val rawEnd: Int,
+    val title: String,
+    val url: String,
+    val isAutolink: Boolean
+)
+
 /**
  * Parses inline Markdown (`**bold**`, `*italic*`, `<u>underline</u>`, `~~strike~~`,
- * `` `code` ``, `[label](url)`, bare URLs) into plain visible text plus style spans,
+ * `` `code` ``, `[label](url)`, `<url>`, bare URLs) into plain visible text plus style spans,
  * keeping the raw character ranges so the editor can render formatted text while
  * still editing the underlying Markdown.
  */
 object InlineMarkdown {
 
     private val WIKI_LINK_REGEX = Regex("^\\[\\[([^\\]|\\n]+?)(?:\\|([^\\]\\n]*))?\\]\\]$")
-    private val INLINE_LINK_REGEX = Regex("^\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)$")
+    private val INLINE_LINK_REGEX = Regex("^\\[([^\\]]+)]\\(([^)\\n]+?)(?:\\s+\"([^\"\\n]*)\")?\\)$")
+    private val AUTOLINK_REGEX = Regex(
+        "^<((?:https?|ftp)://[^\\s<>]+|mailto:[^\\s<>]+|[^\\s<>]+\\.[^\\s<>]+)>$",
+        RegexOption.IGNORE_CASE
+    )
     private val FULL_REF_LINK_REGEX = Regex("^\\[([^\\]]+)]\\[([^\\]]*)]$")
     private val SHORTCUT_REF_LINK_REGEX = Regex("^\\[([^\\]]+)]$")
+    private val HAS_SCHEME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://.*")
+    private val URI_SCHEME_PREFIX_REGEX = Regex("^(?:mailto|tel|sms):.*", RegexOption.IGNORE_CASE)
 
     private val TOKEN_REGEX = Regex(
         "(\\[\\[[^\\]\\n]+\\]\\])|" +
-            "(\\[[^\\]]+\\]\\(https?://[^)\\s]+\\))|" +
+            "(\\[[^\\]\\n]+\\]\\([^)\\n]+\\))|" +
             "(\\[[^\\]]+\\]\\[[^\\]]*\\])|" +
             "(\\[[^\\]]+\\](?!\\[|\\())|" +
-            "(https?://[^\\s)]+)|" +
             "(<u>.*?</u>)|" +
+            "(<(?:(?:https?|ftp)://[^\\s<>]+|mailto:[^\\s<>]+|[^\\s<>]+\\.[^\\s<>]+)>)|" +
+            "(https?://[^\\s)]+)|" +
             "(\\*\\*[^*]+\\*\\*)|" +
             "(~~[^~]+~~)|" +
             "(`[^`]+`)|" +
             "(\\*[^*\\n]+\\*)|" +
             "((?<![\\p{L}\\p{N}_/:#])#[\\p{L}\\p{N}_][\\p{L}\\p{N}_-]*)"
     )
+
+    fun normalizeUrl(url: String): String {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return ""
+        if (HAS_SCHEME_REGEX.matches(trimmed) || URI_SCHEME_PREFIX_REGEX.matches(trimmed)) {
+            return trimmed
+        }
+        return "https://$trimmed"
+    }
+
+    fun formatLinkMarkdown(title: String, url: String): String {
+        val cleanUrl = url.trim()
+        val cleanTitle = title.trim()
+        if (cleanUrl.isEmpty()) return ""
+        if (cleanTitle.isEmpty()) {
+            val canUseAutolink = !cleanUrl.any { it.isWhitespace() } &&
+                !cleanUrl.contains('<') &&
+                !cleanUrl.contains('>')
+            return if (canUseAutolink) "<$cleanUrl>" else "[$cleanUrl]($cleanUrl)"
+        }
+        return "[$cleanTitle]($cleanUrl)"
+    }
 
     fun linkDefMap(defs: List<MdLinkDef>): Map<String, String> =
         defs.associate { it.id.trim().lowercase() to it.url }
@@ -155,12 +192,16 @@ object InlineMarkdown {
                     when {
                         md != null -> {
                             val label = md.groupValues[1]
-                            val url = md.groupValues[2]
-                            val contentStart = rawStart + 1
-                            addStyled(
-                                rawStart, rawEnd, contentStart, contentStart + label.length,
-                                label, InlineSegment(label, 0, 0, linkUrl = url)
-                            )
+                            val url = md.groupValues[2].trim()
+                            if (url.isNotEmpty()) {
+                                val contentStart = rawStart + 1
+                                addStyled(
+                                    rawStart, rawEnd, contentStart, contentStart + label.length,
+                                    label, InlineSegment(label, 0, 0, linkUrl = url)
+                                )
+                            } else {
+                                addPlain(rawStart, rawEnd, token)
+                            }
                         }
                         fullRef != null -> {
                             val label = fullRef.groupValues[1]
@@ -192,17 +233,30 @@ object InlineMarkdown {
                         else -> addPlain(rawStart, rawEnd, token)
                     }
                 }
-                token.startsWith("http://") || token.startsWith("https://") -> {
-                    addStyled(
-                        rawStart, rawEnd, rawStart, rawEnd,
-                        token, InlineSegment(token, 0, 0, linkUrl = token)
-                    )
-                }
                 token.startsWith("<u>") && token.endsWith("</u>") -> {
                     val inner = token.substring(3, token.length - 4)
                     addStyled(
                         rawStart, rawEnd, rawStart + 3, rawStart + 3 + inner.length,
                         inner, InlineSegment(inner, 0, 0, underline = true)
+                    )
+                }
+                token.startsWith("<") && token.endsWith(">") -> {
+                    val auto = AUTOLINK_REGEX.find(token)
+                    if (auto != null) {
+                        val url = auto.groupValues[1]
+                        val contentStart = rawStart + 1
+                        addStyled(
+                            rawStart, rawEnd, contentStart, contentStart + url.length,
+                            url, InlineSegment(url, 0, 0, linkUrl = url)
+                        )
+                    } else {
+                        addPlain(rawStart, rawEnd, token)
+                    }
+                }
+                token.startsWith("http://") || token.startsWith("https://") -> {
+                    addStyled(
+                        rawStart, rawEnd, rawStart, rawEnd,
+                        token, InlineSegment(token, 0, 0, linkUrl = token)
                     )
                 }
                 token.startsWith("**") && token.endsWith("**") -> {
@@ -283,7 +337,7 @@ object InlineMarkdown {
             }
             if (span != SpanStyle()) addStyle(span, start, end)
             if (!seg.linkUrl.isNullOrEmpty()) {
-                val url = seg.linkUrl
+                val url = normalizeUrl(seg.linkUrl)
                 val link = LinkAnnotation.Url(
                     url = url,
                     styles = TextLinkStyles(
@@ -388,6 +442,47 @@ object InlineMarkdown {
             ?.segment?.wikiTarget
     }
 
+    /** Returns the editable link at [caret] in [markdown], preferring a link strictly containing [caret]. */
+    fun linkAt(
+        markdown: String,
+        caret: Int,
+        linkDefs: Map<String, String> = emptyMap()
+    ): EditableLinkMatch? {
+        val pos = caret.coerceIn(0, markdown.length)
+        val linkSegments = parseDetailed(markdown, linkDefs).segments
+            .filter { !it.segment.linkUrl.isNullOrEmpty() }
+        val hit = linkSegments.firstOrNull { pos > it.rawStart && pos < it.rawEnd }
+            ?: linkSegments.firstOrNull { pos in it.rawStart..it.rawEnd }
+            ?: return null
+        val url = hit.segment.linkUrl ?: return null
+        val rawToken = markdown.substring(hit.rawStart, hit.rawEnd)
+        val isAutolink = rawToken.startsWith("<") && rawToken.endsWith(">")
+        val isBareUrl = hit.rawStart == hit.rawContentStart && hit.rawEnd == hit.rawContentEnd
+        val title = if (isAutolink || isBareUrl) "" else hit.segment.text
+        return EditableLinkMatch(
+            rawStart = hit.rawStart,
+            rawEnd = hit.rawEnd,
+            title = title,
+            url = url,
+            isAutolink = isAutolink
+        )
+    }
+
+    /** Replaces [match] in [markdown] with formatted link markdown and returns `(updatedText, newCaret)`. */
+    fun replaceLink(
+        markdown: String,
+        match: EditableLinkMatch,
+        newTitle: String,
+        newUrl: String
+    ): Pair<String, Int> {
+        val formatted = formatLinkMarkdown(newTitle, newUrl)
+        if (formatted.isEmpty()) return markdown to match.rawEnd.coerceIn(0, markdown.length)
+        val start = match.rawStart.coerceIn(0, markdown.length)
+        val end = match.rawEnd.coerceIn(start, markdown.length)
+        val updated = markdown.substring(0, start) + formatted + markdown.substring(end)
+        return updated to (start + formatted.length)
+    }
+
     /** Offset mapping between raw Markdown offsets and visible plain-text offsets. */
     fun offsetMapping(parse: DetailedInlineParse): OffsetMapping {
         val segments = parse.segments
@@ -407,15 +502,22 @@ object InlineMarkdown {
             override fun transformedToOriginal(offset: Int): Int {
                 val transformed = offset.coerceIn(0, plainLength)
                 for (seg in segments) {
-                    if (transformed < seg.segment.start) return seg.rawContentStart
+                    val isLink = !seg.segment.linkUrl.isNullOrEmpty() || !seg.segment.wikiTarget.isNullOrEmpty()
+                    if (transformed < seg.segment.start) return seg.rawStart
+                    if (transformed == seg.segment.start && isLink) {
+                        return seg.rawStart
+                    }
                     if (transformed < seg.segment.end) {
                         return seg.rawContentStart + (transformed - seg.segment.start)
                     }
                     if (transformed == seg.segment.end) {
-                        return seg.rawContentStart + (transformed - seg.segment.start)
+                        return if (isLink) seg.rawEnd else seg.rawContentEnd
                     }
                 }
-                return segments.lastOrNull()?.rawContentEnd ?: parse.raw.length
+                return segments.lastOrNull()?.let { last ->
+                    val isLink = !last.segment.linkUrl.isNullOrEmpty() || !last.segment.wikiTarget.isNullOrEmpty()
+                    if (isLink) last.rawEnd else last.rawContentEnd
+                } ?: parse.raw.length
             }
         }
     }
