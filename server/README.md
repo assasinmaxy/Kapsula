@@ -20,6 +20,19 @@ chmod +x install.sh
 - `KAPSULA_DEV_MODE` — `1` выводит 6-значные коды подтверждения в лог при отсутствии SMTP (иначе без SMTP возвращается `503`).
 - `KAPSULA_SMTP_HOST`, `KAPSULA_SMTP_PORT`, `KAPSULA_SMTP_USER`, `KAPSULA_SMTP_PASSWORD`, `KAPSULA_SMTP_FROM`, `KAPSULA_SMTP_TLS` — настройки SMTP для кодов подтверждения и сброса пароля.
 - `KAPSULA_SERVER_TOKEN` — Bearer-токен для v1 self-hosted эндпоинтов (`/api/v1/*`).
+- `KAPSULA_AUTO_CAPTURE` — `1` (по умолчанию) автоматически добавляет первое подключившееся устройство в `data/allowed_vaults.txt`.
+- `KAPSULA_ALLOWED_VAULTS_FILE` — путь к файлу allowlist (по умолчанию `/data/allowed_vaults.txt`).
+
+## Список разрешённых устройств (`allowed_vaults.txt`)
+
+- Первое устройство, подключившееся с корректным `KAPSULA_SERVER_TOKEN`, **автоматически добавляется** в `data/allowed_vaults.txt` (при `KAPSULA_AUTO_CAPTURE=1`).
+- Все последующие устройства отклоняются с `HTTP 403`, пока вы не добавите их вручную.
+- Чтобы безопасно добавить второе устройство и не потерять данные существующих:
+  1. Попробуйте подключиться с нового устройства один раз.
+  2. Скопируйте его `vault_id` из логов: `docker compose logs kapsula-server`.
+  3. **Допишите** новую строку в конец `data/allowed_vaults.txt` (например: `<vault_id> # phone-2`), **не удаляя** существующие строки.
+  4. Файл перечитывается автоматически — перезапуск контейнера не требуется.
+- Удаление строки из `data/allowed_vaults.txt` только блокирует синхронизацию для этого устройства и **не удаляет** его зашифрованные данные с сервера.
 
 ## Админ-CLI
 

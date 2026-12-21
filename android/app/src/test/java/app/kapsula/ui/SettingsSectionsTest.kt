@@ -6,9 +6,12 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -275,5 +278,69 @@ class SettingsSectionsTest {
         assertNotNull(primaryClip)
         assertTrue(primaryClip!!.itemCount > 0)
         assertEquals(expectedKey, primaryClip.getItemAt(0).text.toString())
+    }
+
+    @Test
+    fun selfHostedTokenStartsEmptyAndGeneratePopulates43CharTokenAndCopyButton() {
+        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.serverToken = ""
+
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    importExport = importExport,
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Sync").performClick()
+
+        // Token field is empty and Copy button is hidden until a token exists
+        assertTrue(composeRule.onAllNodesWithTag(COPY_SERVER_TOKEN_BUTTON_TAG).fetchSemanticsNodes().isEmpty())
+
+        composeRule.onNodeWithTag(GENERATE_SERVER_TOKEN_BUTTON_TAG).performScrollTo().performClick()
+
+        // Copy button appears after generation
+        composeRule.onNodeWithTag(COPY_SERVER_TOKEN_BUTTON_TAG).performScrollTo().assertIsDisplayed().performClick()
+
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val primaryClip = clipboard.primaryClip
+        assertNotNull(primaryClip)
+        assertTrue(primaryClip!!.itemCount > 0)
+        val generatedToken = primaryClip.getItemAt(0).text.toString()
+        assertEquals(43, generatedToken.length)
+        assertTrue(Regex("^[A-Za-z0-9_-]{43}$").matches(generatedToken))
+        composeRule.onNodeWithTag(SERVER_TOKEN_FIELD_TAG).assertTextContains(generatedToken)
+    }
+
+    @Test
+    fun selfHostedSetupGuideStartsCollapsedAndExpandsOnTap() {
+        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    importExport = importExport,
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Sync").performClick()
+
+        // Setup guide starts collapsed
+        composeRule.onNodeWithTag(SERVER_SETUP_GUIDE_HEADER_TAG).performScrollTo().assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag(SERVER_SETUP_GUIDE_CONTENT_TAG).fetchSemanticsNodes().isEmpty())
+
+        // Expand setup guide
+        composeRule.onNodeWithTag(SERVER_SETUP_GUIDE_HEADER_TAG).performClick()
+        composeRule.onNodeWithTag(SERVER_SETUP_GUIDE_CONTENT_TAG).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("allowed_vaults.txt", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("KAPSULA_AUTO_CAPTURE=1", substring = true).performScrollTo().assertIsDisplayed()
     }
 }

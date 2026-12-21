@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Sync
@@ -33,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,11 +67,24 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.security.SecureRandom
+import java.util.Base64
 
 const val KAPSULA_GITHUB_URL = "https://github.com/assasinmaxy/Kapsula"
 const val KAPSULA_RELEASES_URL = "https://github.com/assasinmaxy/Kapsula/releases"
 
 internal const val BIOMETRY_ONLY_SWITCH_TAG = "biometry_only_switch"
+internal const val SERVER_TOKEN_FIELD_TAG = "server_token_field"
+internal const val GENERATE_SERVER_TOKEN_BUTTON_TAG = "generate_server_token_button"
+internal const val COPY_SERVER_TOKEN_BUTTON_TAG = "copy_server_token_button"
+internal const val SERVER_SETUP_GUIDE_HEADER_TAG = "server_setup_guide_header"
+internal const val SERVER_SETUP_GUIDE_CONTENT_TAG = "server_setup_guide_content"
+
+internal fun generateSecureServerToken(): String {
+    val bytes = ByteArray(32)
+    SecureRandom().nextBytes(bytes)
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+}
 
 enum class SettingsSection {
     SYNC,
@@ -256,8 +274,45 @@ internal fun SyncSettingsSection(
                     placeholder = { Text(stringResource(R.string.server_token_placeholder)) },
                     singleLine = true,
                     shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag(SERVER_TOKEN_FIELD_TAG)
                 )
+                Spacer(Modifier.height(KapsulaDimens.space1))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                ) {
+                    OutlinedButton(
+                        enabled = !busy,
+                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(KapsulaDimens.touchTarget)
+                            .testTag(GENERATE_SERVER_TOKEN_BUTTON_TAG),
+                        onClick = { onServerTokenChange(generateSecureServerToken()) }
+                    ) {
+                        Text(stringResource(R.string.server_token_generate))
+                    }
+                    if (serverToken.isNotEmpty()) {
+                        OutlinedButton(
+                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(KapsulaDimens.touchTarget)
+                                .testTag(COPY_SERVER_TOKEN_BUTTON_TAG),
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("Kapsula server token", serverToken))
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.server_token_copied),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        ) {
+                            Text(stringResource(R.string.server_token_copy))
+                        }
+                    }
+                }
                 Spacer(Modifier.height(KapsulaDimens.space2))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -367,6 +422,8 @@ internal fun SyncSettingsSection(
                 ) {
                     Text(stringResource(R.string.download_encrypted_db_server))
                 }
+                Spacer(Modifier.height(KapsulaDimens.space2))
+                SelfHostedSetupGuideCard()
             } else if (syncMode == CryptoManager.SYNC_MODE_CLOUD) {
                 CloudSyncPanel(
                     crypto = crypto,
@@ -878,6 +935,82 @@ internal fun AboutSettingsSection(
         }
 
         Spacer(Modifier.height(KapsulaDimens.space4))
+    }
+}
+
+@Composable
+internal fun SelfHostedSetupGuideCard(
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    KapsulaCard(modifier = modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2)
+                    .testTag(SERVER_SETUP_GUIDE_HEADER_TAG),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.server_setup_guide_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(KapsulaDimens.space2))
+                Icon(
+                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = KapsulaDimens.space3,
+                            end = KapsulaDimens.space3,
+                            bottom = KapsulaDimens.space3
+                        )
+                        .testTag(SERVER_SETUP_GUIDE_CONTENT_TAG),
+                    verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                ) {
+                    HairlineDivider()
+                    Text(
+                        text = stringResource(R.string.server_setup_guide_steps),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(KapsulaDimens.space2),
+                            verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space1)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.server_setup_guide_allowlist_title),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = stringResource(R.string.server_setup_guide_allowlist_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -72,6 +72,7 @@ Notes:
 
 - On your home network the phone and server must be on the same Wi-Fi/LAN. To sync from anywhere, forward the chosen port on your router to the server, or use a VPN like Tailscale/WireGuard.
 - Plain `http://` between your devices is fine on a trusted home network. For access over the internet, put the server behind a reverse proxy with HTTPS (nginx/Caddy/Traefik) and use the `https://` URL in the app.
+- **Device allowlist (`data/allowed_vaults.txt`):** the first device that connects with your token is automatically added (`KAPSULA_AUTO_CAPTURE=1` by default). Subsequent devices receive HTTP 403 until you add them manually: try connecting once, copy the device's `vault_id` from `docker compose logs kapsula-server`, and **append** a line like `<vault_id> # phone-2` to `data/allowed_vaults.txt` without deleting existing lines (reloads automatically, no restart needed). Removing a line only blocks sync for that device and does not delete encrypted data from the server.
 
 ### Optional: cloud mode with user accounts (email registration)
 

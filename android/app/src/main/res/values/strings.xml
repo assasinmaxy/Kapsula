@@ -156,6 +156,13 @@
     <string name="server_url_placeholder">http://192.168.1.10:8080</string>
     <string name="server_token_label">Server token (optional)</string>
     <string name="server_token_placeholder">Bearer token if the server requires one</string>
+    <string name="server_token_generate">Generate</string>
+    <string name="server_token_copy">Copy</string>
+    <string name="server_token_copied">Token copied to clipboard</string>
+    <string name="server_setup_guide_title">How to set up your own server</string>
+    <string name="server_setup_guide_steps">1. Requirements: a Linux server or home PC with Docker and Docker Compose.\n2. Copy the server/ folder from the Kapsula repository and create or edit .env (or docker-compose.yml).\n3. Set KAPSULA_SERVER_TOKEN to the strong token generated above (use the Copy button).\n4. Start the server: docker compose up -d\n5. Forward the port on your router (or place the server behind a reverse proxy with HTTPS) and enter http://YOUR_HOST:PORT (or https://...) in the Server URL field above.</string>
+    <string name="server_setup_guide_allowlist_title">Important: device allowlist &amp; adding more devices</string>
+    <string name="server_setup_guide_allowlist_body">• The first device that connects with your token is automatically added to data/allowed_vaults.txt (KAPSULA_AUTO_CAPTURE=1 by default).\n• All subsequent devices are rejected with HTTP 403 until you add them manually.\n• To safely add another device without losing existing data: try connecting once from the new device, copy its vault_id from server logs (docker compose logs kapsula-server), and append a new line to data/allowed_vaults.txt (for example: &lt;vault_id&gt; # phone-2). Do NOT delete existing lines. The file reloads automatically — no restart needed.\n• Removing a line only blocks syncing for that device; it does NOT delete encrypted data from the server.</string>
     <string name="test_connection">Test</string>
     <string name="testing_connection">Testing...</string>
     <string name="connection_ok">Connection successful</string>
