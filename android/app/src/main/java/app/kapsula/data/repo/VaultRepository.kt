@@ -1708,12 +1708,15 @@ class VaultRepository(
         return result
     }
 
+    @androidx.annotation.VisibleForTesting
+    internal var testSelfHostedBaseUrlOverride: String? = null
+
     private suspend fun syncSelfHostedV1(): Result<Unit> {
         if (!crypto.syncEnabled || crypto.serverUrl.isBlank() || !crypto.hasMasterKey()) {
             return Result.success(Unit)
         }
         return runCatching {
-            val baseUrl = normalizeServerUrl(crypto.serverUrl)
+            val baseUrl = testSelfHostedBaseUrlOverride ?: normalizeServerUrl(crypto.serverUrl)
             if (baseUrl.isEmpty()) error(context.getString(R.string.err_enter_server_url))
             serverPolicyError(baseUrl)?.let { error(it) }
             val vaultId = crypto.getVaultId()

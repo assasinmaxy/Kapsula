@@ -62,7 +62,6 @@ class TrashNoteViewerUiTest {
     fun tearDown() {
         OpenSslCrypto.activeIterations = OpenSslCrypto.DEFAULT_ITERATIONS
         runCatching { composeRule.waitForIdle() }
-        db.close()
     }
 
     @Test

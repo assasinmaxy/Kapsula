@@ -465,6 +465,7 @@ class CloudSyncClientTest {
         crypto.syncMode = CryptoManager.SYNC_MODE_SELF
         crypto.syncEnabled = true
         crypto.serverUrl = "http://127.0.0.1:${server.port}"
+        repo.testSelfHostedBaseUrlOverride = "http://127.0.0.1:${server.port}"
 
         val note = repo.createNote(null, "V1 Note", "Body")
         val att = repo.addImageAttachment(
