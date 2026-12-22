@@ -284,7 +284,7 @@ class VaultRepository(
     }
 
     suspend fun renameFolder(folderId: String, newName: String) = withContext(Dispatchers.IO) {
-        val existing = dao.getFolderById(folderId) ?: return@withContext
+        val existing = dao.getFolderById(folderId)?.takeIf { !it.deleted } ?: return@withContext
         val trimmed = newName.trim().ifEmpty { return@withContext }
         dao.upsertFolder(
             existing.copy(

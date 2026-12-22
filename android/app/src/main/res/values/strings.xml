@@ -92,6 +92,7 @@
     <string name="new_note">New note</string>
     <string name="new_folder">New folder</string>
     <string name="folder_name_label">Folder name</string>
+    <string name="rename_folder_cd">Rename folder</string>
     <string name="note_title_label">Title</string>
     <string name="delete_folder_title">Delete folder?</string>
     <string name="delete_folder_message">Folder "%1$s" and all of its contents will be deleted.</string>

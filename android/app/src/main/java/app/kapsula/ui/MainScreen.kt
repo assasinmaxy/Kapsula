@@ -23,6 +23,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
@@ -79,12 +82,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.kapsula.R
@@ -98,6 +106,11 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+internal object MainScreenTestTags {
+    const val FOLDER_TITLE_TEXT = "folder_title_text"
+    const val FOLDER_TITLE_INPUT = "folder_title_input"
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -147,8 +160,26 @@ fun MainScreen(
     var searchResults by remember { mutableStateOf<List<NoteItem>>(emptyList()) }
     val searchFocusRequester = remember { FocusRequester() }
     val newNoteFocusRequester = remember { FocusRequester() }
+    val folderNameFocusRequester = remember { FocusRequester() }
+    var editingFolderName by remember(currentFolderId) { mutableStateOf(false) }
+    var editingFolderDraft by remember(currentFolderId) { mutableStateOf("") }
+    var folderEditorHadFocus by remember(currentFolderId) { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var newNoteTitle by remember { mutableStateOf("") }
+
+    LaunchedEffect(editingFolderName) {
+        if (editingFolderName) {
+            folderEditorHadFocus = false
+            runCatching { folderNameFocusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(currentFolderId, searchActive, showTagsView, activeTagFilter, showFavoritesOnly) {
+        if (searchActive || showTagsView || !activeTagFilter.isNullOrBlank() || showFavoritesOnly) {
+            editingFolderName = false
+            folderEditorHadFocus = false
+        }
+    }
 
     LaunchedEffect(searchActive) {
         if (searchActive) searchFocusRequester.requestFocus()
@@ -258,8 +289,40 @@ fun MainScreen(
         }
     }
 
-    BackHandler(enabled = searchActive || showTagsView || !activeTagFilter.isNullOrBlank() || showFavoritesOnly || currentFolderId != null) {
+    fun startFolderRename() {
+        val folder = currentFolder ?: return
+        editingFolderDraft = folder.name
+        folderEditorHadFocus = false
+        editingFolderName = true
+    }
+
+    fun cancelFolderRename() {
+        editingFolderName = false
+        folderEditorHadFocus = false
+        editingFolderDraft = currentFolder?.name.orEmpty()
+    }
+
+    fun commitFolderRename() {
+        val folder = currentFolder ?: run {
+            editingFolderName = false
+            folderEditorHadFocus = false
+            return
+        }
+        val trimmed = editingFolderDraft.trim()
+        editingFolderName = false
+        folderEditorHadFocus = false
+        if (trimmed.isNotEmpty() && trimmed != folder.name) {
+            currentFolder = folder.copy(name = trimmed)
+            scope.launch {
+                repo.renameFolder(folder.id, trimmed)
+                currentFolder = repo.getFolder(folder.id)
+            }
+        }
+    }
+
+    BackHandler(enabled = editingFolderName || searchActive || showTagsView || !activeTagFilter.isNullOrBlank() || showFavoritesOnly || currentFolderId != null) {
         when {
+            editingFolderName -> cancelFolderRename()
             searchActive -> {
                 searchActive = false
                 searchQuery = ""
@@ -329,6 +392,11 @@ fun MainScreen(
                     titleContentColor = MaterialTheme.colorScheme.onBackground
                 ),
                 title = {
+                    val canRenameCurrentFolder = currentFolderId != null &&
+                        currentFolder != null &&
+                        !showTagsView &&
+                        activeTagFilter.isNullOrBlank() &&
+                        !showFavoritesOnly
                     if (searchActive) {
                         TextField(
                             value = searchQuery,
@@ -345,6 +413,50 @@ fun MainScreen(
                                 .fillMaxWidth()
                                 .focusRequester(searchFocusRequester)
                         )
+                    } else if (editingFolderName && canRenameCurrentFolder) {
+                        val colors = MaterialTheme.colorScheme
+                        BasicTextField(
+                            value = editingFolderDraft,
+                            onValueChange = { editingFolderDraft = it },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { commitFolderRename() }
+                            ),
+                            textStyle = MaterialTheme.typography.titleLarge.copy(
+                                color = colors.onBackground
+                            ),
+                            cursorBrush = SolidColor(colors.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(folderNameFocusRequester)
+                                .onFocusChanged { state ->
+                                    if (state.isFocused) {
+                                        folderEditorHadFocus = true
+                                    } else if (folderEditorHadFocus && editingFolderName) {
+                                        commitFolderRename()
+                                    }
+                                }
+                                .testTag(MainScreenTestTags.FOLDER_TITLE_INPUT)
+                                .semantics {
+                                    contentDescription = context.getString(R.string.rename_folder_cd)
+                                },
+                            decorationBox = { inner ->
+                                Box {
+                                    if (editingFolderDraft.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.folder_name_label),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = colors.onSurfaceVariant
+                                        )
+                                    }
+                                    inner()
+                                }
+                            }
+                        )
                     } else {
                         Text(
                             when {
@@ -356,12 +468,29 @@ fun MainScreen(
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleLarge
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = if (canRenameCurrentFolder) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
+                                    .clickable { startFolderRename() }
+                                    .padding(vertical = 4.dp)
+                                    .testTag(MainScreenTestTags.FOLDER_TITLE_TEXT)
+                            } else {
+                                Modifier
+                            }
                         )
                     }
                 },
                 navigationIcon = {
-                    if (searchActive) {
+                    if (editingFolderName) {
+                        IconButton(onClick = { cancelFolderRename() }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.cancel)
+                            )
+                        }
+                    } else if (searchActive) {
                         IconButton(onClick = {
                             searchActive = false
                             searchQuery = ""
@@ -397,7 +526,11 @@ fun MainScreen(
                     }
                 },
                 actions = {
-                    if (searchActive) {
+                    if (editingFolderName) {
+                        IconButton(onClick = { commitFolderRename() }) {
+                            Icon(Icons.Default.Check, contentDescription = stringResource(R.string.save))
+                        }
+                    } else if (searchActive) {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
                                 Icon(Icons.Default.Close, contentDescription = stringResource(R.string.clear))

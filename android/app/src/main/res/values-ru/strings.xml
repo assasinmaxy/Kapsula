@@ -92,6 +92,7 @@
     <string name="new_note">Новая заметка</string>
     <string name="new_folder">Новая папка</string>
     <string name="folder_name_label">Название папки</string>
+    <string name="rename_folder_cd">Переименовать папку</string>
     <string name="note_title_label">Заголовок</string>
     <string name="delete_folder_title">Удалить папку?</string>
     <string name="delete_folder_message">Папка «%1$s» и всё её содержимое будут удалены.</string>
