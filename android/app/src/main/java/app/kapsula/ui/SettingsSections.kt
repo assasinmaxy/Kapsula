@@ -7,24 +7,31 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -40,6 +47,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -60,6 +68,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.kapsula.R
 import app.kapsula.crypto.CryptoManager
+import app.kapsula.data.ServerUrlPolicy
 import app.kapsula.data.repo.VaultRepository
 import app.kapsula.security.SecureSession
 import app.kapsula.sync.SyncWorker
@@ -74,11 +83,18 @@ const val KAPSULA_GITHUB_URL = "https://github.com/assasinmaxy/Kapsula"
 const val KAPSULA_RELEASES_URL = "https://github.com/assasinmaxy/Kapsula/releases"
 
 internal const val BIOMETRY_ONLY_SWITCH_TAG = "biometry_only_switch"
+internal const val SERVER_HOST_FIELD_TAG = "server_host_field"
+internal const val SERVER_PORT_FIELD_TAG = "server_port_field"
 internal const val SERVER_TOKEN_FIELD_TAG = "server_token_field"
 internal const val GENERATE_SERVER_TOKEN_BUTTON_TAG = "generate_server_token_button"
 internal const val COPY_SERVER_TOKEN_BUTTON_TAG = "copy_server_token_button"
 internal const val SERVER_SETUP_GUIDE_HEADER_TAG = "server_setup_guide_header"
 internal const val SERVER_SETUP_GUIDE_CONTENT_TAG = "server_setup_guide_content"
+internal const val DECRYPT_GUIDE_HEADER_TAG = "decrypt_guide_header"
+internal const val DECRYPT_GUIDE_CONTENT_TAG = "decrypt_guide_content"
+internal const val DECRYPT_COMMAND_BOX_TAG = "decrypt_command_box"
+internal const val DECRYPT_COMMAND_TEXT_TAG = "decrypt_command_text"
+internal const val COPY_DECRYPT_COMMAND_BUTTON_TAG = "copy_decrypt_command_button"
 
 internal fun generateSecureServerToken(): String {
     val bytes = ByteArray(32)
@@ -177,8 +193,10 @@ internal fun SyncSettingsSection(
     onSyncModeChange: (String) -> Unit,
     syncEnabled: Boolean,
     onSyncEnabledChange: (Boolean) -> Unit,
-    serverUrl: String,
-    onServerUrlChange: (String) -> Unit,
+    serverHost: String,
+    onServerHostChange: (String) -> Unit,
+    serverPort: String,
+    onServerPortChange: (String) -> Unit,
     serverToken: String,
     onServerTokenChange: (String) -> Unit,
     connectionStatus: String?,
@@ -257,14 +275,74 @@ internal fun SyncSettingsSection(
                     }
                 }
                 Spacer(Modifier.height(KapsulaDimens.space2))
-                OutlinedTextField(
-                    value = serverUrl,
-                    onValueChange = onServerUrlChange,
-                    label = { Text(stringResource(R.string.server_url_label)) },
-                    placeholder = { Text(stringResource(R.string.server_url_placeholder)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                    modifier = Modifier.fillMaxWidth()
+                val resolvedServerUrl = ServerUrlPolicy.buildSelfHostedServerUrl(serverHost, serverPort)
+                val portValid = ServerUrlPolicy.isValidSelfHostedPort(serverPort)
+                fun resolveAndNormalizeServerUrl(): String? {
+                    if (!ServerUrlPolicy.isValidSelfHostedPort(serverPort)) {
+                        onConnectionStatusChange(
+                            context.getString(
+                                R.string.error_prefix,
+                                context.getString(R.string.err_invalid_server_port)
+                            )
+                        )
+                        return null
+                    }
+                    val built = ServerUrlPolicy.buildSelfHostedServerUrl(serverHost, serverPort)
+                    if (built.isEmpty()) {
+                        onConnectionStatusChange(
+                            context.getString(
+                                R.string.error_prefix,
+                                context.getString(R.string.err_enter_server_url)
+                            )
+                        )
+                        return null
+                    }
+                    val normalizedFields = ServerUrlPolicy.parseSelfHostedServerUrl(built)
+                    if (normalizedFields.host != serverHost) {
+                        onServerHostChange(normalizedFields.host)
+                    }
+                    if (normalizedFields.port != serverPort) {
+                        onServerPortChange(normalizedFields.port)
+                    }
+                    return built
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                ) {
+                    OutlinedTextField(
+                        value = serverHost,
+                        onValueChange = onServerHostChange,
+                        label = { Text(stringResource(R.string.server_host_label)) },
+                        placeholder = { Text(stringResource(R.string.server_host_placeholder)) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(SERVER_HOST_FIELD_TAG)
+                    )
+                    OutlinedTextField(
+                        value = serverPort,
+                        onValueChange = { value ->
+                            onServerPortChange(value.filter { it.isDigit() }.take(5))
+                        },
+                        label = { Text(stringResource(R.string.server_port_label)) },
+                        placeholder = { Text(ServerUrlPolicy.DEFAULT_SELF_HOSTED_PORT.toString()) },
+                        isError = !portValid,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        modifier = Modifier
+                            .width(108.dp)
+                            .testTag(SERVER_PORT_FIELD_TAG)
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stringResource(R.string.server_https_hint, ServerUrlPolicy.DEFAULT_SELF_HOSTED_PORT),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = KapsulaDimens.space1)
                 )
                 Spacer(Modifier.height(KapsulaDimens.space2))
                 OutlinedTextField(
@@ -323,9 +401,10 @@ internal fun SyncSettingsSection(
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                         modifier = Modifier.weight(1f).height(KapsulaDimens.touchTarget),
                         onClick = {
+                            val builtUrl = resolveAndNormalizeServerUrl() ?: return@OutlinedButton
                             scope.launch {
                                 onConnectionStatusChange(context.getString(R.string.testing_connection))
-                                repo.testConnection(serverUrl, serverToken)
+                                repo.testConnection(builtUrl, serverToken)
                                     .onSuccess { onConnectionStatusChange(it) }
                                     .onFailure {
                                         onConnectionStatusChange(context.getString(R.string.error_prefix, it.message ?: ""))
@@ -340,16 +419,17 @@ internal fun SyncSettingsSection(
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                         modifier = Modifier.weight(1f).height(KapsulaDimens.touchTarget),
                         onClick = {
-                            val policyError = repo.serverUrlPolicyError(serverUrl)
+                            val builtUrl = resolveAndNormalizeServerUrl() ?: return@Button
+                            val policyError = repo.serverUrlPolicyError(builtUrl)
                             if (policyError != null) {
                                 onConnectionStatusChange(context.getString(R.string.error_prefix, policyError))
                                 return@Button
                             }
                             crypto.syncMode = CryptoManager.SYNC_MODE_SELF
                             crypto.syncEnabled = syncEnabled
-                            crypto.serverUrl = serverUrl
+                            crypto.serverUrl = builtUrl
                             crypto.serverToken = serverToken
-                            if (syncEnabled && serverUrl.isNotBlank()) {
+                            if (syncEnabled && builtUrl.isNotBlank()) {
                                 SyncWorker.schedulePeriodic(context)
                                 repo.scheduleSync()
                             }
@@ -365,11 +445,12 @@ internal fun SyncSettingsSection(
                 }
                 Spacer(Modifier.height(KapsulaDimens.space2))
                 OutlinedButton(
-                    enabled = !busy && serverUrl.isNotBlank(),
+                    enabled = !busy && resolvedServerUrl.isNotBlank(),
                     shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                     modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
                     onClick = {
-                        val policyError = repo.serverUrlPolicyError(serverUrl)
+                        val builtUrl = resolveAndNormalizeServerUrl() ?: return@OutlinedButton
+                        val policyError = repo.serverUrlPolicyError(builtUrl)
                         if (policyError != null) {
                             onConnectionStatusChange(context.getString(R.string.error_prefix, policyError))
                             return@OutlinedButton
@@ -378,7 +459,7 @@ internal fun SyncSettingsSection(
                         crypto.syncMode = CryptoManager.SYNC_MODE_SELF
                         crypto.syncEnabled = true
                         onSyncEnabledChange(true)
-                        crypto.serverUrl = serverUrl
+                        crypto.serverUrl = builtUrl
                         crypto.serverToken = serverToken
                         scope.launch {
                             repo.syncNow()
@@ -401,14 +482,15 @@ internal fun SyncSettingsSection(
                 )
                 Spacer(Modifier.height(KapsulaDimens.space2))
                 OutlinedButton(
-                    enabled = !busy && serverUrl.isNotBlank(),
+                    enabled = !busy && resolvedServerUrl.isNotBlank(),
                     shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                     modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
                     onClick = {
+                        val builtUrl = resolveAndNormalizeServerUrl() ?: return@OutlinedButton
                         onBusyChange(true)
                         onConnectionStatusChange(context.getString(R.string.downloading_db))
                         scope.launch {
-                            repo.downloadEncryptedDbFromServer(serverUrl, serverToken)
+                            repo.downloadEncryptedDbFromServer(builtUrl, serverToken)
                                 .onSuccess { bytes ->
                                     onConnectionStatusChange(null)
                                     onLaunchSaveEncryptedDb(bytes)
@@ -482,12 +564,7 @@ internal fun SyncSettingsSection(
                 Text(stringResource(R.string.import_encrypted_db_local))
             }
             Spacer(Modifier.height(KapsulaDimens.space2))
-            Text(
-                stringResource(R.string.openssl_decrypt_hint),
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = KapsulaDimens.space1)
-            )
+            DecryptWithoutAppNote()
         }
         Spacer(Modifier.height(KapsulaDimens.space4))
     }
@@ -939,74 +1016,162 @@ internal fun AboutSettingsSection(
 }
 
 @Composable
-internal fun SelfHostedSetupGuideCard(
-    modifier: Modifier = Modifier
+internal fun CollapsibleNote(
+    title: String,
+    headerTestTag: String,
+    contentTestTag: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
 
-    KapsulaCard(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(horizontal = KapsulaDimens.space1, vertical = 8.dp)
+                .testTag(headerTestTag),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = mutedColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall,
+                color = mutedColor
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2)
-                    .testTag(SERVER_SETUP_GUIDE_HEADER_TAG),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .height(IntrinsicSize.Min)
+                    .padding(start = 10.dp, end = KapsulaDimens.space1, top = 2.dp, bottom = 8.dp)
+                    .testTag(contentTestTag)
             ) {
-                Text(
-                    text = stringResource(R.string.server_setup_guide_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(Modifier.width(KapsulaDimens.space2))
-                Icon(
-                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            AnimatedVisibility(visible = expanded) {
-                Column(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = KapsulaDimens.space3,
-                            end = KapsulaDimens.space3,
-                            bottom = KapsulaDimens.space3
-                        )
-                        .testTag(SERVER_SETUP_GUIDE_CONTENT_TAG),
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.outlineVariant)
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
                 ) {
-                    HairlineDivider()
+                    content()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SelfHostedSetupGuideCard(
+    modifier: Modifier = Modifier
+) {
+    CollapsibleNote(
+        title = stringResource(R.string.server_setup_guide_title),
+        headerTestTag = SERVER_SETUP_GUIDE_HEADER_TAG,
+        contentTestTag = SERVER_SETUP_GUIDE_CONTENT_TAG,
+        modifier = modifier
+    ) {
+        Text(
+            text = stringResource(R.string.server_setup_guide_steps),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.server_setup_guide_allowlist_title),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = stringResource(R.string.server_setup_guide_allowlist_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+internal fun DecryptWithoutAppNote(
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val command = stringResource(R.string.openssl_decrypt_command)
+
+    CollapsibleNote(
+        title = stringResource(R.string.openssl_decrypt_title),
+        headerTestTag = DECRYPT_GUIDE_HEADER_TAG,
+        contentTestTag = DECRYPT_GUIDE_CONTENT_TAG,
+        modifier = modifier
+    ) {
+        Text(
+            text = stringResource(R.string.openssl_decrypt_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Surface(
+            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(DECRYPT_COMMAND_BOX_TAG)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(KapsulaDimens.space2)
+            ) {
+                SelectionContainer {
                     Text(
-                        text = stringResource(R.string.server_setup_guide_steps),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = command,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(DECRYPT_COMMAND_TEXT_TAG)
                     )
-                    Surface(
-                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(KapsulaDimens.space2),
-                            verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space1)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.server_setup_guide_allowlist_title),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                            Text(
-                                text = stringResource(R.string.server_setup_guide_allowlist_body),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(
+                        modifier = Modifier.testTag(COPY_DECRYPT_COMMAND_BUTTON_TAG),
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Kapsula decrypt command", command))
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.decrypt_command_copied),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.decrypt_command_copy),
+                            style = MaterialTheme.typography.labelMedium
+                        )
                     }
                 }
             }

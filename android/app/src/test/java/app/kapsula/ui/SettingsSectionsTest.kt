@@ -343,4 +343,103 @@ class SettingsSectionsTest {
         composeRule.onNodeWithText("allowed_vaults.txt", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("KAPSULA_AUTO_CAPTURE=1", substring = true).performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun selfHostedSavesSeparateHostAndEmptyPortAsHttpsDefaultPort() {
+        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.serverUrl = ""
+
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    importExport = importExport,
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Sync").performClick()
+
+        composeRule.onNodeWithTag(SERVER_HOST_FIELD_TAG)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performTextInput("192.168.1.50")
+        composeRule.onNodeWithTag(SERVER_PORT_FIELD_TAG)
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithText("Save").performScrollTo().performClick()
+
+        assertEquals("https://192.168.1.50:443", crypto.serverUrl)
+    }
+
+    @Test
+    fun selfHostedSavesCustomPortAndStripsPastedHttpScheme() {
+        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.serverUrl = ""
+
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    importExport = importExport,
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Sync").performClick()
+
+        composeRule.onNodeWithTag(SERVER_HOST_FIELD_TAG)
+            .performScrollTo()
+            .performTextInput("http://notes.example.com")
+        composeRule.onNodeWithTag(SERVER_PORT_FIELD_TAG)
+            .performScrollTo()
+            .performTextInput("8443")
+
+        composeRule.onNodeWithText("Save").performScrollTo().performClick()
+
+        assertEquals("https://notes.example.com:8443", crypto.serverUrl)
+        composeRule.onNodeWithTag(SERVER_HOST_FIELD_TAG).assertTextContains("notes.example.com")
+        composeRule.onNodeWithTag(SERVER_PORT_FIELD_TAG).assertTextContains("8443")
+    }
+
+    @Test
+    fun decryptWithoutAppNoteExpandsAndCopiesShellCommandToClipboard() {
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    importExport = importExport,
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Sync").performClick()
+
+        // Starts collapsed
+        composeRule.onNodeWithTag(DECRYPT_GUIDE_HEADER_TAG).performScrollTo().assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag(DECRYPT_GUIDE_CONTENT_TAG).fetchSemanticsNodes().isEmpty())
+
+        // Expand note
+        composeRule.onNodeWithTag(DECRYPT_GUIDE_HEADER_TAG).performClick()
+        composeRule.onNodeWithTag(DECRYPT_GUIDE_CONTENT_TAG).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(DECRYPT_COMMAND_BOX_TAG).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(DECRYPT_COMMAND_TEXT_TAG).assertIsDisplayed()
+
+        // Copy command
+        composeRule.onNodeWithTag(COPY_DECRYPT_COMMAND_BUTTON_TAG).performScrollTo().performClick()
+
+        val expectedCommand = context.getString(app.kapsula.R.string.openssl_decrypt_command)
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val primaryClip = clipboard.primaryClip
+        assertNotNull(primaryClip)
+        assertTrue(primaryClip!!.itemCount > 0)
+        assertEquals(expectedCommand, primaryClip.getItemAt(0).text.toString())
+    }
 }

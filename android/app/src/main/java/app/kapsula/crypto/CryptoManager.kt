@@ -464,19 +464,12 @@ class CryptoManager(
         set(value) = prefs.edit().putBoolean(KEY_SYNC_ENABLED, value).apply()
 
     var serverUrl: String
-        get() = prefs.getString(KEY_SERVER_URL, "") ?: ""
+        get() {
+            val saved = prefs.getString(KEY_SERVER_URL, "") ?: ""
+            return if (saved.isBlank()) "" else app.kapsula.data.ServerUrlPolicy.normalizeSelfHostedUrl(saved)
+        }
         set(value) {
-            val trimmed = value.trim().trimEnd('/')
-            val normalized = if (trimmed.isNotEmpty() &&
-                !trimmed.startsWith("http://", ignoreCase = true) &&
-                !trimmed.startsWith("https://", ignoreCase = true)
-            ) {
-                val host = trimmed.substringBefore('/').substringBefore(':').lowercase()
-                val scheme = if (app.kapsula.data.ServerUrlPolicy.isLocalHostName(host)) "http" else "https"
-                "$scheme://$trimmed"
-            } else {
-                trimmed
-            }
+            val normalized = app.kapsula.data.ServerUrlPolicy.normalizeSelfHostedUrl(value)
             prefs.edit().putString(KEY_SERVER_URL, normalized).apply()
         }
 

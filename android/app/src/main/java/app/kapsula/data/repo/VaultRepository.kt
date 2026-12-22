@@ -1647,18 +1647,8 @@ class VaultRepository(
             }
         }
 
-    private fun normalizeServerUrl(raw: String): String {
-        val trimmed = raw.trim().trimEnd('/')
-        if (trimmed.isEmpty()) return ""
-        if (trimmed.startsWith("http://", ignoreCase = true) ||
-            trimmed.startsWith("https://", ignoreCase = true)
-        ) {
-            return trimmed
-        }
-        val host = trimmed.substringBefore('/').substringBefore(':').lowercase()
-        val scheme = if (ServerUrlPolicy.isLocalHostName(host)) "http" else "https"
-        return "$scheme://$trimmed"
-    }
+    private fun normalizeServerUrl(raw: String): String =
+        ServerUrlPolicy.normalizeSelfHostedUrl(raw)
 
     /** Returns null when the URL satisfies the cleartext policy, otherwise a
      *  user-facing error. Guards every sync/download request against plain HTTP
@@ -1723,7 +1713,8 @@ class VaultRepository(
             return Result.success(Unit)
         }
         return runCatching {
-            val baseUrl = crypto.serverUrl
+            val baseUrl = normalizeServerUrl(crypto.serverUrl)
+            if (baseUrl.isEmpty()) error(context.getString(R.string.err_enter_server_url))
             serverPolicyError(baseUrl)?.let { error(it) }
             val vaultId = crypto.getVaultId()
 

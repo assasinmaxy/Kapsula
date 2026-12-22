@@ -917,7 +917,8 @@ class KapsulaUiTest {
 
         // Server token field is offered (optional) for servers that require Bearer auth
         composeRule.onNodeWithText("Server token (optional)").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Server URL or IP").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Server IP or host").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Port").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("Security").performClick()

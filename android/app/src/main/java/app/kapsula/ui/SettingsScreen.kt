@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.kapsula.R
 import app.kapsula.crypto.CryptoManager
+import app.kapsula.data.ServerUrlPolicy
 import app.kapsula.data.repo.VaultRepository
 import app.kapsula.export.ImportExportManager
 import app.kapsula.export.SafeFileSaver
@@ -57,7 +58,9 @@ fun SettingsScreen(
 
     var syncMode by remember { mutableStateOf(crypto.syncMode) }
     var syncEnabled by remember { mutableStateOf(crypto.syncEnabled) }
-    var serverUrl by remember { mutableStateOf(crypto.serverUrl) }
+    val initialServerAddress = remember { ServerUrlPolicy.parseSelfHostedServerUrl(crypto.serverUrl) }
+    var serverHost by remember { mutableStateOf(initialServerAddress.host) }
+    var serverPort by remember { mutableStateOf(initialServerAddress.port) }
     var serverToken by remember { mutableStateOf(crypto.serverToken) }
     var biometricEnabled by remember { mutableStateOf(crypto.biometricEnabled) }
     var biometryOnly by remember { mutableStateOf(crypto.biometryOnly) }
@@ -257,8 +260,10 @@ fun SettingsScreen(
                     onSyncModeChange = { syncMode = it },
                     syncEnabled = syncEnabled,
                     onSyncEnabledChange = { syncEnabled = it },
-                    serverUrl = serverUrl,
-                    onServerUrlChange = { serverUrl = it },
+                    serverHost = serverHost,
+                    onServerHostChange = { serverHost = it },
+                    serverPort = serverPort,
+                    onServerPortChange = { serverPort = it },
                     serverToken = serverToken,
                     onServerTokenChange = { serverToken = it },
                     connectionStatus = connectionStatus,

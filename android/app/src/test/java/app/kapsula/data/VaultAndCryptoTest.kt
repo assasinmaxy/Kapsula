@@ -87,7 +87,7 @@ class VaultAndCryptoTest {
         assertTrue(crypto.verifyPin("1234", nowMs = baseTime + 35_000L))
 
         crypto.serverUrl = "192.168.1.10:8080/"
-        assertEquals("http://192.168.1.10:8080", crypto.serverUrl)
+        assertEquals("https://192.168.1.10:8080", crypto.serverUrl)
     }
 
     @Test
