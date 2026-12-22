@@ -243,6 +243,25 @@ class VaultRepository(
         }
     }
 
+    /** Returns a note decrypted regardless of its deleted flag (for read-only viewing in Trash). */
+    suspend fun getNoteIncludingDeleted(id: String): NoteItem? = withContext(Dispatchers.IO) {
+        val untitled = context.getString(R.string.untitled)
+        dao.getNoteById(id)?.let {
+            NoteItem(
+                id = it.id,
+                folderId = it.folderId,
+                title = safeDecrypt(it.encryptedTitle, untitled),
+                content = safeDecrypt(it.encryptedContent, ""),
+                createdAt = it.createdAt,
+                updatedAt = it.updatedAt,
+                version = it.version,
+                pinned = it.pinned,
+                favorite = it.favorite,
+                readOnly = it.readOnly
+            )
+        }
+    }
+
     suspend fun createFolder(parentId: String?, name: String): FolderItem = withContext(Dispatchers.IO) {
         val trimmed = name.trim().ifEmpty { context.getString(R.string.new_folder) }
         val depth = if (parentId == null) {
@@ -993,6 +1012,21 @@ class VaultRepository(
                 createdAt = it.createdAt
             )
         }
+    }
+
+    /** Returns all attachments for a note including soft-deleted ones (for read-only Trash preview). */
+    suspend fun getAllAttachmentsForNote(noteId: String): List<AttachmentItem> = withContext(Dispatchers.IO) {
+        dao.getAllAttachmentsForNote(noteId)
+            .sortedBy { it.createdAt }
+            .map {
+                AttachmentItem(
+                    id = it.id,
+                    noteId = it.noteId,
+                    mimeType = decryptMimeType(it.mimeType),
+                    fileName = safeDecrypt(it.encryptedFileName, "image.jpg"),
+                    createdAt = it.createdAt
+                )
+            }
     }
 
     /** Blocking variant used by the non-exported content provider on its worker thread. */

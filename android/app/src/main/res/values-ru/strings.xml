@@ -261,6 +261,8 @@
     <string name="trash_empty_confirm_title">Очистить корзину?</string>
     <string name="trash_empty_confirm_message">Все объекты в корзине будут удалены безвозвратно. Это действие нельзя отменить.</string>
     <string name="trash_emptied">Корзина очищена (объектов: %1$d)</string>
+    <string name="trash_note_viewer_title">Удалённая заметка</string>
+    <string name="trash_note_not_found">Заметка больше недоступна</string>
     <string name="search_no_results_title">Ничего не найдено</string>
     <string name="note_screen_title">Заметка</string>
     <string name="edit_note">Редактировать</string>

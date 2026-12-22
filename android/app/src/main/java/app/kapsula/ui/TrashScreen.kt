@@ -1,5 +1,7 @@
 package app.kapsula.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -45,17 +47,21 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -67,6 +73,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import app.kapsula.R
+import app.kapsula.data.repo.AttachmentItem
+import app.kapsula.data.repo.NoteItem
 import app.kapsula.data.repo.VaultRepository
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -91,6 +99,16 @@ fun TrashScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var entryToPurge by remember { mutableStateOf<VaultRepository.TrashEntry?>(null) }
     var showEmptyConfirm by remember { mutableStateOf(false) }
+    var viewingNoteId by rememberSaveable(currentTrashFolderId) { mutableStateOf<String?>(null) }
+
+    viewingNoteId?.let { noteId ->
+        TrashNoteViewerScreen(
+            repo = repo,
+            noteId = noteId,
+            onBack = { viewingNoteId = null }
+        )
+        return
+    }
 
     val breadcrumbs by produceState<List<VaultRepository.TrashFolderCrumb>>(
         initialValue = emptyList(),
@@ -263,7 +281,11 @@ fun TrashScreen(
                             onRestore = { restore(entry) },
                             onPurge = { entryToPurge = entry },
                             onClick = {
-                                if (entry.isFolder) onOpenTrashFolder(entry.id)
+                                if (entry.isFolder) {
+                                    onOpenTrashFolder(entry.id)
+                                } else {
+                                    viewingNoteId = entry.id
+                                }
                             }
                         )
                     }
@@ -552,3 +574,143 @@ private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
     this.then(
         Modifier.pointerInput(onClick) { detectTapGestures { onClick() } }
     )
+
+/**
+ * Strictly read-only viewer for a trashed note. Reuses [PreviewContent] so deleted
+ * notes render the same way as active notes in view mode, with no editing controls
+ * and no mutations to the database.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TrashNoteViewerScreen(
+    repo: VaultRepository,
+    noteId: String,
+    onBack: () -> Unit
+) {
+    SecureWindowEffect()
+    val context = LocalContext.current
+    var note by remember(noteId) { mutableStateOf<NoteItem?>(null) }
+    var loaded by remember(noteId) { mutableStateOf(false) }
+    var blocks by remember(noteId) { mutableStateOf<List<MdBlock>>(emptyList()) }
+    var linkDefs by remember(noteId) { mutableStateOf<List<MdLinkDef>>(emptyList()) }
+    val linkDefMap = remember(linkDefs) { InlineMarkdown.linkDefMap(linkDefs) }
+    var attachments by remember(noteId) { mutableStateOf<List<AttachmentItem>>(emptyList()) }
+    val decodedBitmaps = remember(noteId) { mutableStateMapOf<String, ImageBitmap>() }
+    var viewerAttachments by remember(noteId) { mutableStateOf<List<AttachmentItem>?>(null) }
+    var viewerInitialId by remember(noteId) { mutableStateOf<String?>(null) }
+    val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
+
+    LaunchedEffect(noteId) {
+        val fetched = repo.getNoteIncludingDeleted(noteId)
+        note = fetched
+        if (fetched != null) {
+            val parsedDoc = MarkdownDocument.parseWithRefs(fetched.content)
+            blocks = MarkdownDocument.ensureTextBlocks(parsedDoc.blocks)
+            linkDefs = parsedDoc.linkDefs
+            val allAttachments = repo.getAllAttachmentsForNote(noteId)
+            attachments = allAttachments
+            allAttachments.forEach { att ->
+                if (!decodedBitmaps.containsKey(att.id)) {
+                    loadDecodedBitmap(repo, att.id)?.let { decodedBitmaps[att.id] = it }
+                }
+            }
+        }
+        loaded = true
+    }
+
+    BackHandler {
+        if (viewerAttachments != null) {
+            viewerAttachments = null
+            viewerInitialId = null
+        } else {
+            onBack()
+        }
+    }
+
+    if (viewerAttachments != null && viewerInitialId != null) {
+        AttachmentViewerScreen(
+            attachments = viewerAttachments ?: emptyList(),
+            initialAttachmentId = viewerInitialId ?: "",
+            repo = repo,
+            onClose = {
+                viewerAttachments = null
+                viewerInitialId = null
+            }
+        )
+        return
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                ),
+                title = {
+                    Text(
+                        text = stringResource(R.string.trash_note_viewer_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.back)
+                        )
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            val currentNote = note
+            when {
+                currentNote != null -> {
+                    PreviewContent(
+                        title = currentNote.title.ifBlank { stringResource(R.string.untitled) },
+                        updatedLabel = fmt.format(Date(currentNote.updatedAt)),
+                        readOnly = true,
+                        blocks = blocks,
+                        linkDefs = linkDefMap,
+                        bitmaps = decodedBitmaps,
+                        attachments = attachments,
+                        onImageClick = { id ->
+                            viewerAttachments = visibleAttachmentsForBlocks(blocks, attachments)
+                            viewerInitialId = id
+                        },
+                        onLinkClick = { url ->
+                            val normalized = InlineMarkdown.normalizeUrl(url)
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized))) }
+                        },
+                        onWikiLinkClick = {},
+                        onTagClick = {},
+                        backlinks = emptyList(),
+                        onOpenBacklink = {},
+                        repo = repo
+                    )
+                }
+                loaded -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.trash_note_not_found),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

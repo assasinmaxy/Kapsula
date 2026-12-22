@@ -277,4 +277,38 @@ class NoteFlagsAndTrashTest {
         assertEquals(null, db.dao().getFolderById(sub.id))
         assertEquals(null, db.dao().getNoteById(note.id))
     }
+
+    @Test
+    fun getNoteIncludingDeletedReturnsTrashedNoteWhileGetNoteIgnoresIt() = runBlocking {
+        val note = repo.createNote(null, "Secret Draft", "line 1\n\n**bold** line 2")
+        assertEquals("Secret Draft", repo.getNote(note.id)?.title)
+        assertEquals("Secret Draft", repo.getNoteIncludingDeleted(note.id)?.title)
+
+        repo.deleteNote(note.id)
+
+        // Active lookup must still hide deleted notes.
+        assertEquals(null, repo.getNote(note.id))
+        // Trash-aware lookup returns decrypted title and content.
+        val trashed = repo.getNoteIncludingDeleted(note.id)
+        assertEquals("Secret Draft", trashed?.title)
+        assertEquals("line 1\n\n**bold** line 2", trashed?.content)
+        // Missing id returns null.
+        assertEquals(null, repo.getNoteIncludingDeleted("non-existent-id"))
+    }
+
+    @Test
+    fun getAllAttachmentsForNoteReturnsSoftDeletedAttachmentsForTrashedNote() = runBlocking {
+        val note = repo.createNote(null, "With Attachment", "body")
+        val att = repo.addImageAttachment(note.id, byteArrayOf(1, 2, 3), "photo.jpg", "image/jpeg")
+
+        repo.deleteNote(note.id)
+
+        // Active attachment query excludes soft-deleted attachments.
+        assertTrue(repo.getAttachmentsForNote(note.id).isEmpty())
+        // Trash preview query still finds the soft-deleted attachment.
+        val allAtts = repo.getAllAttachmentsForNote(note.id)
+        assertEquals(1, allAtts.size)
+        assertEquals(att.id, allAtts[0].id)
+        assertEquals("photo.jpg", allAtts[0].fileName)
+    }
 }
