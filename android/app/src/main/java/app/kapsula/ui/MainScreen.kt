@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,10 +49,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -60,6 +61,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -70,6 +72,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -94,6 +97,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.kapsula.R
 import app.kapsula.data.repo.FolderItem
@@ -110,6 +114,7 @@ import java.util.Locale
 internal object MainScreenTestTags {
     const val FOLDER_TITLE_TEXT = "folder_title_text"
     const val FOLDER_TITLE_INPUT = "folder_title_input"
+    const val TAGS_BAR = "tags_bar"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1214,50 +1219,109 @@ private fun TagFilterChipsRow(
     onOpenAllTags: () -> Unit
 ) {
     val normalizedActive = activeTag?.trim()?.removePrefix("#")?.lowercase()
-    LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space1),
-        horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
-    ) {
-        if (!normalizedActive.isNullOrEmpty()) {
-            item(key = "clear_tag_filter") {
-                FilterChip(
-                    selected = true,
-                    onClick = onClearFilter,
-                    label = { Text("#$normalizedActive") },
-                    trailingIcon = {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(MainScreenTestTags.TAGS_BAR),
+            contentPadding = PaddingValues(horizontal = KapsulaDimens.space3, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!normalizedActive.isNullOrEmpty()) {
+                item(key = "clear_tag_filter") {
+                    CompactTagChip(
+                        selected = true,
+                        onClick = onClearFilter,
+                        label = "#$normalizedActive",
+                        trailingIcon = {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = stringResource(R.string.clear_tag_filter),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    )
+                }
+            }
+            items(tags, key = { "chip_${it.tag}" }) { info ->
+                val isSelected = info.tag == normalizedActive
+                if (!isSelected) {
+                    CompactTagChip(
+                        selected = false,
+                        onClick = { onSelectTag(info.tag) },
+                        label = "#${info.tag} (${info.count})"
+                    )
+                }
+            }
+            item(key = "all_tags_chip") {
+                CompactTagChip(
+                    selected = false,
+                    onClick = onOpenAllTags,
+                    label = stringResource(R.string.all_tags_chip),
+                    leadingIcon = {
                         Icon(
-                            Icons.Default.Close,
-                            contentDescription = stringResource(R.string.clear_tag_filter),
-                            modifier = Modifier.size(16.dp)
+                            Icons.Default.Tag,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 )
             }
         }
-        items(tags, key = { "chip_${it.tag}" }) { info ->
-            val isSelected = info.tag == normalizedActive
-            if (!isSelected) {
-                FilterChip(
-                    selected = false,
-                    onClick = { onSelectTag(info.tag) },
-                    label = { Text("#${info.tag} (${info.count})") }
-                )
+    }
+}
+
+@Composable
+private fun CompactTagChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        Color.Transparent
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val border = if (selected) {
+        null
+    } else {
+        BorderStroke(KapsulaDimens.hairline, MaterialTheme.colorScheme.outlineVariant)
+    }
+    Surface(
+        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+        color = containerColor,
+        contentColor = contentColor,
+        border = border,
+        modifier = Modifier
+            .heightIn(min = 28.dp)
+            .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (leadingIcon != null) {
+                leadingIcon()
             }
-        }
-        item(key = "all_tags_chip") {
-            FilterChip(
-                selected = false,
-                onClick = onOpenAllTags,
-                label = { Text(stringResource(R.string.all_tags_chip)) },
-                leadingIcon = {
-                    Icon(
-                        Icons.Default.Tag,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+            if (trailingIcon != null) {
+                trailingIcon()
+            }
         }
     }
 }
