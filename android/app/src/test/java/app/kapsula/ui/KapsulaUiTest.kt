@@ -266,8 +266,10 @@ class KapsulaUiTest {
         // Empty root screen immediately offers local encrypted DB import
         composeRule.onNodeWithText("Import encrypted DB (.enc)").assertIsDisplayed()
 
-        // Overflow menu also contains the encrypted DB import option
+        // Overflow menu moves encrypted DB import into the "Import and export" submenu
         composeRule.onNodeWithContentDescription("Menu").performClick()
+        composeRule.onAllNodesWithText("Import encrypted DB (.enc)").assertCountEquals(1)
+        composeRule.onNodeWithText("Import and export").performClick()
         composeRule.onAllNodesWithText("Import encrypted DB (.enc)").assertCountEquals(2)
     }
 
@@ -1753,12 +1755,16 @@ class KapsulaUiTest {
 
         composeRule.onNodeWithContentDescription("Menu").performClick()
         composeRule.onNodeWithText("Trash").assertIsDisplayed()
-        composeRule.onNodeWithText("Export current folder").assertIsDisplayed()
-        composeRule.onAllNodesWithContentDescription("Export current folder").assertCountEquals(0)
+        composeRule.onNodeWithText("Import and export").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Export current folder").assertCountEquals(0)
 
         val trashLeft = composeRule.onNodeWithText("Trash").fetchSemanticsNode().boundsInRoot.left
-        val exportLeft = composeRule.onNodeWithText("Export current folder").fetchSemanticsNode().boundsInRoot.left
-        assertEquals(trashLeft, exportLeft, 1f)
+        val importExportLeft = composeRule.onNodeWithText("Import and export").fetchSemanticsNode().boundsInRoot.left
+        assertEquals(trashLeft, importExportLeft, 1f)
+
+        composeRule.onNodeWithText("Import and export").performClick()
+        composeRule.onNodeWithText("Export current folder").assertIsDisplayed()
+        composeRule.onAllNodesWithContentDescription("Export current folder").assertCountEquals(0)
     }
 
     @Test

@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -137,7 +138,7 @@ class SettingsSectionsTest {
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("Backups & notes").performClick()
         composeRule.onNodeWithText("Max hidden backups per note (1–50)").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Export all notes to folder").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Export all notes to folder").assertCountEquals(0)
     }
 
     @Test

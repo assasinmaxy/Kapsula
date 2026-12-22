@@ -1,5 +1,6 @@
 package app.kapsula.ui
 
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -50,6 +52,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -106,7 +109,12 @@ import app.kapsula.data.repo.TagInfo
 import app.kapsula.data.repo.TemplateItem
 import app.kapsula.data.repo.VaultRepository
 import app.kapsula.export.ImportExportManager
+import app.kapsula.export.SafeFileSaver
+import app.kapsula.security.SecureSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -155,6 +163,10 @@ fun MainScreen(
     var selectedTemplateForCreate by remember { mutableStateOf<TemplateItem?>(null) }
     var showFabMenu by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var showImportExportSubmenu by remember { mutableStateOf(false) }
+    var showExportNotePicker by remember { mutableStateOf(false) }
+    var exportPickerNotes by remember { mutableStateOf<List<NoteItem>>(emptyList()) }
+    var pendingExportNote by remember { mutableStateOf<NoteItem?>(null) }
     var showFavoritesOnly by remember { mutableStateOf(false) }
     var showTagsView by remember { mutableStateOf(false) }
     val favoriteNotes by repo.observeFavorites().collectAsState(initial = emptyList())
@@ -292,6 +304,69 @@ fun MainScreen(
                     }
             }
         }
+    }
+
+    val exportAllLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        SecureSession.endHandoff()
+        if (uri != null) {
+            scope.launch {
+                importExport.exportFolderToTree(null, uri)
+                    .onSuccess { count ->
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.exported_notes_count, count),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    .onFailure {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.error_prefix, it.message ?: ""),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+            }
+        }
+    }
+
+    val exportNoteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/markdown")
+    ) { uri ->
+        SecureSession.endHandoff()
+        val pending = pendingExportNote
+        pendingExportNote = null
+        if (uri == null) {
+            pending?.let { performFallbackNoteExport(context, it) }
+            return@rememberLauncherForActivityResult
+        }
+        if (pending != null) {
+            scope.launch {
+                importExport.exportNoteToUri(pending, uri)
+                    .onSuccess {
+                        withContext(Dispatchers.Main.immediate) {
+                            Toast.makeText(context, context.getString(R.string.note_exported), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .onFailure {
+                        performFallbackNoteExport(context, pending)
+                    }
+            }
+        }
+    }
+
+    fun exportSelectedNote(note: NoteItem) {
+        val currentTitle = note.title.ifBlank { context.getString(R.string.untitled) }
+        val normalized = note.copy(title = currentTitle)
+        val safe = currentTitle.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "note" }
+        pendingExportNote = normalized
+        SecureSession.beginHandoff()
+        runCatching { exportNoteLauncher.launch("$safe.md") }
+            .onFailure {
+                SecureSession.endHandoff()
+                performFallbackNoteExport(context, normalized)
+            }
     }
 
     fun startFolderRename() {
@@ -564,82 +639,152 @@ fun MainScreen(
                         IconButton(onClick = { searchActive = true }) {
                             Icon(Icons.Default.Search, contentDescription = stringResource(R.string.search))
                         }
-                        IconButton(onClick = { showMenu = true }) {
+                        IconButton(onClick = {
+                            showImportExportSubmenu = false
+                            showMenu = true
+                        }) {
                             Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.menu))
                         }
                     }
-                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.tags_title)) },
-                            onClick = {
-                                showMenu = false
-                                showFavoritesOnly = false
-                                showTagsView = true
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.trash_title)) },
-                            onClick = {
-                                showMenu = false
-                                onOpenTrash()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.export_current_folder)) },
-                            onClick = {
-                                showMenu = false
-                                runCatching { exportFolderLauncher.launch(null) }
-                                    .onFailure {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.error_prefix, it.message ?: ""),
-                                            Toast.LENGTH_LONG
-                                        ).show()
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = {
+                            showMenu = false
+                            showImportExportSubmenu = false
+                        }
+                    ) {
+                        if (!showImportExportSubmenu) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.tags_title)) },
+                                onClick = {
+                                    showMenu = false
+                                    showFavoritesOnly = false
+                                    showTagsView = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.trash_title)) },
+                                onClick = {
+                                    showMenu = false
+                                    onOpenTrash()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.import_export_menu)) },
+                                trailingIcon = {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showImportExportSubmenu = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.settings)) },
+                                onClick = {
+                                    showMenu = false
+                                    onOpenSettings()
+                                }
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.import_export_menu)) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = null
+                                    )
+                                },
+                                onClick = {
+                                    showImportExportSubmenu = false
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.export_current_folder)) },
+                                onClick = {
+                                    showMenu = false
+                                    showImportExportSubmenu = false
+                                    runCatching { exportFolderLauncher.launch(null) }
+                                        .onFailure {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.error_prefix, it.message ?: ""),
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.export_all_notes)) },
+                                onClick = {
+                                    showMenu = false
+                                    showImportExportSubmenu = false
+                                    SecureSession.beginHandoff()
+                                    runCatching { exportAllLauncher.launch(null) }
+                                        .onFailure {
+                                            SecureSession.endHandoff()
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.error_prefix, it.message ?: ""),
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.export_note_md)) },
+                                onClick = {
+                                    showMenu = false
+                                    showImportExportSubmenu = false
+                                    scope.launch {
+                                        exportPickerNotes = repo.getAllNotesDecrypted()
+                                            .sortedByDescending { it.updatedAt }
+                                        showExportNotePicker = true
                                     }
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.import_file_menu)) },
-                            onClick = {
-                                showMenu = false
-                                runCatching { importFileLauncher.launch(arrayOf("text/*")) }
-                                    .onFailure {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.error_prefix, it.message ?: ""),
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.import_folder_menu)) },
-                            onClick = {
-                                showMenu = false
-                                runCatching { importFolderLauncher.launch(null) }
-                                    .onFailure {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.error_prefix, it.message ?: ""),
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.import_encrypted_db_menu)) },
-                            onClick = {
-                                showMenu = false
-                                launchEncryptedDbImport()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.settings)) },
-                            onClick = {
-                                showMenu = false
-                                onOpenSettings()
-                            }
-                        )
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.import_file_menu)) },
+                                onClick = {
+                                    showMenu = false
+                                    showImportExportSubmenu = false
+                                    runCatching { importFileLauncher.launch(arrayOf("text/*")) }
+                                        .onFailure {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.error_prefix, it.message ?: ""),
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.import_folder_menu)) },
+                                onClick = {
+                                    showMenu = false
+                                    showImportExportSubmenu = false
+                                    runCatching { importFolderLauncher.launch(null) }
+                                        .onFailure {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.error_prefix, it.message ?: ""),
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.import_encrypted_db_menu)) },
+                                onClick = {
+                                    showMenu = false
+                                    showImportExportSubmenu = false
+                                    launchEncryptedDbImport()
+                                }
+                            )
+                        }
                     }
                 }
             )
@@ -1013,6 +1158,60 @@ fun MainScreen(
         )
     }
 
+    if (showExportNotePicker) {
+        AlertDialog(
+            onDismissRequest = { showExportNotePicker = false },
+            title = { Text(stringResource(R.string.export_note_picker_title)) },
+            text = {
+                if (exportPickerNotes.isEmpty()) {
+                    Text(stringResource(R.string.export_note_picker_empty))
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space1)
+                    ) {
+                        items(exportPickerNotes, key = { "export_pick_${it.id}" }) { note ->
+                            val displayTitle = note.title.ifBlank { stringResource(R.string.untitled) }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
+                                    .clickable {
+                                        showExportNotePicker = false
+                                        exportSelectedNote(note)
+                                    }
+                                    .padding(horizontal = KapsulaDimens.space2, vertical = KapsulaDimens.space2),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Description,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(KapsulaDimens.space2))
+                                Text(
+                                    text = displayTitle,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showExportNotePicker = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+
     noteToDelete?.let { note ->
         AlertDialog(
             onDismissRequest = { noteToDelete = null },
@@ -1024,6 +1223,19 @@ fun MainScreen(
             dismissButton = {
                 TextButton(onClick = { noteToDelete = null }) { Text(stringResource(R.string.cancel)) }
             }
+        )
+    }
+}
+
+private fun performFallbackNoteExport(context: Context, note: NoteItem) {
+    val safe = note.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "note" }
+    val markdown = "# ${note.title}\n\n${note.content}\n"
+    GlobalScope.launch(Dispatchers.IO) {
+        SafeFileSaver.saveToDownloadsFallback(
+            context,
+            "$safe.md",
+            "text/markdown",
+            markdown.toByteArray(Charsets.UTF_8)
         )
     }
 }

@@ -223,7 +223,6 @@ fun EditorScreen(
     var viewerAttachments by remember { mutableStateOf<List<AttachmentItem>?>(null) }
     var viewerInitialId by remember { mutableStateOf<String?>(null) }
     var pendingPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingExportNote by remember { mutableStateOf<NoteItem?>(null) }
     var showAudioRecorder by remember { mutableStateOf(false) }
     var recordingActive by remember { mutableStateOf(false) }
     var recordingPaused by remember { mutableStateOf(false) }
@@ -676,46 +675,6 @@ fun EditorScreen(
         }
     }
 
-    val exportNoteLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("text/markdown")
-    ) { uri ->
-        SecureSession.endHandoff()
-        val pending = pendingExportNote
-        pendingExportNote = null
-        if (uri == null) {
-            pending?.let { performFallbackNoteExport(context, it) }
-            return@rememberLauncherForActivityResult
-        }
-        if (pending != null) {
-            scope.launch {
-                importExport.exportNoteToUri(pending, uri)
-                    .onSuccess {
-                        withContext(Dispatchers.Main.immediate) {
-                            Toast.makeText(context, context.getString(R.string.note_exported), Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    .onFailure {
-                        performFallbackNoteExport(context, pending)
-                    }
-            }
-        }
-    }
-
-    fun exportNote() {
-        val currentTitle = title.ifBlank { context.getString(R.string.untitled) }
-        val markdownNow = if (showSource) sourceText else MarkdownDocument.serialize(blocks, linkDefs)
-        val current = (note ?: NoteItem(noteId, null, currentTitle, markdownNow, 0, 0, 1))
-            .copy(title = currentTitle, content = markdownNow)
-        val safe = currentTitle.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "note" }
-        pendingExportNote = current
-        SecureSession.beginHandoff()
-        runCatching { exportNoteLauncher.launch("$safe.md") }
-            .onFailure {
-                SecureSession.endHandoff()
-                performFallbackNoteExport(context, current)
-            }
-    }
-
     fun saveAndNavigate(navigate: () -> Unit) {
         undoHistory.reset()
         canUndo = false
@@ -879,14 +838,6 @@ fun EditorScreen(
                             onClick = {
                                 showMenu = false
                                 toggleNoteReadOnly()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.export_note_md)) },
-                            leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                exportNote()
                             }
                         )
                         DropdownMenuItem(
@@ -4129,19 +4080,6 @@ private fun resolveDisplayName(resolver: android.content.ContentResolver, uri: U
             } else null
         }
     }.getOrNull()
-}
-
-private fun performFallbackNoteExport(context: Context, note: NoteItem) {
-    val safe = note.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "note" }
-    val markdown = "# ${note.title}\n\n${note.content}\n"
-    GlobalScope.launch(Dispatchers.IO) {
-        SafeFileSaver.saveToDownloadsFallback(
-            context,
-            "$safe.md",
-            "text/markdown",
-            markdown.toByteArray(Charsets.UTF_8)
-        )
-    }
 }
 
 /** Formats used by inline toolbar shortcuts; kept for future contextual actions. */

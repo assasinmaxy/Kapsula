@@ -100,7 +100,10 @@
     <string name="delete_note_message">Note "%1$s" will be deleted.</string>
     <string name="delete_folder_cd">Delete folder</string>
     <string name="delete_note_cd">Delete note</string>
+    <string name="import_export_menu">Import and export</string>
     <string name="export_current_folder">Export current folder</string>
+    <string name="export_note_picker_title">Select note to export</string>
+    <string name="export_note_picker_empty">No notes to export</string>
     <string name="import_file_menu">Import file (.md / .txt)</string>
     <string name="import_folder_menu">Import folder</string>
     <string name="import_encrypted_db_menu">Import encrypted DB (.enc)</string>

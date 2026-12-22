@@ -889,7 +889,6 @@ internal fun BackupsSettingsSection(
     crypto: CryptoManager,
     backupLimit: String,
     onBackupLimitChange: (String) -> Unit,
-    onExportAllNotes: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -919,16 +918,6 @@ internal fun BackupsSettingsSection(
                     )
                     Spacer(Modifier.height(KapsulaDimens.space2))
                 }
-            }
-        }
-
-        SettingsSectionBlock(stringResource(R.string.export_all_section)) {
-            OutlinedButton(
-                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
-                onClick = onExportAllNotes
-            ) {
-                Text(stringResource(R.string.export_all_notes))
             }
         }
 

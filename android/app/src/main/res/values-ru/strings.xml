@@ -100,7 +100,10 @@
     <string name="delete_note_message">Заметка «%1$s» будет удалена.</string>
     <string name="delete_folder_cd">Удалить папку</string>
     <string name="delete_note_cd">Удалить заметку</string>
+    <string name="import_export_menu">Импорт и экспорт</string>
     <string name="export_current_folder">Экспорт текущей папки</string>
+    <string name="export_note_picker_title">Выберите заметку для экспорта</string>
+    <string name="export_note_picker_empty">Нет заметок для экспорта</string>
     <string name="import_file_menu">Импорт файла (.md / .txt)</string>
     <string name="import_folder_menu">Импорт папки</string>
     <string name="import_encrypted_db_menu">Загрузить зашифрованную БД (.enc)</string>

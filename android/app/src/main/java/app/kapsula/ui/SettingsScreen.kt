@@ -185,31 +185,6 @@ fun SettingsScreen(
         onBusyChange = { busy = it }
     )
 
-    val exportAllLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        SecureSession.endHandoff()
-        if (uri != null) {
-            scope.launch {
-                importExport.exportFolderToTree(null, uri)
-                    .onSuccess { count ->
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.exported_notes_count, count),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                    .onFailure {
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.error_prefix, it.message ?: ""),
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-            }
-        }
-    }
-
     val topBarTitle = when (section) {
         null -> stringResource(R.string.settings)
         SettingsSection.SYNC -> stringResource(R.string.settings_section_sync)
@@ -336,19 +311,7 @@ fun SettingsScreen(
                 SettingsSection.BACKUPS -> BackupsSettingsSection(
                     crypto = crypto,
                     backupLimit = backupLimit,
-                    onBackupLimitChange = { backupLimit = it },
-                    onExportAllNotes = {
-                        SecureSession.beginHandoff()
-                        runCatching { exportAllLauncher.launch(null) }
-                            .onFailure {
-                                SecureSession.endHandoff()
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.error_prefix, it.message ?: ""),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                    }
+                    onBackupLimitChange = { backupLimit = it }
                 )
                 SettingsSection.ABOUT -> AboutSettingsSection()
             }
