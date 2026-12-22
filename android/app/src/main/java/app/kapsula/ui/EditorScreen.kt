@@ -129,8 +129,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
@@ -502,6 +508,45 @@ fun EditorScreen(
         val next = !readOnly
         readOnly = next
         scope.launch { repo.setReadOnly(noteId, next) }
+    }
+
+    fun togglePreviewCheckbox(blockIndex: Int, itemIndex: Int, checked: Boolean) {
+        if (readOnly) return
+        val block = blocks.getOrNull(blockIndex) ?: return
+        if (block.kind != BlockKind.CHECKLIST) return
+        if (isBlockLocked(block, readOnly = false, lockedBlockKeys = lockedBlockKeys)) return
+        val currentItems = block.listItems()
+        if (itemIndex !in currentItems.indices) return
+
+        // Map (blockIndex, itemIndex) to the 0-based checklist item index across all
+        // CHECKLIST blocks so we can patch the exact line in sourceText while preserving
+        // indentation, bullet marker (-/*/+), and item text.
+        var globalChecklistIndex = 0
+        for (bIdx in 0 until blockIndex) {
+            val prev = blocks[bIdx]
+            if (prev.kind == BlockKind.CHECKLIST) {
+                globalChecklistIndex += prev.listItems().size
+            }
+        }
+        globalChecklistIndex += itemIndex
+
+        val updatedItems = currentItems.toMutableList()
+        updatedItems[itemIndex] = updatedItems[itemIndex].copy(checked = checked)
+        val updatedBlocks = blocks.toMutableList()
+        updatedBlocks[blockIndex] = block.withListItems(updatedItems)
+
+        val updatedMarkdown = MarkdownDocument.toggleChecklistItem(
+            markdown = sourceText.ifEmpty { MarkdownDocument.serialize(blocks, linkDefs) },
+            checklistItemIndex = globalChecklistIndex,
+            checked = checked
+        ) ?: MarkdownDocument.serialize(updatedBlocks, linkDefs)
+
+        blocks = updatedBlocks
+        sourceText = updatedMarkdown
+        titleHolder[0] = title
+        undoHistory.record(EditorSnapshot(title, updatedBlocks, linkDefs))
+        canUndo = undoHistory.canUndo
+        saver.schedule(updatedMarkdown)
     }
 
     fun applyInsertedBlocks(newBlocks: List<MdBlock>, selection: TextRange = TextRange.Zero) {
@@ -892,6 +937,13 @@ fun EditorScreen(
                         onTagClick = { tag -> saveAndNavigate { onTagClick(tag) } },
                         backlinks = backlinks,
                         onOpenBacklink = { targetId -> saveAndNavigate { onOpenNote(targetId) } },
+                        onToggleCheckbox = if (readOnly) {
+                            null
+                        } else {
+                            { blockIndex, itemIndex, checked ->
+                                togglePreviewCheckbox(blockIndex, itemIndex, checked)
+                            }
+                        },
                         repo = repo
                     )
                 }
@@ -1230,6 +1282,7 @@ internal fun PreviewContent(
     onTagClick: (String) -> Unit = {},
     backlinks: List<NoteItem> = emptyList(),
     onOpenBacklink: (String) -> Unit = {},
+    onToggleCheckbox: ((blockIndex: Int, itemIndex: Int, checked: Boolean) -> Unit)? = null,
     repo: VaultRepository
 ) {
     Column(
@@ -1275,6 +1328,7 @@ internal fun PreviewContent(
                 onLinkClick = onLinkClick,
                 onWikiLinkClick = onWikiLinkClick,
                 onTagClick = onTagClick,
+                onToggleCheckbox = if (readOnly) null else onToggleCheckbox,
                 repo = repo
             )
         }
@@ -1390,6 +1444,7 @@ private fun MarkdownBlocksView(
     onLinkClick: (String) -> Unit,
     onWikiLinkClick: (String) -> Unit = {},
     onTagClick: (String) -> Unit = {},
+    onToggleCheckbox: ((blockIndex: Int, itemIndex: Int, checked: Boolean) -> Unit)? = null,
     repo: VaultRepository
 ) {
     val linkColor = MaterialTheme.colorScheme.primary
@@ -1399,10 +1454,10 @@ private fun MarkdownBlocksView(
 
     Column {
         var lastRenderedBlock: MdBlock? = null
-        blocks.forEach { block ->
+        blocks.forEachIndexed { blockIndex, block ->
             val rendersNothing = (block.kind == BlockKind.IMAGE && bitmaps[block.imageId] == null) ||
                 (block.kind == BlockKind.PARAGRAPH && block.text.isBlank())
-            if (rendersNothing) return@forEach
+            if (rendersNothing) return@forEachIndexed
             val spacing = computePreviewBlockSpacing(lastRenderedBlock, block)
             if (spacing > 0.dp) {
                 Spacer(Modifier.height(spacing))
@@ -1498,7 +1553,8 @@ private fun MarkdownBlocksView(
                     modifier = Modifier.testTag(ListBlockTestTags.CHECKLIST_BLOCK),
                     verticalArrangement = Arrangement.spacedBy(ListBlockDefaults.ItemSpacing)
                 ) {
-                    block.listItems().forEach { item ->
+                    val canToggle = onToggleCheckbox != null
+                    block.listItems().forEachIndexed { itemIdx, item ->
                         val indentDp = (item.level.coerceIn(0, MarkdownDocument.MAX_LIST_LEVEL) * 20).dp
                         Row(
                             verticalAlignment = Alignment.Top,
@@ -1506,29 +1562,56 @@ private fun MarkdownBlocksView(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .padding(top = 4.dp)
-                                    .size(18.dp)
-                                    .border(
-                                        1.5.dp,
-                                        if (item.checked) colors.primary else colors.outline,
-                                        RoundedCornerShape(4.dp)
+                                    .padding(top = 1.dp)
+                                    .size(24.dp)
+                                    .then(
+                                        if (canToggle) {
+                                            Modifier.toggleable(
+                                                value = item.checked,
+                                                enabled = true,
+                                                role = Role.Checkbox,
+                                                onValueChange = { nextChecked ->
+                                                    onToggleCheckbox?.invoke(blockIndex, itemIdx, nextChecked)
+                                                }
+                                            )
+                                        } else {
+                                            Modifier.semantics {
+                                                role = Role.Checkbox
+                                                toggleableState = if (item.checked) ToggleableState.On else ToggleableState.Off
+                                                disabled()
+                                            }
+                                        }
                                     )
-                                    .background(
-                                        if (item.checked) colors.primary else Color.Transparent,
-                                        RoundedCornerShape(4.dp)
-                                    ),
+                                    .semantics {
+                                        contentDescription = if (item.checked) "Checked" else "Unchecked"
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (item.checked) {
-                                    Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = colors.onPrimary,
-                                        modifier = Modifier.size(12.dp)
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .border(
+                                            1.5.dp,
+                                            if (item.checked) colors.primary else colors.outline,
+                                            RoundedCornerShape(4.dp)
+                                        )
+                                        .background(
+                                            if (item.checked) colors.primary else Color.Transparent,
+                                            RoundedCornerShape(4.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (item.checked) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = colors.onPrimary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
                                 }
                             }
-                            Spacer(Modifier.width(KapsulaDimens.space2))
+                            Spacer(Modifier.width(4.dp))
                             Text(
                                 text = InlineMarkdown.render(item.text, linkColor, inlineCodeBg, onLinkClick, linkDefs, onWikiLinkClick, onTagClick),
                                 style = MaterialTheme.typography.bodyLarge.copy(

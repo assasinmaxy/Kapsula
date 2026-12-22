@@ -208,6 +208,9 @@ object MarkdownDocument {
     private val BRACKET_OPEN = Regex("^\\[\\s]\\s*(.*)$")
     private val BRACKET_DONE = Regex("^\\[[xX]]\\s*(.*)$")
     private val NUMBERED_CHECK = Regex("^(\\d+)[.)]\\s+\\[([ xX]?)]\\s*(.*)$")
+    private val CHECKLIST_MARKER_TOGGLE = Regex("^([ \\t]*(?:[-*+•]|\\d+[.)])[ \\t]*\\[)([ xX]?)(\\].*)$")
+    private val CHECKLIST_BRACKET_TOGGLE = Regex("^([ \\t]*\\[)([ xX]?)(\\].*)$")
+    private val CHECKLIST_GLYPH_TOGGLE = Regex("^([ \\t]*)([☐☑])(.*)$")
     private val SEPARATOR_CELL = Regex("^:?-{2,}:?$")
     private val LINK_DEF_LINE = Regex(
         "^\\s{0,3}\\[([^\\]]+)]:\\s*<?([^\\s>]+)>?(?:\\s+(?:\"([^\"]*)\"|'([^']*)'|\\(([^)]*)\\)))?\\s*$"
@@ -232,6 +235,56 @@ object MarkdownDocument {
         if (id.isEmpty() || url.isEmpty()) return null
         val title = m.groupValues[3].ifEmpty { m.groupValues[4].ifEmpty { m.groupValues[5] } }
         return MdLinkDef(id = id, url = url, title = title)
+    }
+
+    /**
+     * Toggles the [checklistItemIndex]-th checklist item (0-based across the whole
+     * document, skipping fenced code blocks) to [checked] while preserving the
+     * line's exact indentation, bullet marker (`-`, `*`, `+`, `•`, or numbered
+     * marker), spacing, and text.
+     *
+     * Returns `null` if [checklistItemIndex] is out of bounds or the target line
+     * could not be updated.
+     */
+    fun toggleChecklistItem(markdown: String, checklistItemIndex: Int, checked: Boolean): String? {
+        if (checklistItemIndex < 0) return null
+        val lines = markdown.split("\n").toMutableList()
+        var inFence = false
+        var currentIndex = 0
+        for (i in lines.indices) {
+            val raw = lines[i]
+            val trimmed = raw.trim()
+            if (trimmed.startsWith("```")) {
+                inFence = !inFence
+                continue
+            }
+            if (inFence || trimmed.isEmpty()) continue
+            if (parseChecklistLine(trimmed) != null) {
+                if (currentIndex == checklistItemIndex) {
+                    val updatedLine = replaceChecklistMarkerOnLine(raw, checked)
+                    if (updatedLine == raw) return null
+                    lines[i] = updatedLine
+                    return lines.joinToString("\n")
+                }
+                currentIndex++
+            }
+        }
+        return null
+    }
+
+    private fun replaceChecklistMarkerOnLine(rawLine: String, checked: Boolean): String {
+        val mark = if (checked) "x" else " "
+        CHECKLIST_MARKER_TOGGLE.matchEntire(rawLine)?.let { m ->
+            return "${m.groupValues[1]}$mark${m.groupValues[3]}"
+        }
+        CHECKLIST_BRACKET_TOGGLE.matchEntire(rawLine)?.let { m ->
+            return "${m.groupValues[1]}$mark${m.groupValues[3]}"
+        }
+        CHECKLIST_GLYPH_TOGGLE.matchEntire(rawLine)?.let { m ->
+            val glyph = if (checked) "☑" else "☐"
+            return "${m.groupValues[1]}$glyph${m.groupValues[3]}"
+        }
+        return rawLine
     }
 
     private fun parseChecklistLine(trimmed: String, level: Int = 0): MdListItem? {
