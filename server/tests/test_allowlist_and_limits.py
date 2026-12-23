@@ -10,6 +10,7 @@ import uuid
 
 import pytest
 import uvicorn
+from fastapi import HTTPException
 
 SERVER_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if SERVER_DIR not in sys.path:
@@ -266,3 +267,23 @@ def test_self_hosted_allowlist_auto_capture_two_devices_and_limits(live_server, 
     st, rl_err = _api_request(base_url, "GET", "/api/v1/sync?since=0", token=token, vault_id=vault1)
     assert st == 429
     assert rl_err["detail"]["code"] == "rate_limit_exceeded"
+
+
+def test_zero_max_vaults_rejects_initial_auto_capture(tmp_path, monkeypatch):
+    allowlist_file = tmp_path / "allowed_vaults.txt"
+    vault_id = f"device-{uuid.uuid4().hex}"
+    monkeypatch.setenv("KAPSULA_ALLOWED_VAULTS", "")
+    monkeypatch.setenv("KAPSULA_ALLOWED_VAULTS_FILE", str(allowlist_file))
+    monkeypatch.setenv("KAPSULA_AUTO_CAPTURE", "true")
+    monkeypatch.setenv("KAPSULA_MAX_VAULTS", "0")
+    auth.reset_allowlist_cache()
+
+    try:
+        with pytest.raises(HTTPException) as exc_info:
+            auth.enforce_vault_allowlist(vault_id)
+
+        assert exc_info.value.status_code == 403
+        assert exc_info.value.detail["code"] == "vault_not_allowed"
+        assert not allowlist_file.exists()
+    finally:
+        auth.reset_allowlist_cache()
