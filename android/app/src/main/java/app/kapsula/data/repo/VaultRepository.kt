@@ -2642,6 +2642,62 @@ class VaultRepository(
         }
     }
 
+    /** Registers an FCM push token with the configured v1 self-hosted or v2 cloud server. */
+    suspend fun registerPushToken(token: String): Result<Unit> =
+        postPushToken(endpoint = "register", token = token)
+
+    /** Unregisters an FCM push token from the configured v1 self-hosted or v2 cloud server. */
+    suspend fun unregisterPushToken(token: String): Result<Unit> =
+        postPushToken(endpoint = "unregister", token = token)
+
+    private suspend fun postPushToken(endpoint: String, token: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val trimmed = token.trim()
+                require(trimmed.isNotEmpty()) { "Push token must not be blank" }
+                val body = JSONObject()
+                    .apply { put("token", trimmed) }
+                    .toString()
+                    .toRequestBody("application/json; charset=utf-8".toMediaType())
+
+                val request = when (crypto.syncMode) {
+                    CryptoManager.SYNC_MODE_SELF -> {
+                        check(crypto.syncEnabled && crypto.serverUrl.isNotBlank() && crypto.hasMasterKey()) {
+                            "Sync is not configured"
+                        }
+                        val baseUrl = testSelfHostedBaseUrlOverride ?: normalizeServerUrl(crypto.serverUrl)
+                        if (baseUrl.isEmpty()) error(context.getString(R.string.err_enter_server_url))
+                        serverPolicyError(baseUrl)?.let { error(it) }
+                        val vaultId = crypto.getVaultId()
+                        Request.Builder()
+                            .url("$baseUrl/api/v1/push/$endpoint")
+                            .protected(vaultId)
+                            .post(body)
+                            .build()
+                    }
+                    CryptoManager.SYNC_MODE_CLOUD -> {
+                        val baseUrl = crypto.cloudServerUrl
+                        cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
+                        val deviceToken = crypto.cloudDeviceToken
+                        check(deviceToken.isNotBlank()) { "Cloud device token is missing" }
+                        val vaultId = crypto.getVaultId()
+                        Request.Builder()
+                            .url("$baseUrl/api/v2/push/$endpoint")
+                            .cloudProtected(vaultId, deviceToken)
+                            .post(body)
+                            .build()
+                    }
+                    else -> error("Sync is disabled")
+                }
+
+                http.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        error("Push $endpoint failed: HTTP ${resp.code}")
+                    }
+                }
+            }
+        }
+
     companion object {
         const val MAX_ITEMS_PER_FOLDER = 1000
         const val MAX_FOLDER_DEPTH = 100

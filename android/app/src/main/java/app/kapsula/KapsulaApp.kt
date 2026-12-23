@@ -5,6 +5,7 @@ import app.kapsula.crypto.CryptoManager
 import app.kapsula.data.db.KapsulaDatabase
 import app.kapsula.data.repo.VaultRepository
 import app.kapsula.export.ImportExportManager
+import app.kapsula.sync.PushTokenManager
 import app.kapsula.sync.SyncWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,9 @@ class KapsulaApp : Application() {
             SyncWorker.schedulePeriodic(this)
             appScope.launch {
                 repository.enqueueCatchUpSyncIfDirty()
+                runCatching {
+                    PushTokenManager.requestAndRegisterToken(this@KapsulaApp, repository)
+                }
             }
         }
     }

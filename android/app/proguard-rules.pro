@@ -20,3 +20,4 @@
 -keep class app.kapsula.MainActivity { *; }
 -keep class app.kapsula.KapsulaApp { *; }
 -keep class app.kapsula.sync.SyncWorker { *; }
+-keep class app.kapsula.sync.KapsulaMessagingService { *; }

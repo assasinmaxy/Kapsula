@@ -99,6 +99,7 @@ dependencies {
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.documentfile)
     implementation(libs.okhttp)
+    implementation(libs.firebase.messaging)
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.13")

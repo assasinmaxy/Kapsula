@@ -67,7 +67,6 @@ class SettingsSectionsTest {
     @After
     fun tearDown() {
         runCatching { composeRule.waitForIdle() }
-        db.close()
     }
 
     @Test
