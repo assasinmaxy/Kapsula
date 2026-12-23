@@ -1,6 +1,6 @@
 # Kapsula (Капсула)
 
-Offline-first encrypted Android notebook with folder hierarchy, versioned backups, image attachments, Markdown tables, and optional self-hosted sync server.
+Offline-first encrypted Android notebook with nested folders, Trash viewer, Markdown tables, wiki-links, tags, templates, versioned backups, image/audio attachments, and an optional self-hosted sync server.
 
 ---
 
@@ -47,32 +47,43 @@ Sync is optional. Without it, Kapsula is a fully offline app. If you want automa
 ### Quick install (3 commands)
 
 ```bash
-git clone https://github.com/<your-account>/kapsula.git
-cd kapsula/server
+git clone https://github.com/assasinmaxy/Kapsula.git
+cd Kapsula/server
 chmod +x install.sh && ./install.sh
 ```
 
 The installer asks for a port (default `8080`), generates strong database passwords and a server token into the `.env` file, then builds and starts two containers: PostgreSQL and the Kapsula server.
 
-When it finishes, it prints something like:
-
-```
-URL for Android app          : http://192.168.1.50:8080
-Server token (v1 self-host)  : 3f9c...
-```
+When it finishes, it prints the server address and the generated `KAPSULA_SERVER_TOKEN`.
 
 ### Connect the Android app
 
-1. Open Kapsula → **Settings** → sync section.
-2. Enter the server URL: `http://<SERVER_IP>:<PORT>` — exactly as the installer printed it.
-3. Tap **Test**, then **Save**.
-4. Paste the server token when the app asks for it (the token is in the server's `.env` file, variable `KAPSULA_SERVER_TOKEN`).
+1. Open Kapsula → **Settings** → sync section → **My server**.
+2. Enter the server **IP or hostname** (without `http://` or `https://`).
+3. Enter the **port** (optional — defaults to `443`).
+4. Paste the server token (from the server's `.env` file, variable `KAPSULA_SERVER_TOKEN`), or generate a new strong token in the app when setting up a new server.
+5. Tap **Test**, then **Save**.
 
 Notes:
 
-- On your home network the phone and server must be on the same Wi-Fi/LAN. To sync from anywhere, forward the chosen port on your router to the server, or use a VPN like Tailscale/WireGuard.
-- Plain `http://` between your devices is fine on a trusted home network. For access over the internet, put the server behind a reverse proxy with HTTPS (nginx/Caddy/Traefik) and use the `https://` URL in the app.
+- Self-hosted connections use **HTTPS**. Put your sync server behind a reverse proxy with TLS (nginx, Caddy, Traefik) and forward port `443` (or your custom HTTPS port).
+- For home-only access, a VPN like Tailscale/WireGuard keeps traffic private.
 - **Device allowlist (`data/allowed_vaults.txt`):** the first device that connects with your token is automatically added (`KAPSULA_AUTO_CAPTURE=1` by default). Subsequent devices receive HTTP 403 until you add them manually: try connecting once, copy the device's `vault_id` from `docker compose logs kapsula-server`, and **append** a line like `<vault_id> # phone-2` to `data/allowed_vaults.txt` without deleting existing lines (reloads automatically, no restart needed). Removing a line only blocks sync for that device and does not delete encrypted data from the server.
+
+### Optional: instant sync via FCM push notifications
+
+The server and Android app support optional silent Firebase Cloud Messaging (FCM) signals (`sync_changed`) so other devices pull updates right away. **No note content is ever sent through Firebase** — devices always fetch encrypted data from your server.
+
+Without Firebase credentials, push notifications stay disabled (no-op) and regular sync on editor exit, app open, and periodic background sync continues to work normally.
+
+To enable FCM:
+
+1. Server (`.env`):
+   ```env
+   KAPSULA_FCM_SERVICE_ACCOUNT_FILE=/data/firebase-service-account.json
+   KAPSULA_FCM_ENABLED=1
+   ```
+2. Android build: add your Firebase project's `google-services.json` (or equivalent Firebase string resources).
 
 ### Optional: cloud mode with user accounts (email registration)
 
@@ -99,7 +110,7 @@ docker compose exec kapsula-server python -m app.admin block user@example.com
 ### Everyday server maintenance
 
 ```bash
-cd kapsula/server
+cd Kapsula/server
 docker compose ps          # check it is running
 docker compose logs -f     # view logs
 docker compose restart     # restart
@@ -139,6 +150,10 @@ openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
 Enter your vault password when prompted (for the outer layer); `$KEY` decrypts the inner layer. The output is a UTF-8 JSON file containing all folders, notes, and metadata.
 
 ---
+
+## Downloads
+
+Signed Android release APKs are published on [GitHub Releases](https://github.com/assasinmaxy/Kapsula/releases).
 
 ## Project structure
 
