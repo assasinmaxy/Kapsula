@@ -78,7 +78,7 @@ Without Firebase credentials, push notifications stay disabled (no-op) and regul
 
 To enable FCM:
 
-1. Server (`.env`):
+1. Copy the Firebase service-account JSON into `server/data/firebase-service-account.json`, then set the server (`server/.env`) values:
    ```env
    KAPSULA_FCM_SERVICE_ACCOUNT_FILE=/data/firebase-service-account.json
    KAPSULA_FCM_ENABLED=1
@@ -168,5 +168,5 @@ Configure release signing in a file outside git (e.g. `~/.config/kapsula/signing
 ```bash
 cd android
 KAPSULA_SIGNING_PROPS=~/.config/kapsula/signing.properties \
-  gradle testDebugUnitTest assembleRelease --no-daemon
+  ./gradlew testDebugUnitTest assembleRelease --no-daemon
 ```

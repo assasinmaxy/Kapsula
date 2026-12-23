@@ -29,6 +29,13 @@ chmod +x install.sh
 
 Без настроенного сервисного аккаунта Firebase push-уведомления отключены (сервер использует no-op режим), при этом обычная pull-синхронизация продолжает работать без изменений. В push-сообщениях никогда не передаётся содержимое заметок — отправляется только сигнал `sync_changed`, после которого устройства сами забирают зашифрованные данные.
 
+При запуске через `docker-compose.yml` положите JSON-файл сервиса в `server/data/firebase-service-account.json` (эта папка смонтирована в контейнер как `/data`) и задайте в `server/.env`:
+
+```env
+KAPSULA_FCM_SERVICE_ACCOUNT_FILE=/data/firebase-service-account.json
+KAPSULA_FCM_ENABLED=1
+```
+
 ## Список разрешённых устройств (`allowed_vaults.txt`)
 
 - Первое устройство, подключившееся с корректным `KAPSULA_SERVER_TOKEN`, **автоматически добавляется** в `data/allowed_vaults.txt` (при `KAPSULA_AUTO_CAPTURE=1`).

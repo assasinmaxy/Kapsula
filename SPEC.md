@@ -2,7 +2,7 @@
 
 ## 1. Стек и инфраструктура
 - **Android:** Kotlin, Jetpack Compose (Material 3, светлая/тёмная тема), minSdk 26 (Android 8.0+), Room (SQLite), WorkManager (фоновая автосинхронизация), BiometricPrompt.
-- **Сервер:** Docker (`docker-compose.yml` + интерактивный скрипт `install.sh`), Python FastAPI + SQLite (один файл БД без ограничений ФС на число файлов/папок, атомарные транзакции).
+- **Сервер:** Docker (`docker-compose.yml` + интерактивный скрипт `install.sh`), Python FastAPI + PostgreSQL (Docker volume для БД, снапшоты и вложения синхронизации хранятся в `server/data/`).
 - **Репозиторий и релизы:** GitHub (релизы с APK и серверными артефактами).
 
 ## 2. Безопасность, ключи и режимы работы
