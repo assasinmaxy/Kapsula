@@ -218,6 +218,24 @@ def init_db() -> None:
 
         conn.execute(
             """
+            CREATE TABLE IF NOT EXISTS push_tokens (
+                id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL DEFAULT '',
+                vault_id TEXT NOT NULL DEFAULT '',
+                token TEXT NOT NULL,
+                platform TEXT NOT NULL DEFAULT 'android',
+                created_at BIGINT NOT NULL,
+                updated_at BIGINT NOT NULL,
+                UNIQUE (owner_id, vault_id, token)
+            );
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_push_tokens_owner_vault ON push_tokens (owner_id, vault_id);"
+        )
+
+        conn.execute(
+            """
             CREATE TABLE IF NOT EXISTS server_meta (
                 key TEXT PRIMARY KEY,
                 value BIGINT NOT NULL
@@ -414,3 +432,49 @@ def list_users(conn) -> List[Dict[str, Any]]:
         """
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def upsert_push_token(
+    conn,
+    owner_id: str,
+    vault_id: str,
+    token: str,
+    platform: str = "android",
+) -> str:
+    now_ms = int(time.time() * 1000)
+    token_id = str(uuid.uuid4())
+    row = conn.execute(
+        """
+        INSERT INTO push_tokens (id, owner_id, vault_id, token, platform, created_at, updated_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (owner_id, vault_id, token) DO UPDATE SET
+            updated_at = EXCLUDED.updated_at,
+            platform = EXCLUDED.platform
+        RETURNING id
+        """,
+        (token_id, owner_id, vault_id, token, platform, now_ms, now_ms),
+    ).fetchone()
+    return str(row["id"])
+
+
+def list_push_tokens(conn, owner_id: str, vault_id: str) -> List[str]:
+    rows = conn.execute(
+        """
+        SELECT token FROM push_tokens
+        WHERE owner_id = %s AND vault_id = %s
+        ORDER BY updated_at DESC
+        """,
+        (owner_id, vault_id),
+    ).fetchall()
+    return [str(r["token"]) for r in rows]
+
+
+def delete_push_token(conn, owner_id: str, vault_id: str, token: str) -> bool:
+    cur = conn.execute(
+        """
+        DELETE FROM push_tokens
+        WHERE owner_id = %s AND vault_id = %s AND token = %s
+        """,
+        (owner_id, vault_id, token),
+    )
+    return cur.rowcount > 0

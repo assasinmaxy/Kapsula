@@ -140,3 +140,7 @@ class SyncV2PushRequest(BaseModel):
     notes: List[NoteItem] = Field(default_factory=list)
     backups: List[BackupItem] = Field(default_factory=list)
     attachments: List[AttachmentMetaItem] = Field(default_factory=list)
+
+
+class PushTokenRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=4096)

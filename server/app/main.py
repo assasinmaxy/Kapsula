@@ -1,4 +1,5 @@
 import html
+import logging
 import os
 import sqlite3
 import tempfile
@@ -9,7 +10,7 @@ import uuid
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from . import auth, config, db, v2_routes
+from . import auth, config, db, push_service, v2_routes
 from .models import (
     AttachmentItem,
     BackupItem,
@@ -17,10 +18,13 @@ from .models import (
     FolderItem,
     NoteConflict,
     NoteItem,
+    PushTokenRequest,
     SyncPullResponse,
     SyncPushRequest,
     SyncPushResponse,
 )
+
+logger = logging.getLogger("kapsula.main")
 
 app = FastAPI(title="Kapsula Sync Server", version="1.10.0")
 app.include_router(v2_routes.router)
@@ -544,6 +548,12 @@ def sync_push(
             )
             applied_attachments.append(a.id)
 
+    if applied_folders or applied_notes or applied_backups or applied_attachments:
+        try:
+            push_service.notify_vault_changed(vault_id, owner_id="")
+        except Exception:
+            logger.exception("Failed to send push notification for vault_id=%s", vault_id)
+
     return SyncPushResponse(
         server_time=now_ms,
         applied_folders=applied_folders,
@@ -553,3 +563,35 @@ def sync_push(
         conflicts=conflicts,
         folder_conflicts=folder_conflicts,
     )
+
+
+def _validate_push_token(raw_token: str) -> str:
+    token = raw_token.strip()
+    if not token or len(token) > push_service.MAX_PUSH_TOKEN_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid push token",
+        )
+    return token
+
+
+@app.post("/api/v1/push/register")
+def push_register(
+    payload: PushTokenRequest,
+    vault_id: str = Depends(auth.verify_auth),
+):
+    token = _validate_push_token(payload.token)
+    with db.get_conn() as conn:
+        db.upsert_push_token(conn, "", vault_id, token)
+    return {"status": "ok"}
+
+
+@app.post("/api/v1/push/unregister")
+def push_unregister(
+    payload: PushTokenRequest,
+    vault_id: str = Depends(auth.verify_auth),
+):
+    token = _validate_push_token(payload.token)
+    with db.get_conn() as conn:
+        db.delete_push_token(conn, "", vault_id, token)
+    return {"status": "ok"}

@@ -57,3 +57,11 @@ SMTP_USER = os.environ.get("KAPSULA_SMTP_USER", "").strip()
 SMTP_PASSWORD = os.environ.get("KAPSULA_SMTP_PASSWORD", "").strip()
 SMTP_FROM = os.environ.get("KAPSULA_SMTP_FROM", "").strip() or SMTP_USER or "noreply@kapsula.app"
 SMTP_TLS = os.environ.get("KAPSULA_SMTP_TLS", "1").strip()
+
+# FCM push notifications (optional; auto-enabled when service account file exists)
+FCM_SERVICE_ACCOUNT_FILE = os.environ.get("KAPSULA_FCM_SERVICE_ACCOUNT_FILE", "").strip()
+_fcm_enabled_raw = os.environ.get("KAPSULA_FCM_ENABLED")
+if _fcm_enabled_raw is None or not _fcm_enabled_raw.strip():
+    FCM_ENABLED = bool(FCM_SERVICE_ACCOUNT_FILE and os.path.isfile(FCM_SERVICE_ACCOUNT_FILE))
+else:
+    FCM_ENABLED = _fcm_enabled_raw.strip().lower() in ("1", "true", "yes", "on")

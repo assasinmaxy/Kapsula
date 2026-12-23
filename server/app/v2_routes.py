@@ -1,10 +1,11 @@
+import logging
 import time
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 
-from . import auth, config, db, email_service
+from . import auth, config, db, email_service, push_service
 from .models import (
     AttachmentMetaItem,
     BackupItem,
@@ -15,6 +16,7 @@ from .models import (
     NoteItem,
     PasswordResetConfirmRequest,
     PasswordResetRequest,
+    PushTokenRequest,
     RegisterRequest,
     ResendCodeRequest,
     SyncPushResponse,
@@ -22,6 +24,8 @@ from .models import (
     SyncV2PushRequest,
     VerifyEmailRequest,
 )
+
+logger = logging.getLogger("kapsula.v2")
 
 router = APIRouter(prefix="/api/v2", tags=["v2"])
 
@@ -751,6 +755,16 @@ def sync_v2_push(
                 },
             )
 
+    if applied_folders or applied_notes or applied_backups or applied_attachments:
+        try:
+            push_service.notify_vault_changed(vault_id, owner_id=owner_id)
+        except Exception:
+            logger.exception(
+                "Failed to send push notification for owner_id=%s vault_id=%s",
+                owner_id,
+                vault_id,
+            )
+
     return SyncPushResponse(
         server_time=now_ms,
         applied_folders=applied_folders,
@@ -760,6 +774,46 @@ def sync_v2_push(
         conflicts=conflicts,
         folder_conflicts=folder_conflicts,
     )
+
+
+def _validate_push_token(raw_token: str) -> str:
+    token = raw_token.strip()
+    if not token or len(token) > push_service.MAX_PUSH_TOKEN_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid push token",
+        )
+    return token
+
+
+@router.post("/push/register")
+def push_v2_register(
+    payload: PushTokenRequest,
+    x_vault_id: Optional[str] = Header(default=None),
+    auth_ctx: auth.AuthContext = Depends(auth.get_current_auth),
+):
+    auth.check_subscription_active(auth_ctx.user)
+    token = _validate_push_token(payload.token)
+    owner_id = auth_ctx.user["id"]
+    with db.get_conn() as conn:
+        vault_id = auth.resolve_v2_vault_id(conn, auth_ctx.user, x_vault_id)
+        db.upsert_push_token(conn, owner_id, vault_id, token)
+    return {"status": "ok"}
+
+
+@router.post("/push/unregister")
+def push_v2_unregister(
+    payload: PushTokenRequest,
+    x_vault_id: Optional[str] = Header(default=None),
+    auth_ctx: auth.AuthContext = Depends(auth.get_current_auth),
+):
+    auth.check_subscription_active(auth_ctx.user)
+    token = _validate_push_token(payload.token)
+    owner_id = auth_ctx.user["id"]
+    with db.get_conn() as conn:
+        vault_id = auth.resolve_v2_vault_id(conn, auth_ctx.user, x_vault_id)
+        db.delete_push_token(conn, owner_id, vault_id, token)
+    return {"status": "ok"}
 
 
 # --- v2 Binary Attachments ---
