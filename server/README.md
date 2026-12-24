@@ -16,9 +16,6 @@ chmod +x install.sh
 
 - `KAPSULA_DATABASE_URL`: строка подключения PostgreSQL (`postgresql://user:pass@host:5432/db`).
 - `KAPSULA_WORKERS`: число воркеров `uvicorn` (по умолчанию `2`).
-- `KAPSULA_CLOUD_MODE`: `1` отключает `/` и `/download/kapsula.db` (404), оставляя только API.
-- `KAPSULA_DEV_MODE`: `1` выводит 6-значные коды подтверждения в лог при отсутствии SMTP (иначе без SMTP возвращается `503`).
-- `KAPSULA_SMTP_HOST`, `KAPSULA_SMTP_PORT`, `KAPSULA_SMTP_USER`, `KAPSULA_SMTP_PASSWORD`, `KAPSULA_SMTP_FROM`, `KAPSULA_SMTP_TLS`: настройки SMTP для кодов подтверждения и сброса пароля.
 - `KAPSULA_SERVER_TOKEN`: Bearer-токен для v1 self-hosted эндпоинтов (`/api/v1/*`).
 - `KAPSULA_AUTO_CAPTURE`: `1` (по умолчанию) автоматически добавляет первое подключившееся устройство в `data/allowed_vaults.txt`.
 - `KAPSULA_ALLOWED_VAULTS_FILE`: путь к файлу allowlist (по умолчанию `/data/allowed_vaults.txt`).

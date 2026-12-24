@@ -169,7 +169,7 @@
     <string name="server_token_copy">Copy</string>
     <string name="server_token_copied">Token copied to clipboard</string>
     <string name="server_setup_guide_title">How to set up your own server</string>
-    <string name="server_setup_guide_steps">1. Requirements: a Linux server or home PC with Docker and Docker Compose.\n2. Copy the server/ folder from the Kapsula repository and create or edit .env (or docker-compose.yml).\n3. Set KAPSULA_SERVER_TOKEN to the strong token generated above (use the Copy button).\n4. Start the server: docker compose up -d\n5. Place the server behind a reverse proxy with HTTPS and enter only the IP/host and optional port above (default: 443, without https://).</string>
+    <string name="server_setup_guide_steps">1. Requirements: a Linux server or home PC with Docker and Docker Compose.\n2. Copy the server/ folder from the Kapsula repository and create or edit .env (or docker-compose.yml).\n3. Set KAPSULA_SERVER_TOKEN to the strong token generated above (use the Copy button).\n4. Start the server: docker compose up -d\n5. Place the server behind a reverse proxy with HTTPS and enter only the IP/host and optional port above (default: 9443, without https://).</string>
     <string name="server_setup_guide_allowlist_title">Device allowlist and adding more devices</string>
     <string name="server_setup_guide_allowlist_body">- The first device that connects with your token is added to data/allowed_vaults.txt automatically (KAPSULA_AUTO_CAPTURE=1 by default).\n- Additional devices get HTTP 403 until you add them manually.\n- To add another device without losing existing data: try connecting once from the new device, copy its vault_id from server logs (docker compose logs kapsula-server), and append a new line to data/allowed_vaults.txt (for example: &lt;vault_id&gt; # phone-2). Keep existing lines intact. The file reloads automatically without a restart.\n- Removing a line only blocks sync for that device and leaves encrypted data on the server.</string>
     <string name="test_connection">Test</string>
@@ -221,6 +221,16 @@
     <string name="err_notes_limit">Note limit in folder reached (%1$d)</string>
     <string name="err_enter_server_url">Enter server URL or IP</string>
     <string name="err_server_http">Server returned HTTP %1$d</string>
+    <string name="err_server_http_401">Server requires a token. Enter the server token and try again.</string>
+    <string name="err_server_http_403">Access denied: invalid server token or this device is not in the server allowlist.</string>
+    <string name="err_server_http_404">Sync endpoint not found on the server (HTTP 404). Check the server address and port.</string>
+    <string name="err_server_http_429">Too many requests to the server. Please try again later.</string>
+    <string name="err_server_http_5xx">Server error (HTTP %1$d). Please try again later.</string>
+    <string name="err_conn_tls">Secure HTTPS/TLS connection failed. Check that the port is an HTTPS endpoint and the server certificate is valid and trusted.</string>
+    <string name="err_conn_unknown_host">Could not find the server host. Check the server address and your internet connection.</string>
+    <string name="err_conn_timeout">Connection timed out. Check the server address, port, and firewall.</string>
+    <string name="err_conn_refused">Could not connect to the server. The server may be offline or the port is closed.</string>
+    <string name="err_conn_network">Network error while connecting to the server. Check your connection and try again.</string>
     <string name="err_http_non_local">HTTP is only allowed for local servers; use https://</string>
     <string name="err_attachment_too_large">Attachment is too large (max %1$d MB)</string>
     <string name="err_snapshot_too_large">Snapshot is too large (max %1$d MB)</string>
@@ -418,7 +428,7 @@
     <string name="cloud_err_unknown">Cloud sync error</string>
     <string name="cloud_err_invalid_server_url">Invalid server URL</string>
     <string name="cloud_server_url_label">Cloud server URL</string>
-    <string name="cloud_server_url_placeholder">http://kiselev.sytes.net:8099</string>
+    <string name="cloud_server_url_placeholder">https://example.com:9443</string>
 
     <!-- Settings sections & About -->
     <string name="settings_section_sync">Sync</string>

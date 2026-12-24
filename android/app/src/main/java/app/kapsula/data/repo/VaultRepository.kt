@@ -43,11 +43,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 data class FolderItem(
     val id: String,
@@ -1596,6 +1601,48 @@ class VaultRepository(
         return true
     }
 
+    fun formatHttpError(code: Int): String = when (code) {
+        401 -> context.getString(R.string.err_server_http_401)
+        403 -> context.getString(R.string.err_server_http_403)
+        404 -> context.getString(R.string.err_server_http_404)
+        429 -> context.getString(R.string.err_server_http_429)
+        in 500..599 -> context.getString(R.string.err_server_http_5xx, code)
+        else -> context.getString(R.string.err_server_http, code)
+    }
+
+    fun formatConnectionError(throwable: Throwable): String {
+        val chain = generateSequence(throwable) { it.cause }.take(10).toList()
+        for (t in chain) {
+            when (t) {
+                is SSLException -> return context.getString(R.string.err_conn_tls)
+                is UnknownHostException -> return context.getString(R.string.err_conn_unknown_host)
+                is SocketTimeoutException -> return context.getString(R.string.err_conn_timeout)
+                is ConnectException -> return context.getString(R.string.err_conn_refused)
+            }
+        }
+        if (chain.any { it is IOException }) {
+            return context.getString(R.string.err_conn_network)
+        }
+        val msg = throwable.message?.trim().orEmpty()
+        if (msg.isNotEmpty() && !isTechnicalNetworkMessage(msg)) {
+            return msg
+        }
+        return context.getString(R.string.err_conn_network)
+    }
+
+    private fun isTechnicalNetworkMessage(message: String): Boolean {
+        val lower = message.lowercase(Locale.ROOT)
+        return "ssl=0x" in lower ||
+            "boringssl" in lower ||
+            "javax.net." in lower ||
+            "java.net." in lower
+    }
+
+    private fun mapConnectionFailure(throwable: Throwable): Throwable {
+        val friendly = formatConnectionError(throwable)
+        return if (throwable.message == friendly) throwable else IllegalStateException(friendly, throwable)
+    }
+
     suspend fun testConnection(serverUrl: String, serverToken: String = crypto.serverToken): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanUrl = normalizeServerUrl(serverUrl)
@@ -1606,7 +1653,7 @@ class VaultRepository(
                 .get()
                 .build()
             http.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error(context.getString(R.string.err_server_http, resp.code))
+                if (!resp.isSuccessful) error(formatHttpError(resp.code))
             }
 
             val vaultId = crypto.getVaultId().ifEmpty { "ping-check-00000000" }
@@ -1616,10 +1663,13 @@ class VaultRepository(
                 .get()
                 .build()
             http.newCall(syncReq).execute().use { resp ->
-                if (!resp.isSuccessful) error(context.getString(R.string.err_server_http, resp.code))
+                if (!resp.isSuccessful) error(formatHttpError(resp.code))
             }
             context.getString(R.string.connection_ok)
-        }
+        }.fold(
+            onSuccess = { Result.success(it) },
+            onFailure = { Result.failure(mapConnectionFailure(it)) }
+        )
     }
 
     suspend fun downloadEncryptedDbFromServer(serverUrlOverride: String? = null, serverTokenOverride: String? = null): Result<ByteArray> =
@@ -1637,14 +1687,17 @@ class VaultRepository(
                     .get()
                     .build()
                 http.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) error(context.getString(R.string.err_server_http, resp.code))
+                    if (!resp.isSuccessful) error(formatHttpError(resp.code))
                     val bytes = resp.body?.bytes() ?: error("Empty response from server")
                     require(bytes.size <= MAX_SNAPSHOT_BYTES) {
                         context.getString(R.string.err_snapshot_too_large, MAX_SNAPSHOT_BYTES / (1024 * 1024))
                     }
                     bytes
                 }
-            }
+            }.fold(
+                onSuccess = { Result.success(it) },
+                onFailure = { Result.failure(mapConnectionFailure(it)) }
+            )
         }
 
     private fun normalizeServerUrl(raw: String): String =

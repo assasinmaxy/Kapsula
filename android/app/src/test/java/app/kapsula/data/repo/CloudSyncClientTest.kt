@@ -386,12 +386,12 @@ class CloudSyncClientTest {
 
     @Test
     fun cloudServerUrlPolicyAcceptsPublicHttpAndRejectsInvalidScheme() {
-        assertNull(repo.cloudServerUrlPolicyError("http://kiselev.sytes.net:8099"))
-        assertNull(repo.cloudServerUrlPolicyError("https://cloud.kapsula.app"))
+        assertNull(repo.cloudServerUrlPolicyError("http://example.com:9443"))
+        assertNull(repo.cloudServerUrlPolicyError("https://example.com:9443"))
         assertNotNull(repo.cloudServerUrlPolicyError(""))
         assertNotNull(repo.cloudServerUrlPolicyError("   "))
-        assertNotNull(repo.cloudServerUrlPolicyError("ftp://kiselev.sytes.net:8099"))
-        assertNotNull(repo.serverUrlPolicyError("http://kiselev.sytes.net:8099"))
+        assertNotNull(repo.cloudServerUrlPolicyError("ftp://example.com:9443"))
+        assertNotNull(repo.serverUrlPolicyError("http://example.com:9443"))
     }
 
     @Test

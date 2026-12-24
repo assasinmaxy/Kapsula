@@ -169,7 +169,7 @@
     <string name="server_token_copy">Копировать</string>
     <string name="server_token_copied">Токен скопирован в буфер обмена</string>
     <string name="server_setup_guide_title">Как развернуть свой сервер</string>
-    <string name="server_setup_guide_steps">1. Требования: Linux-сервер или домашний ПК с установленными Docker и Docker Compose.\n2. Скачайте папку server/ из репозитория Капсулы и создайте/отредактируйте файл .env (или docker-compose.yml).\n3. Укажите в KAPSULA_SERVER_TOKEN надёжный токен, сгенерированный выше (удобно скопировать кнопкой «Копировать»).\n4. Запустите сервер: docker compose up -d\n5. Разместите сервер за обратным прокси с HTTPS и укажите выше только IP/адрес и при необходимости порт (по умолчанию 443, без https://).</string>
+    <string name="server_setup_guide_steps">1. Требования: Linux-сервер или домашний ПК с установленными Docker и Docker Compose.\n2. Скачайте папку server/ из репозитория Капсулы и создайте/отредактируйте файл .env (или docker-compose.yml).\n3. Укажите в KAPSULA_SERVER_TOKEN надёжный токен, сгенерированный выше (удобно скопировать кнопкой «Копировать»).\n4. Запустите сервер: docker compose up -d\n5. Разместите сервер за обратным прокси с HTTPS и укажите выше только IP/адрес и при необходимости порт (по умолчанию 9443, без https://).</string>
     <string name="server_setup_guide_allowlist_title">Список устройств (allowlist) и добавление новых</string>
     <string name="server_setup_guide_allowlist_body">- Первое устройство, подключившееся с вашим токеном, автоматически попадает в data/allowed_vaults.txt (KAPSULA_AUTO_CAPTURE=1 по умолчанию).\n- Остальные устройства получают HTTP 403, пока вы не добавите их вручную.\n- Чтобы добавить второе устройство без потери данных: попробуйте подключиться один раз, найдите его vault_id в логах (docker compose logs kapsula-server) и допишите строку в конец data/allowed_vaults.txt (например: &lt;vault_id&gt; # phone-2). Существующие строки не удаляйте. Файл перечитывается автоматически без перезапуска.\n- Удаление строки блокирует синхронизацию для этого устройства и не удаляет зашифрованные данные с сервера.</string>
     <string name="test_connection">Проверить</string>
@@ -221,6 +221,16 @@
     <string name="err_notes_limit">Достигнут лимит заметок в папке (%1$d)</string>
     <string name="err_enter_server_url">Укажите адрес сервера</string>
     <string name="err_server_http">Сервер вернул HTTP %1$d</string>
+    <string name="err_server_http_401">Сервер требует токен доступа. Укажите токен сервера и повторите попытку.</string>
+    <string name="err_server_http_403">Доступ запрещён: неверный токен сервера или это устройство не добавлено в список разрешённых (allowlist).</string>
+    <string name="err_server_http_404">Сервер не найден по этому адресу или не поддерживает синхронизацию (HTTP 404). Проверьте адрес и порт.</string>
+    <string name="err_server_http_429">Слишком много запросов к серверу. Попробуйте позже.</string>
+    <string name="err_server_http_5xx">Ошибка на сервере (HTTP %1$d). Попробуйте позже.</string>
+    <string name="err_conn_tls">Не удалось установить защищённое соединение HTTPS/TLS. Проверьте, что на этом порту работает HTTPS и сертификат сервера доверенный.</string>
+    <string name="err_conn_unknown_host">Не удалось найти адрес сервера. Проверьте адрес и подключение к интернету.</string>
+    <string name="err_conn_timeout">Превышено время ожидания ответа от сервера. Проверьте адрес, порт и настройки фаервола.</string>
+    <string name="err_conn_refused">Не удалось подключиться к серверу. Возможно, сервер выключен или порт закрыт.</string>
+    <string name="err_conn_network">Сетевая ошибка при подключении к серверу. Проверьте соединение и повторите попытку.</string>
     <string name="err_http_non_local">HTTP разрешён только для локальных серверов; используйте https://</string>
     <string name="err_attachment_too_large">Вложение слишком большое (макс. %1$d МБ)</string>
     <string name="err_snapshot_too_large">Снимок слишком большой (макс. %1$d МБ)</string>
@@ -420,7 +430,7 @@
     <string name="cloud_err_unknown">Ошибка облачной синхронизации</string>
     <string name="cloud_err_invalid_server_url">Неверный адрес сервера</string>
     <string name="cloud_server_url_label">Адрес облака</string>
-    <string name="cloud_server_url_placeholder">http://kiselev.sytes.net:8099</string>
+    <string name="cloud_server_url_placeholder">https://example.com:9443</string>
 
     <!-- Settings sections & About -->
     <string name="settings_section_sync">Синхронизация</string>

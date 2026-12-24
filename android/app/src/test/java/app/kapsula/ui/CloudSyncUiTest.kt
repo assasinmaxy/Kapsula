@@ -139,7 +139,7 @@ class CloudSyncUiTest {
             .build()
         try {
             val crypto = CryptoManager(context, useKeyStore = false)
-            assertEquals("http://kiselev.sytes.net:8099", crypto.cloudServerUrl)
+            assertEquals("https://example.com:9443", crypto.cloudServerUrl)
             val repo = VaultRepository(context, crypto, db)
 
             composeRule.setContent {
@@ -155,7 +155,7 @@ class CloudSyncUiTest {
             }
 
             composeRule.onNodeWithText("Cloud server URL").assertIsDisplayed()
-            composeRule.onNodeWithText("http://kiselev.sytes.net:8099").assertIsDisplayed()
+            composeRule.onNodeWithText("https://example.com:9443").assertIsDisplayed()
 
             composeRule.onNodeWithText("Cloud server URL")
                 .performTextReplacement("http://192.168.1.50:8099")

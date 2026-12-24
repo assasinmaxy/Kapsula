@@ -9,11 +9,11 @@ data class SelfHostedServerAddress(
  * Cleartext (HTTP) policy and URL helpers for the sync server.
  *
  * Self-hosted ("My server") connections always use HTTPS with a default port
- * of 443 when the user leaves the port field blank.
+ * of 9443 when the user leaves the port field blank.
  */
 object ServerUrlPolicy {
 
-    const val DEFAULT_SELF_HOSTED_PORT = 443
+    const val DEFAULT_SELF_HOSTED_PORT = 9443
 
     private val LAN_172_16_31 = Regex("^172\\.(1[6-9]|2[0-9]|3[01])\\.")
     private val SCHEME_PREFIX = Regex("^https?://", RegexOption.IGNORE_CASE)
@@ -55,7 +55,7 @@ object ServerUrlPolicy {
      * Parses a saved or pasted server address (with or without `http://` / `https://`,
      * optional `:port`, and optional trailing path) into clean host and port fields.
      *
-     * Default port 443 is returned as empty string so the optional port field shows
+     * Default port 9443 is returned as empty string so the optional port field shows
      * its default placeholder cleanly.
      */
     fun parseSelfHostedServerUrl(raw: String): SelfHostedServerAddress {

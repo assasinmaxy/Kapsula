@@ -46,13 +46,13 @@ The script asks for a port (default `8080`), generates database credentials and 
 
 1. Open Kapsula, go to **Settings**, open the sync section, and select **My server**.
 2. Enter the server **IP or hostname** (without `http://` or `https://`).
-3. Enter the **port** (optional, defaults to `443`).
+3. Enter the **port** (optional, defaults to `9443`).
 4. Paste `KAPSULA_SERVER_TOKEN` from `server/.env`, or generate a new token in the app when setting up a fresh server.
 5. Tap **Test**, then **Save**.
 
 A few things to keep in mind:
 
-- Self-hosted connections use **HTTPS**. Put the server behind a TLS reverse proxy (nginx, Caddy, or Traefik) on port `443` (or a custom port), or keep traffic inside a VPN such as Tailscale or WireGuard.
+- Self-hosted connections use **HTTPS**. Put the server behind a TLS reverse proxy (nginx, Caddy, or Traefik) on port `9443` (or a custom port), or keep traffic inside a VPN such as Tailscale or WireGuard.
 - **Device allowlist (`data/allowed_vaults.txt`):** the first device connecting with your token is added automatically (`KAPSULA_AUTO_CAPTURE=1` by default). Additional devices receive HTTP 403 until you add them. Try connecting once from the new device, grab its `vault_id` from `docker compose logs kapsula-server`, and append `<vault_id> # phone-2` to `data/allowed_vaults.txt` without removing existing lines. The file reloads automatically without a container restart. Removing a line blocks sync for that device without deleting its encrypted data on the server.
 
 ### Instant sync with FCM push notifications (optional)
@@ -69,28 +69,6 @@ To enable FCM:
    KAPSULA_FCM_ENABLED=1
    ```
 2. Add your `google-services.json` (or matching Firebase string resources) to the Android build.
-
-### Multi-user cloud mode (optional)
-
-By default, the server acts as a personal sync endpoint. To allow multiple accounts with email verification and a 250 MB default quota, enable cloud mode in `server/.env`:
-
-```env
-KAPSULA_CLOUD_MODE=1
-KAPSULA_SMTP_HOST=smtp.gmail.com
-KAPSULA_SMTP_PORT=587
-KAPSULA_SMTP_USER=your.address@gmail.com
-KAPSULA_SMTP_PASSWORD=<gmail-app-password>
-KAPSULA_SMTP_FROM=your.address@gmail.com
-KAPSULA_SMTP_TLS=1
-```
-
-Restart with `docker compose up -d`. Users can then sign up with email and a 6-digit verification code. Manage accounts via the admin CLI:
-
-```bash
-docker compose exec kapsula-server python -m app.admin list
-docker compose exec kapsula-server python -m app.admin set-plan user@example.com --plan free --limit-mb 250 --forever
-docker compose exec kapsula-server python -m app.admin block user@example.com
-```
 
 ### Server maintenance
 
