@@ -140,7 +140,6 @@ Signed Android release APKs are on [GitHub Releases](https://github.com/assasinm
 
 - `android/`: Android app (Kotlin, Jetpack Compose, Material 3, Room, WorkManager, BiometricPrompt, minSdk 26 / targetSdk 35)
 - `server/`: FastAPI + PostgreSQL sync server with Docker setup and `install.sh` (see `server/README.md` for all env vars and admin commands)
-- `SPEC.md`: initial technical specification
 
 ## Building the Android release APK
 
