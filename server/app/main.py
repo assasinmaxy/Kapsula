@@ -51,7 +51,7 @@ def health():
 
 @app.get("/", response_class=HTMLResponse)
 def index_page(_: None = Depends(auth.verify_auth_optional)):
-    """Simple zero-knowledge download page for self-hosted mode."""
+    """Download page for self-hosted mode."""
     if _is_cloud_mode():
         raise HTTPException(status_code=404, detail="Not found")
     os.makedirs(config.SNAPSHOTS_DIR, exist_ok=True)
@@ -95,9 +95,9 @@ def index_page(_: None = Depends(auth.verify_auth_optional)):
   <ul>{snapshots_html}</ul>
   {db_link}
   <h3>Two-factor decrypt offline without the app (requires BOTH password and key)</h3>
-  <p>Step 1 — decrypt your master key from <code>kapsula-key.enc.txt</code>:</p>
+  <p>Step 1: decrypt your master key from <code>kapsula-key.enc.txt</code>:</p>
   <pre>KEY=$(grep '^U2FsdGVkX1' kapsula-key.enc.txt | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)</pre>
-  <p>Step 2 — decrypt both layers of the vault archive:</p>
+  <p>Step 2: decrypt both layers of the vault archive:</p>
   <pre>openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | \\
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</pre>
 </body>

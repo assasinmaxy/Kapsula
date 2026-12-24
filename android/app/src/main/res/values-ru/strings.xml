@@ -22,13 +22,13 @@
     <!-- Lock & Onboarding -->
     <string name="welcome_title">Добро пожаловать в Капсулу</string>
     <string name="welcome_subtitle">Все заметки шифруются локально ключом AES-256. Сервер синхронизации не получает ваш ключ или пароль и не может прочитать данные.</string>
-    <string name="onboarding_roles_hint">В «Капсуле» есть два разных пароля — не перепутайте:\n- Пароль хранилища — шифрует сами заметки. Его вы придумываете при создании хранилища; он нужен, чтобы расшифровать заметки и архив резервной копии. Храните его в надёжном месте — без него данные не восстановить.\n- PIN-код — только чтобы открыть приложение на этом телефоне (быстрый вход, вместо отпечатка пальца). Он не шифрует заметки и на другом устройстве не нужен.</string>
+    <string name="onboarding_roles_hint">В «Капсуле» два разных секрета:\n- Пароль хранилища: шифрует сами заметки и архив резервной копии. Без него данные не восстановить.\n- PIN-код: только открывает приложение на этом телефоне вместо отпечатка пальца. Он не шифрует заметки и на других устройствах не нужен.</string>
     <string name="create_new_vault">Создать новое хранилище</string>
     <string name="existing_key_prompt">Уже есть ключ от другого устройства?</string>
     <string name="paste_key_label">Вставьте ключ (KAPSULA-ENC-1-... или KAPSULA-1-...)</string>
     <string name="key_password_optional_label">Пароль на ключ и БД (необязательно, рекомендуется)</string>
     <string name="create_vault_password_title">Задайте пароль хранилища</string>
-    <string name="create_vault_password_desc">Пароль хранилища — это главный пароль. Он шифрует ваши заметки и файл ключа. Без него невозможно расшифровать заметки и резервную копию, даже имея файл ключа. Запомните его и храните отдельно от телефона.</string>
+    <string name="create_vault_password_desc">Пароль хранилища: это главный пароль. Он шифрует ваши заметки и файл ключа. Без него невозможно расшифровать заметки и резервную копию, даже имея файл ключа. Запомните его и храните отдельно от телефона.</string>
     <string name="vault_password_required_label">Пароль хранилища (минимум 6 символов)</string>
     <string name="vault_password_repeat_label">Повторите пароль хранилища</string>
     <string name="vault_password_too_short">Пароль должен содержать не менее 6 символов</string>
@@ -50,7 +50,7 @@
     <string name="key_save_failed">Не удалось сохранить ключ: %1$s</string>
     <string name="key_loaded_from_file">Ключ загружен из файла</string>
     <string name="key_backup_email_subject">Ключ доступа Капсула</string>
-    <string name="key_backup_email_body">Ключ доступа к приложению «Капсула»\n\nВаш ключ (защищён паролем):\n%1$s\n\nКак использовать:\n1. Скопируйте строку ключа выше целиком (начинается с KAPSULA-ENC-1-).\n2. В «Капсуле» вставьте этот ключ и введите ваш пароль.\n3. Пароль в письме не указан — храните его отдельно.\n\n---\nДля продвинутых пользователей (открыть базу без приложения):\n\nСохраните строку ключа выше в файл kapsula-key.txt и выполните:\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
+    <string name="key_backup_email_body">Ключ доступа к приложению «Капсула»\n\nВаш ключ (защищён паролем):\n%1$s\n\nКак использовать:\n1. Скопируйте строку ключа выше целиком (начинается с KAPSULA-ENC-1-).\n2. В «Капсуле» вставьте этот ключ и введите ваш пароль.\n3. Пароль в письме не указан, храните его отдельно.\n\n---\nДля продвинутых пользователей (открыть базу без приложения):\n\nСохраните строку ключа выше в файл kapsula-key.txt и выполните:\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="key_backup_email_body_plain">Ключ доступа к приложению «Капсула»\n\nВаш ключ:\n%1$s\n\n---\nДля продвинутых пользователей (открыть базу без приложения):\n\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"%1$s\" -in kapsula-vault.enc -out kapsula-vault.json</string>
     <string name="email_client_not_found">Почтовый клиент не найден</string>
     <string name="key_saved_continue">Я сохранил ключ, продолжить</string>
@@ -77,7 +77,7 @@
     <string name="biometry_only_none_enrolled_fallback">На устройстве не настроена биометрия. Введите PIN-код для входа.</string>
     <string name="biometry_only_no_hardware_fallback">Биометрический датчик отсутствует или недоступен. Введите PIN-код для входа.</string>
     <string name="biometry_only_onboarding_title">Включить вход только по биометрии?</string>
-    <string name="biometry_only_onboarding_message">Вы можете отключить вход по PIN-коду и открывать Капсулу исключительно по биометрии.\n\nПреимущества: биометрия удобнее (не нужно вводить PIN каждый раз), а также её нельзя подсмотреть или угадать, как PIN-код.\n\nУчтите: PIN при этом будет недоступен как запасной вход (кроме случая, когда биометрия не настроена или недоступна на устройстве). Настройку можно изменить позже в разделе «Безопасность».</string>
+    <string name="biometry_only_onboarding_message">Можно отключить вход по PIN-коду и открывать Капсулу только по биометрии.\n\nБиометрия быстрее в работе, и её нельзя подсмотреть или угадать, как PIN-код.\n\nPIN будет недоступен как запасной вход, если биометрия настроена и работает на устройстве. Параметр можно поменять позже в разделе «Безопасность».</string>
     <string name="biometry_only_onboarding_enable">Включить</string>
     <string name="biometry_only_onboarding_keep_pin">Оставить PIN</string>
 
@@ -170,8 +170,8 @@
     <string name="server_token_copied">Токен скопирован в буфер обмена</string>
     <string name="server_setup_guide_title">Как развернуть свой сервер</string>
     <string name="server_setup_guide_steps">1. Требования: Linux-сервер или домашний ПК с установленными Docker и Docker Compose.\n2. Скачайте папку server/ из репозитория Капсулы и создайте/отредактируйте файл .env (или docker-compose.yml).\n3. Укажите в KAPSULA_SERVER_TOKEN надёжный токен, сгенерированный выше (удобно скопировать кнопкой «Копировать»).\n4. Запустите сервер: docker compose up -d\n5. Разместите сервер за обратным прокси с HTTPS и укажите выше только IP/адрес и при необходимости порт (по умолчанию 443, без https://).</string>
-    <string name="server_setup_guide_allowlist_title">Важно: список устройств (allowlist) и добавление новых</string>
-    <string name="server_setup_guide_allowlist_body">- Первое устройство, подключившееся с вашим токеном, автоматически добавляется в data/allowed_vaults.txt (KAPSULA_AUTO_CAPTURE=1 по умолчанию).\n- Все последующие устройства будут получать HTTP 403, пока вы не добавите их вручную.\n- Как безопасно добавить второе устройство и не потерять данные: попробуйте подключиться один раз, найдите его vault_id в логах (docker compose logs kapsula-server) и допишите новую строку в конец файла data/allowed_vaults.txt (например: &lt;vault_id&gt; # phone-2). НЕ удаляйте существующие строки! Файл перечитывается автоматически — перезапуск не нужен.\n- Удаление строки лишь блокирует синхронизацию для этого устройства и НЕ удаляет зашифрованные данные с сервера.</string>
+    <string name="server_setup_guide_allowlist_title">Список устройств (allowlist) и добавление новых</string>
+    <string name="server_setup_guide_allowlist_body">- Первое устройство, подключившееся с вашим токеном, автоматически попадает в data/allowed_vaults.txt (KAPSULA_AUTO_CAPTURE=1 по умолчанию).\n- Остальные устройства получают HTTP 403, пока вы не добавите их вручную.\n- Чтобы добавить второе устройство без потери данных: попробуйте подключиться один раз, найдите его vault_id в логах (docker compose logs kapsula-server) и допишите строку в конец data/allowed_vaults.txt (например: &lt;vault_id&gt; # phone-2). Существующие строки не удаляйте. Файл перечитывается автоматически без перезапуска.\n- Удаление строки блокирует синхронизацию для этого устройства и не удаляет зашифрованные данные с сервера.</string>
     <string name="test_connection">Проверить</string>
     <string name="testing_connection">Проверка...</string>
     <string name="connection_ok">Подключение успешно</string>
@@ -180,7 +180,7 @@
     <string name="export_encrypted_db_local">Выгрузить зашифрованную БД (.enc)</string>
     <string name="import_encrypted_db_local">Загрузить зашифрованную БД (.enc)</string>
     <string name="importing_db">Загрузка зашифрованной БД...</string>
-    <string name="encrypted_db_imported">База загружена: папок — %1$d, заметок — %2$d</string>
+    <string name="encrypted_db_imported">База загружена: папок %1$d, заметок %2$d</string>
     <string name="import_db_password_dialog_title">Пароль от файла БД (.enc)</string>
     <string name="import_db_password_dialog_desc">Введите пароль, которым зашифрован этот файл базы данных (расшифровка выполняется вместе с вашим текущим ключом).</string>
     <string name="import_db_password_label">Пароль базы данных</string>
@@ -388,7 +388,7 @@
     <string name="cloud_last_sync">Последняя синхронизация: %1$s</string>
     <string name="cloud_never_synced">Ещё не синхронизировалось</string>
     <string name="sync_status_syncing">Синхронизация…</string>
-    <string name="sync_status_error_retry">Ошибка синхронизации — повтор позже</string>
+    <string name="sync_status_error_retry">Ошибка синхронизации, повтор позже</string>
     <string name="sync_unsynced_count">Несинхронизированных изменений: %1$d</string>
     <string name="battery_opt_title">Надёжность фоновой синхронизации</string>
     <string name="battery_opt_desc">Оптимизация батареи Android (Doze) может задерживать периодическую фоновую синхронизацию. Отправка при выходе из заметки и загрузка при открытии приложения работают и без отключения этой настройки.</string>

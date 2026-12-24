@@ -22,7 +22,7 @@
     <!-- Lock & Onboarding -->
     <string name="welcome_title">Welcome to Kapsula</string>
     <string name="welcome_subtitle">All notes are encrypted locally with AES-256. The sync server never receives your key or password and cannot read your data.</string>
-    <string name="onboarding_roles_hint">Kapsula has two different secrets — don\'t confuse them:\n- Vault password — encrypts your notes themselves. You choose it when creating the vault; it is required to decrypt notes and the encrypted backup archive. Keep it somewhere safe — without it the data cannot be recovered.\n- PIN code — only unlocks the app on this phone (quick entry instead of fingerprint). It does not encrypt notes and is not needed on another device.</string>
+    <string name="onboarding_roles_hint">Kapsula uses two separate secrets:\n- Vault password: encrypts your notes and backup archive. Without it, your data cannot be recovered.\n- PIN code: only unlocks the app on this phone instead of a fingerprint. It does not encrypt notes and is not needed on other devices.</string>
     <string name="create_new_vault">Create new vault</string>
     <string name="existing_key_prompt">Already have a key from another device?</string>
     <string name="paste_key_label">Paste key (KAPSULA-ENC-1-... or KAPSULA-1-...)</string>
@@ -50,7 +50,7 @@
     <string name="key_save_failed">Could not save key: %1$s</string>
     <string name="key_loaded_from_file">Key loaded from file</string>
     <string name="key_backup_email_subject">Kapsula Access Key</string>
-    <string name="key_backup_email_body">Kapsula Access Key\n\nYour key (password-protected):\n%1$s\n\nHow to use:\n1. Copy the entire key line above (starts with KAPSULA-ENC-1-).\n2. In Kapsula, paste this key and enter your password.\n3. Your password is not included here — keep it separately.\n\n---\nFor advanced users (open the database without the app):\n\nSave the key line above to kapsula-key.txt and run:\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
+    <string name="key_backup_email_body">Kapsula Access Key\n\nYour key (password-protected):\n%1$s\n\nHow to use:\n1. Copy the entire key line above (starts with KAPSULA-ENC-1-).\n2. In Kapsula, paste this key and enter your password.\n3. Your password is not included here, keep it separately.\n\n---\nFor advanced users (open the database without the app):\n\nSave the key line above to kapsula-key.txt and run:\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="key_backup_email_body_plain">Kapsula Access Key\n\nYour key:\n%1$s\n\n---\nFor advanced users (open the database without the app):\n\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"%1$s\" -in kapsula-vault.enc -out kapsula-vault.json</string>
     <string name="email_client_not_found">No email app found</string>
     <string name="key_saved_continue">I saved the key, continue</string>
@@ -77,7 +77,7 @@
     <string name="biometry_only_none_enrolled_fallback">No biometrics are enrolled on this device. Enter your PIN code to unlock.</string>
     <string name="biometry_only_no_hardware_fallback">Biometric hardware is unavailable on this device. Enter your PIN code to unlock.</string>
     <string name="biometry_only_onboarding_title">Enable biometry-only unlock?</string>
-    <string name="biometry_only_onboarding_message">You can disable PIN entry and unlock Kapsula with biometrics only.\n\nBenefits: biometrics are faster and more convenient (no need to enter a PIN every time), and unlike a PIN they cannot be peeked over your shoulder or guessed.\n\nNote: PIN will not be available as a fallback, except when biometrics are unavailable or not enrolled on the device. You can change this anytime in Settings.</string>
+    <string name="biometry_only_onboarding_message">You can disable PIN entry and unlock Kapsula with biometrics only.\n\nBiometrics are faster and cannot be peeked over your shoulder or guessed like a PIN.\n\nPIN will not be available as a fallback unless biometrics are unavailable or not enrolled on this device. You can change this anytime in Settings.</string>
     <string name="biometry_only_onboarding_enable">Enable</string>
     <string name="biometry_only_onboarding_keep_pin">Keep PIN</string>
 
@@ -170,8 +170,8 @@
     <string name="server_token_copied">Token copied to clipboard</string>
     <string name="server_setup_guide_title">How to set up your own server</string>
     <string name="server_setup_guide_steps">1. Requirements: a Linux server or home PC with Docker and Docker Compose.\n2. Copy the server/ folder from the Kapsula repository and create or edit .env (or docker-compose.yml).\n3. Set KAPSULA_SERVER_TOKEN to the strong token generated above (use the Copy button).\n4. Start the server: docker compose up -d\n5. Place the server behind a reverse proxy with HTTPS and enter only the IP/host and optional port above (default: 443, without https://).</string>
-    <string name="server_setup_guide_allowlist_title">Important: device allowlist &amp; adding more devices</string>
-    <string name="server_setup_guide_allowlist_body">- The first device that connects with your token is automatically added to data/allowed_vaults.txt (KAPSULA_AUTO_CAPTURE=1 by default).\n- All subsequent devices are rejected with HTTP 403 until you add them manually.\n- To safely add another device without losing existing data: try connecting once from the new device, copy its vault_id from server logs (docker compose logs kapsula-server), and append a new line to data/allowed_vaults.txt (for example: &lt;vault_id&gt; # phone-2). Do NOT delete existing lines. The file reloads automatically — no restart needed.\n- Removing a line only blocks syncing for that device; it does NOT delete encrypted data from the server.</string>
+    <string name="server_setup_guide_allowlist_title">Device allowlist and adding more devices</string>
+    <string name="server_setup_guide_allowlist_body">- The first device that connects with your token is added to data/allowed_vaults.txt automatically (KAPSULA_AUTO_CAPTURE=1 by default).\n- Additional devices get HTTP 403 until you add them manually.\n- To add another device without losing existing data: try connecting once from the new device, copy its vault_id from server logs (docker compose logs kapsula-server), and append a new line to data/allowed_vaults.txt (for example: &lt;vault_id&gt; # phone-2). Keep existing lines intact. The file reloads automatically without a restart.\n- Removing a line only blocks sync for that device and leaves encrypted data on the server.</string>
     <string name="test_connection">Test</string>
     <string name="testing_connection">Testing...</string>
     <string name="connection_ok">Connection successful</string>
@@ -386,7 +386,7 @@
     <string name="cloud_last_sync">Last sync: %1$s</string>
     <string name="cloud_never_synced">Never synced</string>
     <string name="sync_status_syncing">Syncing…</string>
-    <string name="sync_status_error_retry">Sync failed — will retry</string>
+    <string name="sync_status_error_retry">Sync failed, retrying later</string>
     <string name="sync_unsynced_count">Unsynced changes: %1$d</string>
     <string name="battery_opt_title">Background sync reliability</string>
     <string name="battery_opt_desc">Android battery optimization (Doze) may delay periodic background sync. Saving when leaving a note and syncing when you open the app still work without changing this setting.</string>

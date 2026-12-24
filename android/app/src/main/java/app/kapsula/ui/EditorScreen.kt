@@ -2965,7 +2965,7 @@ private fun BlockEditorItem(
                     )
                 }
             }
-            // Block action menu (lock, convert, delete) — hidden for empty separator paragraph fields
+            // Block action menu (lock, convert, delete), hidden for empty separator paragraph fields
             val isEmptyParagraphField = block.kind == BlockKind.PARAGRAPH && block.text.isEmpty()
             if (!isEmptyParagraphField) {
                 var headingSubmenuExpanded by remember(block.uid) { mutableStateOf(false) }
