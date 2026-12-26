@@ -12,11 +12,11 @@ class ServerUrlPolicyTest {
     @Test
     fun buildSelfHostedServerUrlUsesHttpsAndDefaultPortWhenPortEmpty() {
         assertEquals(
-            "https://192.168.1.10:9443",
+            "https://192.168.1.10:8443",
             ServerUrlPolicy.buildSelfHostedServerUrl("192.168.1.10", "")
         )
         assertEquals(
-            "https://notes.example.com:9443",
+            "https://notes.example.com:8443",
             ServerUrlPolicy.buildSelfHostedServerUrl("  notes.example.com  ", "   ")
         )
     }
@@ -49,7 +49,7 @@ class ServerUrlPolicyTest {
             ServerUrlPolicy.buildSelfHostedServerUrl("http://192.168.1.10:8080", "9443")
         )
         assertEquals(
-            "https://example.com:9443",
+            "https://example.com:8443",
             ServerUrlPolicy.buildSelfHostedServerUrl("http://example.com/path", "")
         )
     }
@@ -70,11 +70,11 @@ class ServerUrlPolicyTest {
             ServerUrlPolicy.parseSelfHostedServerUrl("http://192.168.1.10:8080/")
         )
         assertEquals(
-            SelfHostedServerAddress("192.168.1.10", "8443"),
+            SelfHostedServerAddress("192.168.1.10", ""),
             ServerUrlPolicy.parseSelfHostedServerUrl("https://192.168.1.10:8443")
         )
         assertEquals(
-            SelfHostedServerAddress("notes.example.com", ""),
+            SelfHostedServerAddress("notes.example.com", "9443"),
             ServerUrlPolicy.parseSelfHostedServerUrl("https://notes.example.com:9443")
         )
         assertEquals(
@@ -86,7 +86,7 @@ class ServerUrlPolicyTest {
             ServerUrlPolicy.parseSelfHostedServerUrl("https://notes.example.com")
         )
         assertEquals(
-            SelfHostedServerAddress("::1", "8443"),
+            SelfHostedServerAddress("::1", ""),
             ServerUrlPolicy.parseSelfHostedServerUrl("https://[::1]:8443")
         )
         assertEquals(
@@ -116,7 +116,7 @@ class ServerUrlPolicyTest {
             ServerUrlPolicy.normalizeSelfHostedUrl("http://192.168.1.10:8080")
         )
         assertEquals(
-            "https://192.168.1.10:9443",
+            "https://192.168.1.10:8443",
             ServerUrlPolicy.normalizeSelfHostedUrl("192.168.1.10")
         )
         assertEquals("", ServerUrlPolicy.normalizeSelfHostedUrl(""))
