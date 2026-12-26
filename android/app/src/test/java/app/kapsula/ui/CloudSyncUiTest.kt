@@ -1,17 +1,27 @@
 package app.kapsula.ui
 
 import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import app.kapsula.BuildConfig
 import app.kapsula.crypto.CryptoManager
 import app.kapsula.data.db.KapsulaDatabase
 import app.kapsula.data.repo.CloudAccountInfo
@@ -35,23 +45,36 @@ class CloudSyncUiTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun syncModeSelectorSwitchesBetweenAllThreeModes() {
-        var mode by mutableStateOf(CryptoManager.SYNC_MODE_OFF)
+    fun syncTogglesEnableSelfHostedAndCloudIndependently() {
+        var self by mutableStateOf(false)
+        var cloud by mutableStateOf(false)
         composeRule.setContent {
             MaterialTheme {
-                SyncModeSelector(
-                    selectedMode = mode,
-                    onModeSelected = { mode = it }
-                )
+                androidx.compose.foundation.layout.Column {
+                    SyncSourceToggle(
+                        title = "Sync with my server",
+                        checked = self,
+                        testTag = SYNC_SELF_TOGGLE_TAG,
+                        onCheckedChange = { self = it }
+                    )
+                    SyncSourceToggle(
+                        title = "Sync with Kapsula Cloud",
+                        checked = cloud,
+                        testTag = SYNC_CLOUD_TOGGLE_TAG,
+                        onCheckedChange = { cloud = it }
+                    )
+                }
             }
         }
 
-        composeRule.onNodeWithText("Do not sync").assertIsDisplayed()
-        composeRule.onNodeWithText("My server").assertIsDisplayed().performClick()
-        assertEquals(CryptoManager.SYNC_MODE_SELF, mode)
-
-        composeRule.onNodeWithText("Kapsula Cloud").assertIsDisplayed().performClick()
-        assertEquals(CryptoManager.SYNC_MODE_CLOUD, mode)
+        composeRule.onNodeWithText("Sync with my server").assertIsDisplayed()
+        composeRule.onNodeWithText("Sync with Kapsula Cloud").assertIsDisplayed()
+        composeRule.onNodeWithTag(SYNC_SELF_TOGGLE_TAG).performClick()
+        assertEquals(true, self)
+        assertEquals(false, cloud)
+        composeRule.onNodeWithTag(SYNC_CLOUD_TOGGLE_TAG).performClick()
+        assertEquals(true, self)
+        assertEquals(true, cloud)
     }
 
     @Test
@@ -75,24 +98,39 @@ class CloudSyncUiTest {
 
         composeRule.setContent {
             MaterialTheme {
-                CloudAccountCard(
-                    account = account,
-                    emailFallback = "cloud@kapsula.app",
-                    busy = false,
-                    onSyncNow = { synced = true },
-                    onRevokeDevice = { revokedId = it },
-                    onLogout = { loggedOut = true }
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    CloudAccountCard(
+                        account = account,
+                        emailFallback = "cloud@kapsula.app",
+                        busy = false,
+                        onSyncNow = { synced = true },
+                        onRevokeDevice = { revokedId = it },
+                        onLogout = { loggedOut = true }
+                    )
+                }
             }
         }
 
         composeRule.onNodeWithText("cloud@kapsula.app").assertIsDisplayed()
-        composeRule.onNodeWithText("Used 10 MB of 250 MB").assertIsDisplayed()
-        composeRule.onNodeWithText("Pixel 8").assertIsDisplayed()
-        composeRule.onNodeWithText("This phone").assertIsDisplayed()
-        composeRule.onNodeWithText("Galaxy Tab").assertIsDisplayed()
+        composeRule.onNodeWithText("Sync now").assertIsDisplayed()
+        composeRule.onNodeWithText("Log out").assertIsDisplayed()
 
-        composeRule.onNodeWithText("Revoke").performClick()
+        // Technical info starts collapsed
+        composeRule.onNodeWithTag(CLOUD_TECH_SPOILER_HEADER_TAG).assertExists()
+        composeRule.onAllNodesWithTag(CLOUD_TECH_SPOILER_CONTENT_TAG).assertCountEquals(0)
+        composeRule.onNodeWithTag(CLOUD_TECH_SPOILER_HEADER_TAG).performClick()
+        composeRule.onNodeWithTag(CLOUD_TECH_SPOILER_CONTENT_TAG).assertExists()
+
+        composeRule.onNodeWithText("Used 10 MB of 250 MB").assertExists()
+        composeRule.onNodeWithText("Pixel 8").assertExists()
+        composeRule.onNodeWithText("This phone").assertExists()
+        composeRule.onNodeWithText("Galaxy Tab").assertExists()
+
+        composeRule.onNodeWithText("Revoke").performScrollTo().performClick()
         assertEquals("d2", revokedId)
 
         composeRule.onNodeWithText("Sync now").performClick()
@@ -130,16 +168,18 @@ class CloudSyncUiTest {
     }
 
     @Test
-    fun cloudSyncPanelShowsAndEditsCloudServerUrl() {
+    fun cloudSyncPanelHidesCloudServerUrlAndUsesBuildConfigConstant() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
-            .edit().clear().commit()
+        val prefs = context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
+        prefs.edit().clear().putString("cloud_server_url", "http://stale.example.local:9999").commit()
         val db = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
             .allowMainThreadQueries()
             .build()
         try {
+            val expectedUrl = BuildConfig.CLOUD_SERVER_URL.trim().trimEnd('/')
             val crypto = CryptoManager(context, useKeyStore = false)
-            assertEquals("https://example.com:9443", crypto.cloudServerUrl)
+            assertEquals(expectedUrl, CryptoManager.DEFAULT_CLOUD_SERVER_URL)
+            assertEquals(expectedUrl, crypto.cloudServerUrl)
             val repo = VaultRepository(context, crypto, db)
 
             composeRule.setContent {
@@ -154,12 +194,14 @@ class CloudSyncUiTest {
                 }
             }
 
-            composeRule.onNodeWithText("Cloud server URL").assertIsDisplayed()
-            composeRule.onNodeWithText("https://example.com:9443").assertIsDisplayed()
+            // Sign-in screen must not show the cloud server URL input field
+            assertEquals(0, composeRule.onAllNodesWithText("Cloud server URL").fetchSemanticsNodes().size)
+            assertEquals(0, composeRule.onAllNodesWithText("http://stale.example.local:9999").fetchSemanticsNodes().size)
 
-            composeRule.onNodeWithText("Cloud server URL")
-                .performTextReplacement("http://192.168.1.50:8099")
-            composeRule.onNodeWithText("http://192.168.1.50:8099").assertIsDisplayed()
+            // Register screen must not show the cloud server URL input field either
+            composeRule.onNodeWithText("Register").assertIsDisplayed().performClick()
+            assertEquals(0, composeRule.onAllNodesWithText("Cloud server URL").fetchSemanticsNodes().size)
+            assertEquals(0, composeRule.onAllNodesWithText("http://stale.example.local:9999").fetchSemanticsNodes().size)
         } finally {
             db.close()
         }
@@ -190,7 +232,8 @@ class CloudSyncUiTest {
             }
         }
 
-        composeRule.onNodeWithText("Never synced").assertIsDisplayed()
+        composeRule.onNodeWithTag(CLOUD_TECH_SPOILER_HEADER_TAG).performClick()
+        composeRule.onNodeWithText("Never synced").assertExists()
     }
 
     @Test
@@ -221,6 +264,7 @@ class CloudSyncUiTest {
             }
         }
 
-        composeRule.onNodeWithText("Last sync: $expectedFormatted").assertIsDisplayed()
+        composeRule.onNodeWithTag(CLOUD_TECH_SPOILER_HEADER_TAG).performClick()
+        composeRule.onNodeWithText("Last sync: $expectedFormatted").assertExists()
     }
 }

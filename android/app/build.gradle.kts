@@ -19,6 +19,24 @@ val signingProps = Properties().apply {
     }
 }
 
+val buildConfigPropsFile = System.getenv("KAPSULA_BUILD_CONFIG")
+    ?.takeIf { it.isNotBlank() }
+    ?.let { File(it) }
+    ?.takeIf { it.exists() }
+    ?: File("${System.getProperty("user.home")}/.config/kapsula/build-config.properties")
+val buildConfigProps = Properties().apply {
+    if (buildConfigPropsFile.exists()) {
+        FileInputStream(buildConfigPropsFile).use { load(it) }
+    }
+}
+val cloudServerUrl = buildConfigProps.getProperty("cloudServerUrl")
+    ?.trim()
+    ?.takeIf { it.isNotBlank() }
+    ?: "https://example.com:9443"
+val escapedCloudServerUrl = cloudServerUrl
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
+
 android {
     namespace = "app.kapsula"
     compileSdk = 35
@@ -27,8 +45,9 @@ android {
         applicationId = "app.kapsula"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "1.15.0"
+        versionCode = 25
+        versionName = "1.16.0"
+        buildConfigField("String", "CLOUD_SERVER_URL", "\"$escapedCloudServerUrl\"")
     }
 
     signingConfigs {
@@ -74,6 +93,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true

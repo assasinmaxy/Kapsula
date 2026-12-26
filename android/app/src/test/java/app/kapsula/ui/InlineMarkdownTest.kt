@@ -228,10 +228,10 @@ class InlineMarkdownTest {
 
     @Test
     fun parsesTagsWithLatinCyrillicDigitsUnderscoreHyphen() {
-        val parse = InlineMarkdown.parseDetailed("Tasks #work #проект_2026 #tag-1 (#urgent)")
-        assertEquals("Tasks #work #проект_2026 #tag-1 (#urgent)", parse.plain)
+        val parse = InlineMarkdown.parseDetailed("Tasks #work #\u043f\u0440\u043e\u0435\u043a\u0442_2026 #tag-1 (#urgent)")
+        assertEquals("Tasks #work #\u043f\u0440\u043e\u0435\u043a\u0442_2026 #tag-1 (#urgent)", parse.plain)
         val tags = parse.segments.mapNotNull { it.segment.tag }
-        assertEquals(listOf("work", "проект_2026", "tag-1", "urgent"), tags)
+        assertEquals(listOf("work", "\u043f\u0440\u043e\u0435\u043a\u0442_2026", "tag-1", "urgent"), tags)
     }
 
     @Test
@@ -247,30 +247,31 @@ class InlineMarkdownTest {
     fun rendersTagAsStyledClickableAnnotation() {
         var clickedTag: String? = null
         val rendered = InlineMarkdown.render(
-            markdown = "See #Roadmap and #проект",
+            markdown = "See #Roadmap and #\u043f\u0440\u043e\u0435\u043a\u0442",
             linkColor = Color.Blue,
             codeBackground = Color.LightGray,
             onTagClick = { clickedTag = it }
         )
-        assertEquals("See #Roadmap and #проект", rendered.text)
+        assertEquals("See #Roadmap and #\u043f\u0440\u043e\u0435\u043a\u0442", rendered.text)
         val links = rendered.getLinkAnnotations(0, rendered.length)
         assertEquals(2, links.size)
         val first = links[0].item as LinkAnnotation.Clickable
         val second = links[1].item as LinkAnnotation.Clickable
         assertEquals("tag:Roadmap", first.tag)
-        assertEquals("tag:проект", second.tag)
+        assertEquals("tag:\u043f\u0440\u043e\u0435\u043a\u0442", second.tag)
         first.linkInteractionListener?.onClick(first)
         assertEquals("Roadmap", clickedTag)
     }
 
     @Test
     fun extractTagsExcludesHeadingsCodeBlocksInlineCodeUrlsAndDedupesCase() {
+        val cyrillicTag = "#\u043f\u0440\u043e\u0435\u043a\u0442-1"
         val md = """
             # Main Title
             ## Section Heading
             ### Sub Heading #HeadingTag
 
-            Paragraph with #Work, #work, #WORK, #проект-1 and (#alpha_2).
+            Paragraph with #Work, #work, #WORK, $cyrillicTag and (#alpha_2).
             Inline `#ignored-inline` and URL https://example.com/#frag and word#ignored.
 
             ```kotlin
@@ -287,7 +288,7 @@ class InlineMarkdownTest {
 
         val extracted = InlineMarkdown.extractTags(md)
         assertEquals(
-            setOf("headingtag", "work", "проект-1", "alpha_2", "listtag", "quoted", "tabletag"),
+            setOf("headingtag", "work", "\u043f\u0440\u043e\u0435\u043a\u0442-1", "alpha_2", "listtag", "quoted", "tabletag"),
             extracted
         )
     }

@@ -25,6 +25,9 @@ import app.kapsula.data.readExifOrientation
 import app.kapsula.sync.SyncThrottle
 import app.kapsula.sync.SyncWorker
 import app.kapsula.ui.InlineMarkdown
+import app.kapsula.ui.SyncIndicatorInput
+import app.kapsula.ui.SyncIndicatorState
+import app.kapsula.ui.resolveSyncIndicatorState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -156,6 +159,22 @@ class VaultRepository(
         header("X-Vault-Id", vaultId)
         if (token.isNotBlank()) header("Authorization", "Bearer $token")
         return this
+    }
+
+    fun observeAllFolders(): Flow<List<FolderItem>> {
+        val untitled = context.getString(R.string.untitled)
+        return dao.observeAllActiveFolders().map { list ->
+            list.map {
+                FolderItem(
+                    id = it.id,
+                    parentId = it.parentId,
+                    name = safeDecrypt(it.encryptedName, untitled),
+                    depth = it.depth,
+                    createdAt = it.createdAt,
+                    updatedAt = it.updatedAt
+                )
+            }
+        }
     }
 
     fun observeFolders(parentId: String?): Flow<List<FolderItem>> {
@@ -747,6 +766,144 @@ class VaultRepository(
         dao.restoreNoteAttachments(noteId)
         scheduleSync()
         true
+    }
+
+    /**
+     * Moves the given active notes into [targetFolderId] (or root when `null`),
+     * resolving title collisions in the target folder. Returns the number of
+     * notes actually moved.
+     */
+    suspend fun moveNotes(noteIds: List<String>, targetFolderId: String?): Int = withContext(Dispatchers.IO) {
+        val uniqueIds = noteIds.distinct()
+        if (uniqueIds.isEmpty()) return@withContext 0
+
+        if (targetFolderId != null) {
+            dao.getFolderById(targetFolderId)?.takeIf { !it.deleted } ?: return@withContext 0
+        }
+
+        val untitled = context.getString(R.string.untitled)
+        val now = System.currentTimeMillis()
+        val movedCount = db.withTransaction {
+            var count = 0
+            for (noteId in uniqueIds) {
+                val existing = dao.getNoteById(noteId) ?: continue
+                if (existing.deleted) continue
+                if (existing.folderId == targetFolderId) continue
+
+                val currentTitle = safeDecrypt(existing.encryptedTitle, untitled)
+                val resolvedTitle = ensureUniqueNoteTitle(
+                    folderId = targetFolderId,
+                    desiredTitle = currentTitle,
+                    excludeNoteId = existing.id
+                )
+                dao.upsertNote(
+                    existing.copy(
+                        folderId = targetFolderId,
+                        encryptedTitle = crypto.encrypt(resolvedTitle),
+                        updatedAt = now,
+                        baseVersion = existing.baseVersion ?: existing.version,
+                        version = existing.version + 1,
+                        dirty = true
+                    )
+                )
+                count += 1
+            }
+            count
+        }
+
+        if (movedCount > 0) {
+            scheduleSync()
+        }
+        movedCount
+    }
+
+    /**
+     * Moves the given active folders under [targetParentId] (or root when `null`),
+     * preventing cycles and recursively recalculating descendant `depth` values.
+     * Returns the number of top-level requested folders actually moved.
+     */
+    suspend fun moveFolders(folderIds: List<String>, targetParentId: String?): Int = withContext(Dispatchers.IO) {
+        val requestedIds = folderIds.distinct()
+        if (requestedIds.isEmpty()) return@withContext 0
+
+        val requestedSet = requestedIds.toSet()
+        val movedCount = db.withTransaction {
+            val targetParent = if (targetParentId != null) {
+                dao.getFolderById(targetParentId)?.takeIf { !it.deleted } ?: return@withTransaction 0
+            } else {
+                null
+            }
+
+            if (targetParentId != null) {
+                var walk: String? = targetParentId
+                val visitedChain = mutableSetOf<String>()
+                while (walk != null && visitedChain.add(walk)) {
+                    if (walk in requestedSet) return@withTransaction 0
+                    walk = dao.getFolderById(walk)?.parentId
+                }
+            }
+
+            val allActiveFolders = dao.getAllActiveFolders()
+            val folderById = allActiveFolders.associateBy { it.id }
+
+            val movingIds = requestedIds.filter { id ->
+                val folder = folderById[id]
+                folder != null && folder.parentId != targetParentId
+            }.toSet()
+
+            if (movingIds.isEmpty()) return@withTransaction 0
+
+            val effectiveChildren = mutableMapOf<String?, MutableList<FolderEntity>>()
+            for (folder in allActiveFolders) {
+                val effectiveParent = if (folder.id in movingIds) targetParentId else folder.parentId
+                effectiveChildren.getOrPut(effectiveParent) { mutableListOf() }.add(folder)
+            }
+
+            val newMovedDepth = if (targetParent == null) 0 else targetParent.depth + 1
+            val now = System.currentTimeMillis()
+            val updates = mutableListOf<FolderEntity>()
+            val visited = mutableSetOf<String>()
+            val queue = ArrayDeque<Pair<FolderEntity, Int>>()
+
+            for (id in requestedIds) {
+                if (id !in movingIds) continue
+                val folder = folderById[id] ?: continue
+                if (visited.add(id)) {
+                    queue.addLast(folder to newMovedDepth)
+                }
+            }
+
+            while (queue.isNotEmpty()) {
+                val (folder, depth) = queue.removeFirst()
+                val isTopMoved = folder.id in movingIds
+                updates.add(
+                    folder.copy(
+                        parentId = if (isTopMoved) targetParentId else folder.parentId,
+                        depth = depth,
+                        updatedAt = now,
+                        baseVersion = folder.baseVersion ?: folder.version,
+                        version = folder.version + 1,
+                        dirty = true
+                    )
+                )
+                val children = effectiveChildren[folder.id].orEmpty()
+                for (child in children) {
+                    if (visited.add(child.id)) {
+                        queue.addLast(child to (depth + 1))
+                    }
+                }
+            }
+
+            if (updates.isNotEmpty()) {
+                dao.upsertFolders(updates)
+            }
+            movingIds.size
+        }
+
+        if (movedCount > 0) {
+            scheduleSync()
+        }
+        movedCount
     }
 
     // --- Trash ---
@@ -1725,35 +1882,54 @@ class VaultRepository(
 
     suspend fun syncNow(): Result<Unit> = syncMutex.withLock {
         withContext(Dispatchers.IO) {
-            when (crypto.syncMode) {
-                CryptoManager.SYNC_MODE_OFF -> Result.success(Unit)
-                CryptoManager.SYNC_MODE_CLOUD -> runTrackedSync { syncCloudV2() }
-                else -> {
-                    if (!crypto.syncEnabled || crypto.serverUrl.isBlank() || !crypto.hasMasterKey()) {
-                        Result.success(Unit)
-                    } else {
-                        runTrackedSync { syncSelfHostedV1() }
-                    }
-                }
+            val selfActive = crypto.isSelfHostedSyncConfigured()
+            val cloudActive = crypto.isCloudSyncConfigured()
+            if (!selfActive && !cloudActive) {
+                return@withContext Result.success(Unit)
             }
+            var firstFailure: Throwable? = null
+            var didAny = false
+            var anySuccess = false
+            if (selfActive && crypto.hasMasterKey()) {
+                didAny = true
+                val res = runTrackedSync(source = SyncSource.SELF_HOSTED) { syncSelfHostedV1() }
+                if (res.isSuccess) anySuccess = true
+                if (res.isFailure) firstFailure = res.exceptionOrNull()
+            }
+            if (cloudActive && crypto.hasMasterKey()) {
+                didAny = true
+                val res = runTrackedSync(source = SyncSource.CLOUD) { syncCloudV2() }
+                if (res.isSuccess) anySuccess = true
+                if (res.isFailure && firstFailure == null) firstFailure = res.exceptionOrNull()
+            }
+            if (!didAny) return@withContext Result.success(Unit)
+            if (firstFailure != null) Result.failure(firstFailure) else Result.success(Unit)
         }
     }
 
-    internal suspend fun runTrackedSync(action: suspend () -> Result<Unit>): Result<Unit> {
+    internal enum class SyncSource { SELF_HOSTED, CLOUD }
+
+    internal suspend fun runTrackedSync(
+        source: SyncSource? = null,
+        action: suspend () -> Result<Unit>
+    ): Result<Unit> {
         _syncStatus.value = SyncStatus.Syncing
         val result = try {
             action()
         } catch (t: Throwable) {
             Result.failure(t)
         }
+        val now = System.currentTimeMillis()
         result.fold(
             onSuccess = {
+                recordSyncSuccess(source, now)
                 _lastSyncError.value = null
-                _lastSyncAt.value = crypto.cloudLastSyncAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                _lastSyncAt.value = crypto.cloudLastSyncAt.takeIf { it > 0L } ?: now
                 _syncStatus.value = SyncStatus.Idle
             },
             onFailure = { err ->
                 val message = err.message?.takeIf { it.isNotBlank() } ?: "Sync failed"
+                recordSyncFailure(source, now)
                 _lastSyncError.value = message
                 _syncStatus.value = SyncStatus.Error(message)
             }
@@ -1761,11 +1937,96 @@ class VaultRepository(
         return result
     }
 
+    private fun recordSyncSuccess(source: SyncSource?, nowMs: Long) {
+        when (source) {
+            SyncSource.SELF_HOSTED -> {
+                crypto.selfHostedLastSuccessAt = nowMs
+                crypto.selfHostedConsecutiveFailures = 0
+            }
+            SyncSource.CLOUD -> {
+                crypto.cloudLastSuccessAt = nowMs
+                crypto.cloudConsecutiveFailures = 0
+            }
+            null -> {
+                // Untracked/legacy call: update whichever sources are configured
+                if (crypto.isSelfHostedSyncConfigured()) {
+                    crypto.selfHostedLastSuccessAt = nowMs
+                    crypto.selfHostedConsecutiveFailures = 0
+                }
+                if (crypto.isCloudSyncConfigured()) {
+                    crypto.cloudLastSuccessAt = nowMs
+                    crypto.cloudConsecutiveFailures = 0
+                }
+            }
+        }
+    }
+
+    private fun recordSyncFailure(source: SyncSource?, nowMs: Long) {
+        when (source) {
+            SyncSource.SELF_HOSTED -> {
+                crypto.selfHostedLastErrorAt = nowMs
+                crypto.selfHostedConsecutiveFailures = crypto.selfHostedConsecutiveFailures + 1
+            }
+            SyncSource.CLOUD -> {
+                crypto.cloudLastErrorAt = nowMs
+                crypto.cloudConsecutiveFailures = crypto.cloudConsecutiveFailures + 1
+            }
+            null -> {
+                if (crypto.isSelfHostedSyncConfigured()) {
+                    crypto.selfHostedLastErrorAt = nowMs
+                    crypto.selfHostedConsecutiveFailures = crypto.selfHostedConsecutiveFailures + 1
+                }
+                if (crypto.isCloudSyncConfigured()) {
+                    crypto.cloudLastErrorAt = nowMs
+                    crypto.cloudConsecutiveFailures = crypto.cloudConsecutiveFailures + 1
+                }
+            }
+        }
+    }
+
+    /**
+     * Computes per-source indicator states for the "Kapsula" title letters.
+     * Uses the persisted per-source sync history and current configuration.
+     */
+    internal suspend fun syncIndicatorStates(
+        nowMs: Long = System.currentTimeMillis()
+    ): Pair<SyncIndicatorState, SyncIndicatorState> {
+        val unsynced = runCatching { dao.getDirtyItemCount() }.getOrDefault(0) > 0
+        val cloud = resolveSyncIndicatorState(
+            SyncIndicatorInput(
+                enabledAndConfigured = crypto.isCloudSyncConfigured(),
+                lastSuccessAt = crypto.cloudLastSuccessAt,
+                lastErrorAt = crypto.cloudLastErrorAt,
+                consecutiveFailures = crypto.cloudConsecutiveFailures,
+                enabledAt = crypto.cloudEnabledAt,
+                hasUnsyncedChanges = unsynced
+            ),
+            nowMs
+        )
+        val selfHosted = resolveSyncIndicatorState(
+            SyncIndicatorInput(
+                enabledAndConfigured = crypto.isSelfHostedSyncConfigured(),
+                lastSuccessAt = crypto.selfHostedLastSuccessAt,
+                lastErrorAt = crypto.selfHostedLastErrorAt,
+                consecutiveFailures = crypto.selfHostedConsecutiveFailures,
+                enabledAt = crypto.selfHostedEnabledAt,
+                hasUnsyncedChanges = unsynced
+            ),
+            nowMs
+        )
+        return cloud to selfHosted
+    }
+
     @androidx.annotation.VisibleForTesting
     internal var testSelfHostedBaseUrlOverride: String? = null
 
+    @androidx.annotation.VisibleForTesting
+    internal var testCloudBaseUrlOverride: String? = null
+
+    private fun cloudBaseUrl(): String = testCloudBaseUrlOverride ?: CryptoManager.DEFAULT_CLOUD_SERVER_URL
+
     private suspend fun syncSelfHostedV1(): Result<Unit> {
-        if (!crypto.syncEnabled || crypto.serverUrl.isBlank() || !crypto.hasMasterKey()) {
+        if (!crypto.isSelfHostedSyncConfigured() || !crypto.hasMasterKey()) {
             return Result.success(Unit)
         }
         return runCatching {
@@ -2085,7 +2346,7 @@ class VaultRepository(
 
     suspend fun cloudRegister(email: String, password: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = crypto.cloudServerUrl
+            val baseUrl = cloudBaseUrl()
             cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val body = JSONObject().apply {
                 put("email", email.trim())
@@ -2102,7 +2363,7 @@ class VaultRepository(
 
     suspend fun cloudVerify(email: String, code: String, password: String): Result<CloudAccountInfo> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = crypto.cloudServerUrl
+            val baseUrl = cloudBaseUrl()
             cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val body = JSONObject().apply {
                 put("email", email.trim())
@@ -2119,7 +2380,7 @@ class VaultRepository(
 
     suspend fun cloudLogin(email: String, password: String): Result<CloudAccountInfo> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = crypto.cloudServerUrl
+            val baseUrl = cloudBaseUrl()
             cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val body = JSONObject().apply {
                 put("email", email.trim())
@@ -2144,14 +2405,14 @@ class VaultRepository(
         crypto.cloudDeviceToken = token
         crypto.cloudDeviceId = deviceId
         crypto.cloudEmail = account.email
-        val newIdentity = "${crypto.cloudServerUrl.trim()}#${account.email.trim().lowercase()}"
+        val newIdentity = "${cloudBaseUrl().trim()}#${account.email.trim().lowercase()}"
         val storedIdentity = crypto.cloudSyncIdentity
         if (storedIdentity.isBlank() || storedIdentity != newIdentity) {
             dao.markAllDirtyForCloudResync()
             crypto.cloudCursor = ""
             crypto.cloudSyncIdentity = newIdentity
         }
-        crypto.syncMode = CryptoManager.SYNC_MODE_CLOUD
+        crypto.cloudSyncEnabled = true
         SyncWorker.schedulePeriodic(context)
         scheduleSync()
         return account
@@ -2159,7 +2420,7 @@ class VaultRepository(
 
     suspend fun cloudResendCode(email: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = crypto.cloudServerUrl
+            val baseUrl = cloudBaseUrl()
             cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val body = JSONObject().apply {
                 put("email", email.trim())
@@ -2175,7 +2436,7 @@ class VaultRepository(
 
     suspend fun cloudResetRequest(email: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = crypto.cloudServerUrl
+            val baseUrl = cloudBaseUrl()
             cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val body = JSONObject().apply {
                 put("email", email.trim())
@@ -2191,7 +2452,7 @@ class VaultRepository(
 
     suspend fun cloudResetPassword(email: String, code: String, newPassword: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = crypto.cloudServerUrl
+            val baseUrl = cloudBaseUrl()
             cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val body = JSONObject().apply {
                 put("email", email.trim())
@@ -2209,7 +2470,7 @@ class VaultRepository(
 
     suspend fun cloudGetAccount(): Result<CloudAccountInfo> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = crypto.cloudServerUrl
+            val baseUrl = cloudBaseUrl()
             cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val token = crypto.cloudDeviceToken
             require(token.isNotBlank()) { "Not signed in" }
@@ -2225,7 +2486,7 @@ class VaultRepository(
 
     suspend fun cloudRevokeDevice(deviceId: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = crypto.cloudServerUrl
+            val baseUrl = cloudBaseUrl()
             cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val token = crypto.cloudDeviceToken
             require(token.isNotBlank()) { "Not signed in" }
@@ -2273,7 +2534,7 @@ class VaultRepository(
             return Result.success(Unit)
         }
         return runCatching {
-            val baseUrl = crypto.cloudServerUrl
+            val baseUrl = cloudBaseUrl()
             cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
             val vaultId = crypto.getVaultId()
 
@@ -2713,9 +2974,9 @@ class VaultRepository(
                     .toString()
                     .toRequestBody("application/json; charset=utf-8".toMediaType())
 
-                val request = when (crypto.syncMode) {
-                    CryptoManager.SYNC_MODE_SELF -> {
-                        check(crypto.syncEnabled && crypto.serverUrl.isNotBlank() && crypto.hasMasterKey()) {
+                val request = when {
+                    crypto.isSelfHostedSyncConfigured() -> {
+                        check(crypto.isSelfHostedSyncConfigured() && crypto.serverUrl.isNotBlank() && crypto.hasMasterKey()) {
                             "Sync is not configured"
                         }
                         val baseUrl = testSelfHostedBaseUrlOverride ?: normalizeServerUrl(crypto.serverUrl)
@@ -2728,8 +2989,8 @@ class VaultRepository(
                             .post(body)
                             .build()
                     }
-                    CryptoManager.SYNC_MODE_CLOUD -> {
-                        val baseUrl = crypto.cloudServerUrl
+                    crypto.isCloudSyncConfigured() -> {
+                        val baseUrl = cloudBaseUrl()
                         cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
                         val deviceToken = crypto.cloudDeviceToken
                         check(deviceToken.isNotBlank()) { "Cloud device token is missing" }

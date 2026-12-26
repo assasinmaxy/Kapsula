@@ -9,7 +9,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -365,7 +364,7 @@ private fun TrashRow(
     var rowSize by remember(resetKey) { mutableStateOf(IntSize.Zero) }
     val offset = remember(resetKey) { Animatable(0f) }
     var revealed by remember(resetKey) { mutableStateOf(false) }
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalKapsulaDarkTheme.current
     val deleteBg = if (isDark) DeleteZoneColorDark else DeleteZoneColor
     val deleteTint = if (isDark) DeleteZoneContentDark else DeleteZoneContent
     val restoreBg = if (isDark) RestoreZoneColorDark else RestoreZoneColor

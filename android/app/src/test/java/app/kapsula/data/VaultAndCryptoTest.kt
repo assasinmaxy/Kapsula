@@ -68,9 +68,9 @@ class VaultAndCryptoTest {
         assertTrue(exported.startsWith("KAPSULA-1-"))
         assertTrue(crypto.getVaultId().length >= 32)
 
-        val cipher = crypto.encrypt("Secret note text / Секретный текст")
-        assertNotEquals("Secret note text / Секретный текст", cipher)
-        assertEquals("Secret note text / Секретный текст", crypto.decrypt(cipher))
+        val cipher = crypto.encrypt("Secret note text / \u0421\u0435\u043a\u0440\u0435\u0442\u043d\u044b\u0439 \u0442\u0435\u043a\u0441\u0442")
+        assertNotEquals("Secret note text / \u0421\u0435\u043a\u0440\u0435\u0442\u043d\u044b\u0439 \u0442\u0435\u043a\u0441\u0442", cipher)
+        assertEquals("Secret note text / \u0421\u0435\u043a\u0440\u0435\u0442\u043d\u044b\u0439 \u0442\u0435\u043a\u0441\u0442", crypto.decrypt(cipher))
 
         crypto.setPin("1234")
         assertTrue(crypto.verifyPin("1234"))
@@ -93,7 +93,7 @@ class VaultAndCryptoTest {
     @Test
     fun openSslCryptoIsInteroperableWithSystemOpenSslCli() {
         val password = "Strong!Vault#Password2026"
-        val secretText = "Kapsula OpenSSL interoperability check — проверка UTF-8!"
+        val secretText = "Kapsula OpenSSL interoperability check — \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0430 UTF-8!"
 
         // 1. Encrypt in Kotlin, decrypt with real `openssl` CLI
         val encryptedBytes = OpenSslCrypto.encryptBytes(secretText.toByteArray(Charsets.UTF_8), password)
@@ -448,7 +448,7 @@ class VaultAndCryptoTest {
 
         // Clearly highlighted key starting with KAPSULA-ENC-1-, separate advanced section, no password leak
         assertTrue(emailBody.contains(token))
-        assertTrue(emailBody.contains("For advanced users") || emailBody.contains("Для продвинутых пользователей"))
+        assertTrue(emailBody.contains("For advanced users") || emailBody.contains("\u0414\u043b\u044f \u043f\u0440\u043e\u0434\u0432\u0438\u043d\u0443\u0442\u044b\u0445 \u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u0435\u0439"))
         assertFalse(emailBody.contains("# Kapsula Encrypted Master Key"))
         assertFalse(emailBody.contains(password))
         assertEquals(token, OpenSslCrypto.extractKeyLine(emailBody))

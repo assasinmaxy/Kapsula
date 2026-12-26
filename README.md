@@ -1,4 +1,4 @@
-# Kapsula (Капсула)
+# Kapsula
 
 Offline-first encrypted Android notebook with nested folders, Trash viewer, Markdown tables, wiki-links, tags, templates, versioned backups, image/audio attachments, and an optional self-hosted sync server.
 
@@ -44,7 +44,7 @@ The script asks for a port (default `8080`), generates database credentials and 
 
 ### Connect the Android app
 
-1. Open Kapsula, go to **Settings**, open the sync section, and select **My server**.
+1. Open Kapsula, go to **Settings**, open the sync section, and turn on **Sync with my server**.
 2. Enter the server **IP or hostname** (without `http://` or `https://`).
 3. Enter the **port** (optional, defaults to `9443`).
 4. Paste `KAPSULA_SERVER_TOKEN` from `server/.env`, or generate a new token in the app when setting up a fresh server.

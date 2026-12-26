@@ -51,7 +51,7 @@ class SeamlessSyncUiTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Sync failed — will retry").assertIsDisplayed()
+        composeRule.onNodeWithText("Sync failed, retrying later").assertIsDisplayed()
         composeRule.onNodeWithText("Unsynced changes: 3").assertIsDisplayed()
     }
 
@@ -74,7 +74,8 @@ class SeamlessSyncUiTest {
     fun batteryOptimizationCardShownWhenSyncConfiguredAndNotIgnoring() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val crypto = CryptoManager(context)
-        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.selfHostedSyncEnabled = true
+        crypto.cloudSyncEnabled = false
         crypto.syncEnabled = true
         crypto.serverUrl = "https://example.com"
         val db = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
@@ -91,8 +92,10 @@ class SeamlessSyncUiTest {
                         crypto = crypto,
                         repo = repo,
                         scope = scope,
-                        syncMode = CryptoManager.SYNC_MODE_SELF,
-                        onSyncModeChange = {},
+                        selfHostedSyncEnabled = true,
+                        onSelfHostedSyncEnabledChange = {},
+                        cloudSyncEnabled = false,
+                        onCloudSyncEnabledChange = {},
                         syncEnabled = true,
                         onSyncEnabledChange = {},
                         serverHost = "example.com",
@@ -129,7 +132,8 @@ class SeamlessSyncUiTest {
     fun batteryOptimizationCardHiddenWhenAlreadyIgnoring() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val crypto = CryptoManager(context)
-        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.selfHostedSyncEnabled = true
+        crypto.cloudSyncEnabled = false
         crypto.syncEnabled = true
         crypto.serverUrl = "https://example.com"
         val db = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
@@ -145,8 +149,10 @@ class SeamlessSyncUiTest {
                         crypto = crypto,
                         repo = repo,
                         scope = scope,
-                        syncMode = CryptoManager.SYNC_MODE_SELF,
-                        onSyncModeChange = {},
+                        selfHostedSyncEnabled = true,
+                        onSelfHostedSyncEnabledChange = {},
+                        cloudSyncEnabled = false,
+                        onCloudSyncEnabledChange = {},
                         syncEnabled = true,
                         onSyncEnabledChange = {},
                         serverHost = "example.com",
@@ -176,7 +182,8 @@ class SeamlessSyncUiTest {
     fun batteryOptimizationCardHiddenWhenSyncOff() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val crypto = CryptoManager(context)
-        crypto.syncMode = CryptoManager.SYNC_MODE_OFF
+        crypto.selfHostedSyncEnabled = false
+        crypto.cloudSyncEnabled = false
         crypto.syncEnabled = false
         crypto.serverUrl = ""
         val db = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
@@ -192,8 +199,10 @@ class SeamlessSyncUiTest {
                         crypto = crypto,
                         repo = repo,
                         scope = scope,
-                        syncMode = CryptoManager.SYNC_MODE_OFF,
-                        onSyncModeChange = {},
+                        selfHostedSyncEnabled = false,
+                        onSelfHostedSyncEnabledChange = {},
+                        cloudSyncEnabled = false,
+                        onCloudSyncEnabledChange = {},
                         syncEnabled = false,
                         onSyncEnabledChange = {},
                         serverHost = "",

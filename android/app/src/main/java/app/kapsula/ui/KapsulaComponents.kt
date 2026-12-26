@@ -1,8 +1,10 @@
 package app.kapsula.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,19 +54,41 @@ import androidx.compose.ui.unit.dp
 import app.kapsula.R
 
 /** Flat, tonal card with a hairline border. No elevation, no blur. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun KapsulaCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val shape = RoundedCornerShape(KapsulaDimens.cornerMedium)
+    val bgColor = if (selected) {
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val borderWidth = if (selected) 1.5.dp else KapsulaDimens.hairline
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
     val base = modifier
         .clip(shape)
-        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-        .border(KapsulaDimens.hairline, MaterialTheme.colorScheme.outlineVariant, shape)
+        .background(bgColor)
+        .border(borderWidth, borderColor, shape)
     Box(
-        modifier = if (onClick != null) base.clickable(role = Role.Button, onClick = onClick) else base
+        modifier = when {
+            onClick != null && onLongClick != null -> base.combinedClickable(
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            onClick != null -> base.clickable(role = Role.Button, onClick = onClick)
+            else -> base
+        }
     ) {
         content()
     }

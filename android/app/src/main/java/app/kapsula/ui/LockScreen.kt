@@ -52,9 +52,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -72,10 +74,13 @@ import app.kapsula.export.StreamingSafWriter
 import app.kapsula.security.SecureSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val BIOMETRIC_AUTO_PROMPT_DELAY_MS = 200L
+internal const val BIOMETRIC_WINDOW_FOCUS_TIMEOUT_MS = 1_500L
 
 internal enum class PinInputValidation {
     VALID,
@@ -96,12 +101,15 @@ internal fun canAutoLaunchBiometric(
     biometricEnabled: Boolean,
     autoAttempted: Boolean,
     lifecycleState: Lifecycle.State,
-    isPromptActive: Boolean
+    isPromptActive: Boolean,
+    hasWindowFocus: Boolean = true,
+    focusWaitTimedOut: Boolean = false
 ): Boolean =
     biometricEnabled &&
         !autoAttempted &&
         lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
-        !isPromptActive
+        !isPromptActive &&
+        (hasWindowFocus || focusWaitTimedOut)
 
 internal enum class LockScreenUnlockMode {
     PIN_AND_OPTIONAL_BIOMETRIC,
@@ -167,6 +175,7 @@ fun LockScreen(
 ) {
     SecureWindowEffect()
     val context = LocalContext.current
+    val windowInfo = LocalWindowInfo.current
     val scope = rememberCoroutineScope()
     val isInitialized = remember { mutableStateOf(crypto.isInitialized()) }
 
@@ -243,17 +252,26 @@ fun LockScreen(
         }
     }
 
-    LaunchedEffect(effectiveBiometricEnabled, biometricAvailable, activity) {
+    LaunchedEffect(effectiveBiometricEnabled, biometricAvailable, activity, windowInfo) {
         if (!effectiveBiometricEnabled || !biometricAvailable || autoBiometricAttempted) return@LaunchedEffect
         activity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (autoBiometricAttempted) return@repeatOnLifecycle
-            delay(BIOMETRIC_AUTO_PROMPT_DELAY_MS)
+            val focused = withTimeoutOrNull(BIOMETRIC_WINDOW_FOCUS_TIMEOUT_MS) {
+                snapshotFlow { windowInfo.isWindowFocused || activity.hasWindowFocus() }
+                    .first { it }
+            } == true
+            val focusWaitTimedOut = !focused
+            if (focusWaitTimedOut) {
+                delay(BIOMETRIC_AUTO_PROMPT_DELAY_MS)
+            }
             if (
                 canAutoLaunchBiometric(
                     biometricEnabled = effectiveBiometricEnabled,
                     autoAttempted = autoBiometricAttempted,
                     lifecycleState = activity.lifecycle.currentState,
-                    isPromptActive = biometricPromptActive
+                    isPromptActive = biometricPromptActive,
+                    hasWindowFocus = focused || activity.hasWindowFocus(),
+                    focusWaitTimedOut = focusWaitTimedOut
                 )
             ) {
                 autoBiometricAttempted = true

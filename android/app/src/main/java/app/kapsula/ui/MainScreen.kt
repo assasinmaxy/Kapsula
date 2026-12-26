@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Add
@@ -44,10 +46,12 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -80,6 +84,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -96,6 +101,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -122,7 +128,16 @@ import java.util.Locale
 internal object MainScreenTestTags {
     const val FOLDER_TITLE_TEXT = "folder_title_text"
     const val FOLDER_TITLE_INPUT = "folder_title_input"
-    const val TAGS_BAR = "tags_bar"
+    const val SELECTION_TOP_BAR = "selection_top_bar"
+    const val SELECTION_CANCEL_BUTTON = "selection_cancel_button"
+    const val SELECTION_COUNT_TEXT = "selection_count_text"
+    const val SELECTION_SELECT_ALL_BUTTON = "selection_select_all_button"
+    const val SELECTION_MOVE_BUTTON = "selection_move_button"
+    const val SELECTION_DELETE_BUTTON = "selection_delete_button"
+    fun noteRow(id: String) = "main_note_row_$id"
+    fun folderRow(id: String) = "main_folder_row_$id"
+    fun noteCheckbox(id: String) = "main_note_checkbox_$id"
+    fun folderCheckbox(id: String) = "main_folder_checkbox_$id"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -137,6 +152,7 @@ fun MainScreen(
     onOpenNote: (String) -> Unit,
     onOpenNewNote: (String) -> Unit = onOpenNote,
     onOpenSettings: () -> Unit,
+    onOpenAbout: () -> Unit = {},
     onOpenTrash: () -> Unit = {}
 ) {
     SecureWindowEffect()
@@ -155,6 +171,27 @@ fun MainScreen(
 
     val folders by repo.observeFolders(currentFolderId).collectAsState(initial = emptyList())
     val notes by repo.observeNotes(currentFolderId).collectAsState(initial = emptyList())
+    val allActiveFolders by repo.observeAllFolders().collectAsState(initial = emptyList())
+
+    var selectedNoteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedFolderIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showMovePicker by remember { mutableStateOf(false) }
+    val selectionMode = selectedNoteIds.isNotEmpty() || selectedFolderIds.isNotEmpty()
+    val selectedCount = selectedNoteIds.size + selectedFolderIds.size
+
+    fun clearSelection() {
+        selectedNoteIds = emptySet()
+        selectedFolderIds = emptySet()
+        showMovePicker = false
+    }
+
+    fun toggleNoteSelection(id: String) {
+        selectedNoteIds = if (id in selectedNoteIds) selectedNoteIds - id else selectedNoteIds + id
+    }
+
+    fun toggleFolderSelection(id: String) {
+        selectedFolderIds = if (id in selectedFolderIds) selectedFolderIds - id else selectedFolderIds + id
+    }
 
     var showCreateFolder by remember { mutableStateOf(false) }
     var showCreateNote by remember { mutableStateOf(false) }
@@ -171,6 +208,19 @@ fun MainScreen(
     var showTagsView by remember { mutableStateOf(false) }
     val favoriteNotes by repo.observeFavorites().collectAsState(initial = emptyList())
     var allTags by remember { mutableStateOf<List<TagInfo>>(emptyList()) }
+
+    // Per-source sync indicators for the "Kapsula" title letters.
+    val syncStatusForIndicator by repo.syncStatus.collectAsState()
+    val lastSyncForIndicator by repo.lastSyncAt.collectAsState()
+    val syncIndicatorStates by produceState(
+        initialValue = SyncIndicatorState.DEFAULT to SyncIndicatorState.DEFAULT,
+        syncStatusForIndicator,
+        lastSyncForIndicator,
+        folders,
+        notes
+    ) {
+        value = repo.syncIndicatorStates()
+    }
     var tagFilteredNotes by remember { mutableStateOf<List<NoteItem>>(emptyList()) }
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -196,6 +246,7 @@ fun MainScreen(
             editingFolderName = false
             folderEditorHadFocus = false
         }
+        clearSelection()
     }
 
     LaunchedEffect(searchActive) {
@@ -400,8 +451,9 @@ fun MainScreen(
         }
     }
 
-    BackHandler(enabled = editingFolderName || searchActive || showTagsView || !activeTagFilter.isNullOrBlank() || showFavoritesOnly || currentFolderId != null) {
+    BackHandler(enabled = selectionMode || editingFolderName || searchActive || showTagsView || !activeTagFilter.isNullOrBlank() || showFavoritesOnly || currentFolderId != null) {
         when {
+            selectionMode -> clearSelection()
             editingFolderName -> cancelFolderRename()
             searchActive -> {
                 searchActive = false
@@ -411,6 +463,77 @@ fun MainScreen(
             !activeTagFilter.isNullOrBlank() -> onTagFilterChange(null)
             showFavoritesOnly -> showFavoritesOnly = false
             else -> onOpenFolder(currentFolder?.parentId)
+        }
+    }
+
+    val visibleFolders = if (!activeTagFilter.isNullOrBlank() || showFavoritesOnly || searchActive || showTagsView) {
+        emptyList()
+    } else {
+        folders
+    }
+    val visibleNotes = when {
+        searchActive || showTagsView -> emptyList()
+        !activeTagFilter.isNullOrBlank() -> tagFilteredNotes
+        showFavoritesOnly -> favoriteNotes
+        else -> notes
+    }
+    val allVisibleSelected = (visibleFolders.isNotEmpty() || visibleNotes.isNotEmpty()) &&
+        visibleFolders.all { it.id in selectedFolderIds } &&
+        visibleNotes.all { it.id in selectedNoteIds }
+
+    val selectedCommonParentInfo: Pair<Boolean, String?> = remember(
+        selectedNoteIds,
+        selectedFolderIds,
+        notes,
+        favoriteNotes,
+        tagFilteredNotes,
+        folders,
+        allActiveFolders
+    ) {
+        val notesById = buildMap<String, NoteItem> {
+            notes.forEach { put(it.id, it) }
+            favoriteNotes.forEach { put(it.id, it) }
+            tagFilteredNotes.forEach { put(it.id, it) }
+        }
+        val foldersById = buildMap<String, FolderItem> {
+            allActiveFolders.forEach { put(it.id, it) }
+            folders.forEach { put(it.id, it) }
+        }
+        val parents = mutableSetOf<String?>()
+        var allResolved = true
+        for (nid in selectedNoteIds) {
+            val n = notesById[nid]
+            if (n != null) parents.add(n.folderId) else allResolved = false
+        }
+        for (fid in selectedFolderIds) {
+            val f = foldersById[fid]
+            if (f != null) parents.add(f.parentId) else allResolved = false
+        }
+        if (allResolved && parents.size == 1) {
+            true to parents.first()
+        } else {
+            false to null
+        }
+    }
+
+    fun performBulkDelete() {
+        val noteIdsToDelete = selectedNoteIds.toList()
+        val folderIdsToDelete = selectedFolderIds.toList()
+        scope.launch {
+            var deleted = 0
+            for (folderId in folderIdsToDelete) {
+                repo.deleteFolderRecursive(folderId)
+                deleted += 1
+            }
+            for (noteId in noteIdsToDelete) {
+                repo.deleteNote(noteId)
+                deleted += 1
+            }
+            clearSelection()
+            snackbarHostState.showSnackbar(
+                message = context.getString(R.string.deleted_items_count, deleted),
+                duration = SnackbarDuration.Short
+            )
         }
     }
 
@@ -466,7 +589,72 @@ fun MainScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
+            if (selectionMode) {
+                TopAppBar(
+                    modifier = Modifier.testTag(MainScreenTestTags.SELECTION_TOP_BAR),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    title = {
+                        Text(
+                            text = selectedCount.toString(),
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.testTag(MainScreenTestTags.SELECTION_COUNT_TEXT)
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = { clearSelection() },
+                            modifier = Modifier.testTag(MainScreenTestTags.SELECTION_CANCEL_BUTTON)
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = stringResource(R.string.selection_cancel_cd)
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = {
+                                if (allVisibleSelected) {
+                                    clearSelection()
+                                } else {
+                                    selectedFolderIds = visibleFolders.map { it.id }.toSet()
+                                    selectedNoteIds = visibleNotes.map { it.id }.toSet()
+                                }
+                            },
+                            modifier = Modifier.testTag(MainScreenTestTags.SELECTION_SELECT_ALL_BUTTON)
+                        ) {
+                            Icon(
+                                Icons.Default.SelectAll,
+                                contentDescription = stringResource(
+                                    if (allVisibleSelected) R.string.deselect_all_cd else R.string.select_all_cd
+                                )
+                            )
+                        }
+                        IconButton(
+                            onClick = { showMovePicker = true },
+                            modifier = Modifier.testTag(MainScreenTestTags.SELECTION_MOVE_BUTTON)
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.DriveFileMove,
+                                contentDescription = stringResource(R.string.move_selected_cd)
+                            )
+                        }
+                        IconButton(
+                            onClick = { performBulkDelete() },
+                            modifier = Modifier.testTag(MainScreenTestTags.SELECTION_DELETE_BUTTON)
+                        ) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = stringResource(R.string.delete_selected_cd)
+                            )
+                        }
+                    }
+                )
+            } else {
+                TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     titleContentColor = MaterialTheme.colorScheme.onBackground
@@ -538,13 +726,33 @@ fun MainScreen(
                             }
                         )
                     } else {
+                        val titleText = when {
+                            showTagsView -> stringResource(R.string.tags_title)
+                            !activeTagFilter.isNullOrBlank() -> stringResource(R.string.tag_filter_title, activeTagFilter)
+                            showFavoritesOnly -> stringResource(R.string.favorites_title)
+                            currentFolderId != null -> currentFolder?.name ?: stringResource(R.string.app_name)
+                            else -> stringResource(R.string.app_name)
+                        }
+                        val showsAppName = !showTagsView && activeTagFilter.isNullOrBlank() &&
+                            !showFavoritesOnly && currentFolderId == null
+                        val isDarkTheme = isSystemInDarkTheme()
+                        val defaultTitleColor = MaterialTheme.colorScheme.onBackground
+                        val (cloudIndicator, selfHostedIndicator) = if (showsAppName) {
+                            syncIndicatorStates
+                        } else {
+                            SyncIndicatorState.DEFAULT to SyncIndicatorState.DEFAULT
+                        }
                         Text(
-                            when {
-                                showTagsView -> stringResource(R.string.tags_title)
-                                !activeTagFilter.isNullOrBlank() -> stringResource(R.string.tag_filter_title, activeTagFilter)
-                                showFavoritesOnly -> stringResource(R.string.favorites_title)
-                                currentFolderId != null -> currentFolder?.name ?: stringResource(R.string.app_name)
-                                else -> stringResource(R.string.app_name)
+                            text = if (showsAppName) {
+                                buildKapsulaTitle(
+                                    title = titleText,
+                                    cloudState = cloudIndicator,
+                                    selfHostedState = selfHostedIndicator,
+                                    darkTheme = isDarkTheme,
+                                    defaultColor = defaultTitleColor
+                                )
+                            } else {
+                                AnnotatedString(titleText)
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -655,14 +863,6 @@ fun MainScreen(
                     ) {
                         if (!showImportExportSubmenu) {
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.tags_title)) },
-                                onClick = {
-                                    showMenu = false
-                                    showFavoritesOnly = false
-                                    showTagsView = true
-                                }
-                            )
-                            DropdownMenuItem(
                                 text = { Text(stringResource(R.string.trash_title)) },
                                 onClick = {
                                     showMenu = false
@@ -686,6 +886,13 @@ fun MainScreen(
                                 onClick = {
                                     showMenu = false
                                     onOpenSettings()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.settings_about)) },
+                                onClick = {
+                                    showMenu = false
+                                    onOpenAbout()
                                 }
                             )
                         } else {
@@ -788,8 +995,10 @@ fun MainScreen(
                     }
                 }
             )
+            }
         },
         floatingActionButton = {
+            if (!selectionMode) {
             Box {
                 FloatingActionButton(
                     onClick = { showFabMenu = true },
@@ -832,6 +1041,7 @@ fun MainScreen(
                     )
                 }
             }
+            }
         }
     ) { padding ->
         val contentModifier = Modifier
@@ -856,17 +1066,6 @@ fun MainScreen(
             )
         } else {
             Column(modifier = contentModifier) {
-                if (!showFavoritesOnly && (allTags.isNotEmpty() || !activeTagFilter.isNullOrBlank())) {
-                    TagFilterChipsRow(
-                        tags = allTags,
-                        activeTag = activeTagFilter,
-                        onSelectTag = { tag ->
-                            onTagFilterChange(if (tag.equals(activeTagFilter, ignoreCase = true)) null else tag)
-                        },
-                        onClearFilter = { onTagFilterChange(null) },
-                        onOpenAllTags = { showTagsView = true }
-                    )
-                }
                 val bodyModifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -896,11 +1095,13 @@ fun MainScreen(
                             verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
                         ) {
                             items(tagFilteredNotes, key = { "tag_${it.id}" }) { note ->
+                                val isSelected = note.id in selectedNoteIds
                                 SwipeRevealRow(
                                     allowFavorite = true,
                                     isFavorite = note.favorite,
                                     resetKey = note.id,
                                     cardTag = SwipeRevealTestTags.noteCard(note.id),
+                                    enabled = !selectionMode,
                                     onAction = { action ->
                                         when (action) {
                                             SwipeAction.FAVORITE -> toggleFavorite(note)
@@ -909,7 +1110,16 @@ fun MainScreen(
                                         }
                                     }
                                 ) {
-                                    NoteCard(note = note, onClick = { onOpenNote(note.id) })
+                                    NoteCard(
+                                        note = note,
+                                        selectionMode = selectionMode,
+                                        selected = isSelected,
+                                        onToggleSelection = { toggleNoteSelection(note.id) },
+                                        onClick = {
+                                            if (selectionMode) toggleNoteSelection(note.id) else onOpenNote(note.id)
+                                        },
+                                        onLongClick = { toggleNoteSelection(note.id) }
+                                    )
                                 }
                             }
                         }
@@ -931,11 +1141,13 @@ fun MainScreen(
                             verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
                         ) {
                             items(favorites, key = { "fav_${it.id}" }) { note ->
+                                val isSelected = note.id in selectedNoteIds
                                 SwipeRevealRow(
                                     allowFavorite = true,
                                     isFavorite = note.favorite,
                                     resetKey = note.id,
                                     cardTag = SwipeRevealTestTags.favoriteCard(note.id),
+                                    enabled = !selectionMode,
                                     onAction = { action ->
                                         when (action) {
                                             SwipeAction.FAVORITE -> toggleFavorite(note)
@@ -944,7 +1156,16 @@ fun MainScreen(
                                         }
                                     }
                                 ) {
-                                    NoteCard(note = note, onClick = { onOpenNote(note.id) })
+                                    NoteCard(
+                                        note = note,
+                                        selectionMode = selectionMode,
+                                        selected = isSelected,
+                                        onToggleSelection = { toggleNoteSelection(note.id) },
+                                        onClick = {
+                                            if (selectionMode) toggleNoteSelection(note.id) else onOpenNote(note.id)
+                                        },
+                                        onLongClick = { toggleNoteSelection(note.id) }
+                                    )
                                 }
                             }
                         }
@@ -985,18 +1206,26 @@ fun MainScreen(
                                 )
                             }
                             items(folders, key = { "f_${it.id}" }) { folder ->
+                                val isSelected = folder.id in selectedFolderIds
                                 SwipeRevealRow(
                                     allowFavorite = false,
                                     isFavorite = false,
                                     resetKey = folder.id,
                                     cardTag = SwipeRevealTestTags.folderCard(folder.id),
+                                    enabled = !selectionMode,
                                     onAction = { action ->
                                         if (action == SwipeAction.DELETE) requestDeleteFolder(folder)
                                     }
                                 ) {
                                     FolderCard(
                                         folder = folder,
-                                        onClick = { onOpenFolder(folder.id) }
+                                        selectionMode = selectionMode,
+                                        selected = isSelected,
+                                        onToggleSelection = { toggleFolderSelection(folder.id) },
+                                        onClick = {
+                                            if (selectionMode) toggleFolderSelection(folder.id) else onOpenFolder(folder.id)
+                                        },
+                                        onLongClick = { toggleFolderSelection(folder.id) }
                                     )
                                 }
                             }
@@ -1011,11 +1240,13 @@ fun MainScreen(
                                 )
                             }
                             items(notes, key = { "n_${it.id}" }) { note ->
+                                val isSelected = note.id in selectedNoteIds
                                 SwipeRevealRow(
                                     allowFavorite = true,
                                     isFavorite = note.favorite,
                                     resetKey = note.id,
                                     cardTag = SwipeRevealTestTags.noteCard(note.id),
+                                    enabled = !selectionMode,
                                     onAction = { action ->
                                         when (action) {
                                             SwipeAction.FAVORITE -> toggleFavorite(note)
@@ -1024,7 +1255,16 @@ fun MainScreen(
                                         }
                                     }
                                 ) {
-                                    NoteCard(note = note, onClick = { onOpenNote(note.id) })
+                                    NoteCard(
+                                        note = note,
+                                        selectionMode = selectionMode,
+                                        selected = isSelected,
+                                        onToggleSelection = { toggleNoteSelection(note.id) },
+                                        onClick = {
+                                            if (selectionMode) toggleNoteSelection(note.id) else onOpenNote(note.id)
+                                        },
+                                        onLongClick = { toggleNoteSelection(note.id) }
+                                    )
                                 }
                             }
                         }
@@ -1032,6 +1272,38 @@ fun MainScreen(
                 }
             }
         }
+    }
+
+    if (showMovePicker) {
+        FolderPickerDialog(
+            folders = allActiveFolders,
+            movingFolderIds = selectedFolderIds,
+            currentCommonFolderId = selectedCommonParentInfo.second,
+            hasCurrentCommonFolder = selectedCommonParentInfo.first,
+            onSelectFolder = { targetFolderId ->
+                val noteIdsToMove = selectedNoteIds.toList()
+                val folderIdsToMove = selectedFolderIds.toList()
+                showMovePicker = false
+                scope.launch {
+                    var moved = 0
+                    if (noteIdsToMove.isNotEmpty()) {
+                        moved += repo.moveNotes(noteIdsToMove, targetFolderId)
+                    }
+                    if (folderIdsToMove.isNotEmpty()) {
+                        moved += repo.moveFolders(folderIdsToMove, targetFolderId)
+                    }
+                    clearSelection()
+                    snackbarHostState.showSnackbar(
+                        message = context.getString(R.string.moved_items_count, moved),
+                        duration = SnackbarDuration.Short
+                    )
+                }
+            },
+            onCreateFolder = { parentId, name ->
+                repo.createFolder(parentId, name)
+            },
+            onDismiss = { showMovePicker = false }
+        )
     }
 
     if (showCreateFolder) {
@@ -1243,9 +1515,20 @@ private fun performFallbackNoteExport(context: Context, note: NoteItem) {
 @Composable
 private fun FolderCard(
     folder: FolderItem,
-    onClick: () -> Unit
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelection: () -> Unit = {},
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
-    KapsulaCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    KapsulaCard(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        selected = selected,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(MainScreenTestTags.folderRow(folder.id))
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1253,6 +1536,14 @@ private fun FolderCard(
                 .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (selectionMode) {
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = { onToggleSelection() },
+                    modifier = Modifier.testTag(MainScreenTestTags.folderCheckbox(folder.id))
+                )
+                Spacer(Modifier.width(KapsulaDimens.space1))
+            }
             Box(
                 modifier = Modifier
                     .size(40.dp)
@@ -1283,7 +1574,11 @@ private fun FolderCard(
 @Composable
 private fun NoteCard(
     note: NoteItem,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelection: () -> Unit = {},
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
@@ -1291,13 +1586,28 @@ private fun NoteCard(
     val preview = remember(note.content) {
         note.content.lineSequence().map { stripInlineMarkers(it) }.firstOrNull { it.isNotBlank() } ?: ""
     }
-    KapsulaCard(onClick = onClick, modifier = modifier.fillMaxWidth()) {
+    KapsulaCard(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        selected = selected,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(MainScreenTestTags.noteRow(note.id))
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (selectionMode) {
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = { onToggleSelection() },
+                    modifier = Modifier.testTag(MainScreenTestTags.noteCheckbox(note.id))
+                )
+                Spacer(Modifier.width(KapsulaDimens.space1))
+            }
             Box(
                 modifier = Modifier
                     .size(40.dp)
@@ -1417,122 +1727,6 @@ private fun SearchResultsContent(
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TagFilterChipsRow(
-    tags: List<TagInfo>,
-    activeTag: String?,
-    onSelectTag: (String) -> Unit,
-    onClearFilter: () -> Unit,
-    onOpenAllTags: () -> Unit
-) {
-    val normalizedActive = activeTag?.trim()?.removePrefix("#")?.lowercase()
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-        LazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(MainScreenTestTags.TAGS_BAR),
-            contentPadding = PaddingValues(horizontal = KapsulaDimens.space3, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (!normalizedActive.isNullOrEmpty()) {
-                item(key = "clear_tag_filter") {
-                    CompactTagChip(
-                        selected = true,
-                        onClick = onClearFilter,
-                        label = "#$normalizedActive",
-                        trailingIcon = {
-                            Icon(
-                                Icons.Default.Close,
-                                contentDescription = stringResource(R.string.clear_tag_filter),
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-                    )
-                }
-            }
-            items(tags, key = { "chip_${it.tag}" }) { info ->
-                val isSelected = info.tag == normalizedActive
-                if (!isSelected) {
-                    CompactTagChip(
-                        selected = false,
-                        onClick = { onSelectTag(info.tag) },
-                        label = "#${info.tag} (${info.count})"
-                    )
-                }
-            }
-            item(key = "all_tags_chip") {
-                CompactTagChip(
-                    selected = false,
-                    onClick = onOpenAllTags,
-                    label = stringResource(R.string.all_tags_chip),
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.Tag,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CompactTagChip(
-    selected: Boolean,
-    onClick: () -> Unit,
-    label: String,
-    leadingIcon: (@Composable () -> Unit)? = null,
-    trailingIcon: (@Composable () -> Unit)? = null
-) {
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        Color.Transparent
-    }
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val border = if (selected) {
-        null
-    } else {
-        BorderStroke(KapsulaDimens.hairline, MaterialTheme.colorScheme.outlineVariant)
-    }
-    Surface(
-        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-        color = containerColor,
-        contentColor = contentColor,
-        border = border,
-        modifier = Modifier
-            .heightIn(min = 28.dp)
-            .clip(RoundedCornerShape(KapsulaDimens.cornerSmall))
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            if (leadingIcon != null) {
-                leadingIcon()
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (trailingIcon != null) {
-                trailingIcon()
             }
         }
     }

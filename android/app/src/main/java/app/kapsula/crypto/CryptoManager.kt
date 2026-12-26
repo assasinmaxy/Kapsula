@@ -5,6 +5,7 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import app.kapsula.BuildConfig
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -407,6 +408,66 @@ class CryptoManager(
             prefs.edit().putString(KEY_SYNC_MODE, normalized).apply()
         }
 
+    /**
+     * Whether self-hosted sync is turned on by the user. Independent from
+     * [cloudSyncEnabled]; both can be enabled at the same time.
+     *
+     * Legacy migration: if a user previously selected the single self-hosted
+     * mode via [syncMode], treat it as enabled on first read.
+     */
+    var selfHostedSyncEnabled: Boolean
+        get() {
+            if (prefs.contains(KEY_SELF_HOSTED_SYNC_ENABLED)) {
+                return prefs.getBoolean(KEY_SELF_HOSTED_SYNC_ENABLED, false)
+            }
+            return syncMode == SYNC_MODE_SELF
+        }
+        set(value) {
+            val wasEnabled = selfHostedSyncEnabled
+            prefs.edit().putBoolean(KEY_SELF_HOSTED_SYNC_ENABLED, value).apply()
+            if (value && !wasEnabled) {
+                selfHostedEnabledAt = System.currentTimeMillis()
+            }
+            // Keep legacy [syncMode] coherent for code paths that still read it.
+            val cloudOn = cloudSyncEnabled
+            val newMode = when {
+                cloudOn -> SYNC_MODE_CLOUD
+                value -> SYNC_MODE_SELF
+                else -> SYNC_MODE_OFF
+            }
+            prefs.edit().putString(KEY_SYNC_MODE, newMode).apply()
+        }
+
+    /**
+     * Whether Kapsula Cloud sync is turned on by the user. Independent from
+     * [selfHostedSyncEnabled]; both can be enabled at the same time.
+     *
+     * Legacy migration: if a user previously selected the single cloud mode
+     * via [syncMode], treat it as enabled on first read.
+     */
+    var cloudSyncEnabled: Boolean
+        get() {
+            if (prefs.contains(KEY_CLOUD_SYNC_ENABLED)) {
+                return prefs.getBoolean(KEY_CLOUD_SYNC_ENABLED, false)
+            }
+            return syncMode == SYNC_MODE_CLOUD
+        }
+        set(value) {
+            val wasEnabled = cloudSyncEnabled
+            prefs.edit().putBoolean(KEY_CLOUD_SYNC_ENABLED, value).apply()
+            if (value && !wasEnabled) {
+                cloudEnabledAt = System.currentTimeMillis()
+            }
+            // Keep legacy [syncMode] coherent for code paths that still read it.
+            val newMode = when {
+                value && selfHostedSyncEnabled -> SYNC_MODE_SELF
+                value -> SYNC_MODE_CLOUD
+                selfHostedSyncEnabled -> SYNC_MODE_SELF
+                else -> SYNC_MODE_OFF
+            }
+            prefs.edit().putString(KEY_SYNC_MODE, newMode).apply()
+        }
+
     var cloudDeviceToken: String
         get() = prefs.getString(KEY_CLOUD_DEVICE_TOKEN, "") ?: ""
         set(value) = prefs.edit().putString(KEY_CLOUD_DEVICE_TOKEN, value.trim()).apply()
@@ -439,14 +500,27 @@ class CryptoManager(
         get() = prefs.getLong(KEY_CLOUD_LAST_SYNC_AT, 0L)
         set(value) = prefs.edit().putLong(KEY_CLOUD_LAST_SYNC_AT, value).apply()
 
-    var cloudServerUrl: String
-        get() = prefs.getString(KEY_CLOUD_SERVER_URL, DEFAULT_CLOUD_SERVER_URL) ?: DEFAULT_CLOUD_SERVER_URL
-        set(value) = prefs.edit().putString(KEY_CLOUD_SERVER_URL, value.trim().trimEnd('/').ifEmpty { DEFAULT_CLOUD_SERVER_URL }).apply()
+    val cloudServerUrl: String
+        get() = DEFAULT_CLOUD_SERVER_URL
 
-    fun isSyncConfigured(): Boolean = when (syncMode) {
-        SYNC_MODE_SELF -> syncEnabled && serverUrl.isNotBlank()
-        SYNC_MODE_CLOUD -> cloudDeviceToken.isNotBlank()
-        else -> false
+    fun isSelfHostedSyncConfigured(): Boolean =
+        selfHostedSyncEnabled && serverUrl.isNotBlank()
+
+    fun isCloudSyncConfigured(): Boolean =
+        cloudSyncEnabled && cloudDeviceToken.isNotBlank()
+
+    fun isSyncConfigured(): Boolean = isSelfHostedSyncConfigured() || isCloudSyncConfigured()
+
+    fun isSelfHostedSyncActive(): Boolean = isSelfHostedSyncConfigured()
+    fun isCloudSyncActive(): Boolean = isCloudSyncConfigured()
+
+    /** Stable identity string for enabled sync sources (used to invalidate cached push tokens). */
+    fun syncSourceIdentity(): String {
+        val parts = buildList {
+            if (selfHostedSyncEnabled) add("self")
+            if (cloudSyncEnabled) add("cloud")
+        }
+        return parts.joinToString("+").ifEmpty { SYNC_MODE_OFF }
     }
 
     fun clearCloudAuth() {
@@ -480,6 +554,40 @@ class CryptoManager(
     var lastSyncTime: Long
         get() = prefs.getLong(KEY_LAST_SYNC, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_SYNC, value).apply()
+
+    // --- Per-source sync health tracking (for the K/s title indicators) ---
+
+    var selfHostedLastSuccessAt: Long
+        get() = prefs.getLong(KEY_SELF_LAST_SUCCESS_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_SELF_LAST_SUCCESS_AT, value).apply()
+
+    var selfHostedLastErrorAt: Long
+        get() = prefs.getLong(KEY_SELF_LAST_ERROR_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_SELF_LAST_ERROR_AT, value).apply()
+
+    var selfHostedConsecutiveFailures: Int
+        get() = prefs.getInt(KEY_SELF_CONSECUTIVE_FAILURES, 0)
+        set(value) = prefs.edit().putInt(KEY_SELF_CONSECUTIVE_FAILURES, value).apply()
+
+    var selfHostedEnabledAt: Long
+        get() = prefs.getLong(KEY_SELF_ENABLED_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_SELF_ENABLED_AT, value).apply()
+
+    var cloudLastSuccessAt: Long
+        get() = prefs.getLong(KEY_CLOUD_LAST_SUCCESS_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_CLOUD_LAST_SUCCESS_AT, value).apply()
+
+    var cloudLastErrorAt: Long
+        get() = prefs.getLong(KEY_CLOUD_LAST_ERROR_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_CLOUD_LAST_ERROR_AT, value).apply()
+
+    var cloudConsecutiveFailures: Int
+        get() = prefs.getInt(KEY_CLOUD_CONSECUTIVE_FAILURES, 0)
+        set(value) = prefs.edit().putInt(KEY_CLOUD_CONSECUTIVE_FAILURES, value).apply()
+
+    var cloudEnabledAt: Long
+        get() = prefs.getLong(KEY_CLOUD_ENABLED_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_CLOUD_ENABLED_AT, value).apply()
 
     var snapshotNeedsUpload: Boolean
         get() = prefs.getBoolean(KEY_SNAPSHOT_NEEDS_UPLOAD, false)
@@ -609,6 +717,8 @@ class CryptoManager(
         private const val KEY_BACKUP_LIMIT = "backup_limit"
         private const val KEY_SYNC_ENABLED = "sync_enabled"
         private const val KEY_SYNC_MODE = "sync_mode"
+        private const val KEY_SELF_HOSTED_SYNC_ENABLED = "self_hosted_sync_enabled"
+        private const val KEY_CLOUD_SYNC_ENABLED = "cloud_sync_enabled"
         private const val KEY_CLOUD_DEVICE_TOKEN = "cloud_device_token"
         private const val KEY_CLOUD_DEVICE_ID = "cloud_device_id"
         private const val KEY_CLOUD_EMAIL = "cloud_email"
@@ -616,17 +726,24 @@ class CryptoManager(
         private const val KEY_CLOUD_CURSOR = "cloud_cursor"
         private const val KEY_CLOUD_SYNC_IDENTITY = "cloud_sync_identity"
         private const val KEY_CLOUD_LAST_SYNC_AT = "cloud_last_sync_at"
-        private const val KEY_CLOUD_SERVER_URL = "cloud_server_url"
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_SERVER_TOKEN = "server_token"
         private const val KEY_LAST_SYNC = "last_sync"
+        private const val KEY_SELF_LAST_SUCCESS_AT = "self_last_success_at"
+        private const val KEY_SELF_LAST_ERROR_AT = "self_last_error_at"
+        private const val KEY_SELF_CONSECUTIVE_FAILURES = "self_consecutive_failures"
+        private const val KEY_SELF_ENABLED_AT = "self_enabled_at"
+        private const val KEY_CLOUD_LAST_SUCCESS_AT = "cloud_last_success_at"
+        private const val KEY_CLOUD_LAST_ERROR_AT = "cloud_last_error_at"
+        private const val KEY_CLOUD_CONSECUTIVE_FAILURES = "cloud_consecutive_failures"
+        private const val KEY_CLOUD_ENABLED_AT = "cloud_enabled_at"
         private const val KEY_SNAPSHOT_NEEDS_UPLOAD = "snapshot_needs_upload"
 
         const val SYNC_MODE_OFF = "off"
         const val SYNC_MODE_SELF = "self"
         const val SYNC_MODE_CLOUD = "cloud"
-        /** Default cloud sync server URL. */
-        const val DEFAULT_CLOUD_SERVER_URL = "https://example.com:9443"
+        /** Default cloud sync server URL injected from external build config. */
+        val DEFAULT_CLOUD_SERVER_URL: String = BuildConfig.CLOUD_SERVER_URL.trim().trimEnd('/')
 
         const val MIN_VAULT_PASSWORD_LENGTH = 6
 

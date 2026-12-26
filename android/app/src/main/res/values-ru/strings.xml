@@ -204,6 +204,17 @@
     <string name="repeat_new_vault_password_label">Повторите новый пароль</string>
     <string name="save_vault_password">Сохранить пароль</string>
     <string name="vault_password_saved">Пароль обновлён. Не забудьте заново сохранить зашифрованный ключ.</string>
+    <string name="change_pin_title">Сменить PIN-код</string>
+    <string name="change_pin_desc">Обновите PIN-код для быстрого входа в приложение на этом устройстве.</string>
+    <string name="change_pin_current_label">Текущий PIN</string>
+    <string name="change_pin_new_label">Новый PIN (минимум 4 цифры)</string>
+    <string name="change_pin_repeat_label">Повторите новый PIN</string>
+    <string name="change_pin_button">Изменить PIN</string>
+    <string name="change_pin_new_required">Введите новый PIN</string>
+    <string name="change_pin_too_short">Новый PIN должен содержать не менее 4 символов</string>
+    <string name="change_pin_mismatch">Новые PIN-коды не совпадают</string>
+    <string name="change_pin_wrong_current">Неверный текущий PIN-код</string>
+    <string name="change_pin_success">PIN-код обновлён</string>
     <string name="encryption_key_section">Ключ шифрования (для нового устройства)</string>
     <string name="show_key">Показать ключ</string>
     <string name="hide_key">Скрыть ключ</string>
@@ -375,6 +386,10 @@
     <string name="sync_mode_off">Не синхронизировать</string>
     <string name="sync_mode_self">Мой сервер</string>
     <string name="sync_mode_cloud">Облако Капсулы</string>
+    <string name="sync_toggle_self">Синхронизация со своим сервером</string>
+    <string name="sync_toggle_cloud">Синхронизация с Облаком Капсулы</string>
+    <string name="sync_technical_server_title">Технические сведения</string>
+    <string name="sync_technical_cloud_title">Технические сведения</string>
     <string name="cloud_sign_in">Вход</string>
     <string name="cloud_register">Регистрация</string>
     <string name="cloud_forgot_password">Забыли пароль?</string>
@@ -439,7 +454,22 @@
     <string name="settings_section_security_desc">Пароль хранилища, биометрия, ключ шифрования</string>
     <string name="settings_section_backups">Бэкапы и заметки</string>
     <string name="settings_section_backups_desc">Лимит бэкапов, экспорт всех заметок</string>
+    <string name="settings_section_appearance">Внешний вид</string>
+    <string name="settings_section_appearance_desc">Язык и тема</string>
+    <string name="appearance_language_title">Язык</string>
+    <string name="appearance_theme_title">Тема</string>
+    <string name="appearance_theme_system">Системная</string>
+    <string name="appearance_theme_dark">Тёмная</string>
+    <string name="appearance_theme_light">Светлая</string>
+    <string name="appearance_language_system">Системный</string>
     <string name="settings_about">О приложении</string>
+    <string name="notification_channel_sync_stale_name">Проблемы синхронизации</string>
+    <string name="notification_channel_sync_stale_desc">Напоминания, если заметки не синхронизированы более 24 часов</string>
+    <string name="notification_sync_stale_title">Заметки не синхронизированы</string>
+    <string name="notification_sync_stale_body">Заметки не синхронизированы более 24 часов.</string>
+    <string name="notification_sync_stale_self">Свой сервер: заметки не синхронизированы более 24 часов.</string>
+    <string name="notification_sync_stale_cloud">Облако Капсулы: заметки не синхронизированы более 24 часов.</string>
+    <string name="notification_sync_stale_both">Свой сервер и Облако Капсулы: заметки не синхронизированы более 24 часов.</string>
     <string name="settings_about_desc">Версия, проект и релизы на GitHub</string>
     <string name="about_title">Kapsula</string>
     <string name="about_version">Версия %1$s</string>
@@ -487,4 +517,19 @@
     <string name="share_create_failed">Не удалось создать заметку</string>
     <string name="widget_quick_note_label">Быстрая заметка</string>
     <string name="widget_quick_note_description">Создать новую заметку в Kapsula</string>
+
+    <!-- Folder Picker -->
+    <string name="move_to_folder_title">Переместить в папку</string>
+    <string name="search_folders_hint">Поиск папок</string>
+    <string name="folder_picker_root">Корень</string>
+    <string name="folder_picker_no_matches">Нет подходящих папок</string>
+
+    <!-- Multi-select Mode -->
+    <string name="selection_cancel_cd">Отменить выделение</string>
+    <string name="select_all_cd">Выбрать все</string>
+    <string name="deselect_all_cd">Снять выделение</string>
+    <string name="move_selected_cd">Переместить выбранные</string>
+    <string name="delete_selected_cd">Удалить выбранные</string>
+    <string name="moved_items_count">Перемещено: %1$d</string>
+    <string name="deleted_items_count">Удалено: %1$d</string>
 </resources>

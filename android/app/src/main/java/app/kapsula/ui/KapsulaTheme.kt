@@ -210,10 +210,17 @@ fun KapsulaTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = KapsulaTypography,
-        shapes = KapsulaShapes,
-        content = content
-    )
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalKapsulaDarkTheme provides darkTheme
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = KapsulaTypography,
+            shapes = KapsulaShapes,
+            content = content
+        )
+    }
 }
+
+/** Provides the active app theme (manual selection or system) to nested composables. */
+val LocalKapsulaDarkTheme = androidx.compose.runtime.staticCompositionLocalOf { false }

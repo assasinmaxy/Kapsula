@@ -34,6 +34,9 @@ interface KapsulaDao {
     @Query("SELECT * FROM folders WHERE deleted = 0")
     suspend fun getAllActiveFolders(): List<FolderEntity>
 
+    @Query("SELECT * FROM folders WHERE deleted = 0 ORDER BY updatedAt DESC")
+    fun observeAllActiveFolders(): Flow<List<FolderEntity>>
+
     @Query("SELECT * FROM notes WHERE deleted = 0")
     suspend fun getAllActiveNotes(): List<NoteEntity>
 

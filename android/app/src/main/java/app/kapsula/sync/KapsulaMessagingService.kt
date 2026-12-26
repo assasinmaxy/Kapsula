@@ -24,7 +24,7 @@ class KapsulaMessagingService : FirebaseMessagingService() {
         runCatching {
             val app = applicationContext as? KapsulaApp
             val identity = app?.takeIf { it.crypto.isSyncConfigured() }
-                ?.let { "${it.crypto.syncMode}:${it.crypto.getVaultId()}" }
+                ?.let { "${it.crypto.syncSourceIdentity()}:${it.crypto.getVaultId()}" }
             PushTokenManager.saveToken(applicationContext, token, identity)
 
             if (app != null && app.crypto.isSyncConfigured()) {

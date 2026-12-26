@@ -135,27 +135,34 @@ class KapsulaUiTest {
     @Config(sdk = [34], qualifiers = "ru")
     fun russianLocaleUsesRussianAppNameAndStrings() {
         val ruContext = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals("Капсула", ruContext.getString(R.string.app_name))
-        assertEquals("Добро пожаловать в Капсулу", ruContext.getString(R.string.welcome_title))
+        assertEquals("\u041a\u0430\u043f\u0441\u0443\u043b\u0430", ruContext.getString(R.string.app_name))
+        assertEquals("\u0414\u043e\u0431\u0440\u043e \u043f\u043e\u0436\u0430\u043b\u043e\u0432\u0430\u0442\u044c \u0432 \u041a\u0430\u043f\u0441\u0443\u043b\u0443", ruContext.getString(R.string.welcome_title))
 
         val ruCrypto = CryptoManager(ruContext, useKeyStore = false)
         ruCrypto.generateAndSaveNewMasterKey()
         ruCrypto.setVaultPassword("RuPass!2026")
         val token = ruCrypto.exportPasswordProtectedKey("RuPass!2026")!!
         val emailBody = ruCrypto.buildKeyBackupEmailBody(ruContext, "RuPass!2026", token)!!
-        assertTrue(emailBody.contains("Ключ доступа к приложению «Капсула»"))
+        assertTrue(emailBody.contains("\u041a\u043b\u044e\u0447 \u0434\u043e\u0441\u0442\u0443\u043f\u0430 \u043a \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u044e «\u041a\u0430\u043f\u0441\u0443\u043b\u0430»"))
         assertTrue(emailBody.contains(token))
-        assertTrue(emailBody.contains("Для продвинутых пользователей"))
+        assertTrue(emailBody.contains("\u0414\u043b\u044f \u043f\u0440\u043e\u0434\u0432\u0438\u043d\u0443\u0442\u044b\u0445 \u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u0435\u0439"))
         assertFalse(emailBody.contains("RuPass!2026"))
         assertEquals(token, OpenSslCrypto.extractKeyLine(emailBody))
     }
 
     @Test
-    @Config(sdk = [34], qualifiers = "de")
+    @Config(sdk = [34], qualifiers = "tr")
     fun unsupportedLocaleFallsBackToEnglish() {
+        val trContext = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("Kapsula", trContext.getString(R.string.app_name))
+        assertEquals("Welcome to Kapsula", trContext.getString(R.string.welcome_title))
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de")
+    fun germanLocaleShipsTranslatedStrings() {
         val deContext = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals("Kapsula", deContext.getString(R.string.app_name))
-        assertEquals("Welcome to Kapsula", deContext.getString(R.string.welcome_title))
+        assertEquals("Willkommen bei Kapsula", deContext.getString(R.string.welcome_title))
     }
 
     @Test
@@ -233,7 +240,7 @@ class KapsulaUiTest {
         composeRule.onAllNodesWithContentDescription("New folder").assertCountEquals(0)
         // Folder card must NOT show "Folder" or "level" subtitles
         composeRule.onAllNodesWithText("level", substring = true).assertCountEquals(0)
-        composeRule.onAllNodesWithText("Папка", substring = true).assertCountEquals(0)
+        composeRule.onAllNodesWithText("\u041f\u0430\u043f\u043a\u0430", substring = true).assertCountEquals(0)
 
         // Clicking bottom + FAB opens dropdown asking for New note or New folder
         composeRule.onNodeWithContentDescription("Add").assertIsDisplayed().performClick()
@@ -911,9 +918,7 @@ class KapsulaUiTest {
         composeRule.onNodeWithText("Settings").assertIsDisplayed()
         composeRule.onNodeWithText("Sync").performClick()
         composeRule.onNodeWithText("Encrypted database sync").assertIsDisplayed()
-        composeRule.onNodeWithText("Do not sync").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("My server").performScrollTo().performClick()
-        composeRule.onNodeWithText("Download encrypted DB from server").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(SYNC_SELF_TOGGLE_TAG).performScrollTo().performClick()
         composeRule.onNodeWithText("Export encrypted DB (.enc)").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Import encrypted DB (.enc)").performScrollTo().assertIsDisplayed()
 

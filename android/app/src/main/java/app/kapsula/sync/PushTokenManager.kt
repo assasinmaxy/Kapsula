@@ -73,7 +73,7 @@ object PushTokenManager {
         if (!isFcmConfigured(appContext)) return
 
         val token = fetchCurrentToken() ?: return
-        val identity = "${crypto.syncMode}:${crypto.getVaultId()}"
+        val identity = "${crypto.syncSourceIdentity()}:${crypto.getVaultId()}"
         val result = runCatching { repository.registerPushToken(token) }
             .getOrElse { Result.failure(it) }
         result.fold(

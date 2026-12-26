@@ -112,6 +112,7 @@ class LockScreenLogicTest {
     @Test
     fun biometricAutoLaunchWaitsForResumedAndPreventsDuplicates() {
         assertEquals(200L, BIOMETRIC_AUTO_PROMPT_DELAY_MS)
+        assertEquals(1_500L, BIOMETRIC_WINDOW_FOCUS_TIMEOUT_MS)
 
         assertFalse(
             canAutoLaunchBiometric(
@@ -169,6 +170,81 @@ class LockScreenLogicTest {
                 autoAttempted = false,
                 lifecycleState = Lifecycle.State.RESUMED,
                 isPromptActive = true
+            )
+        )
+    }
+
+    @Test
+    fun biometricAutoLaunchWaitsForWindowFocusWithTimeoutFallback() {
+        assertFalse(
+            canAutoLaunchBiometric(
+                biometricEnabled = true,
+                autoAttempted = false,
+                lifecycleState = Lifecycle.State.RESUMED,
+                isPromptActive = false,
+                hasWindowFocus = false,
+                focusWaitTimedOut = false
+            )
+        )
+        assertTrue(
+            canAutoLaunchBiometric(
+                biometricEnabled = true,
+                autoAttempted = false,
+                lifecycleState = Lifecycle.State.RESUMED,
+                isPromptActive = false,
+                hasWindowFocus = true,
+                focusWaitTimedOut = false
+            )
+        )
+        assertTrue(
+            canAutoLaunchBiometric(
+                biometricEnabled = true,
+                autoAttempted = false,
+                lifecycleState = Lifecycle.State.RESUMED,
+                isPromptActive = false,
+                hasWindowFocus = false,
+                focusWaitTimedOut = true
+            )
+        )
+
+        assertFalse(
+            canAutoLaunchBiometric(
+                biometricEnabled = true,
+                autoAttempted = true,
+                lifecycleState = Lifecycle.State.RESUMED,
+                isPromptActive = false,
+                hasWindowFocus = false,
+                focusWaitTimedOut = true
+            )
+        )
+        assertFalse(
+            canAutoLaunchBiometric(
+                biometricEnabled = true,
+                autoAttempted = false,
+                lifecycleState = Lifecycle.State.RESUMED,
+                isPromptActive = true,
+                hasWindowFocus = false,
+                focusWaitTimedOut = true
+            )
+        )
+        assertFalse(
+            canAutoLaunchBiometric(
+                biometricEnabled = false,
+                autoAttempted = false,
+                lifecycleState = Lifecycle.State.RESUMED,
+                isPromptActive = false,
+                hasWindowFocus = false,
+                focusWaitTimedOut = true
+            )
+        )
+        assertFalse(
+            canAutoLaunchBiometric(
+                biometricEnabled = true,
+                autoAttempted = false,
+                lifecycleState = Lifecycle.State.STARTED,
+                isPromptActive = false,
+                hasWindowFocus = false,
+                focusWaitTimedOut = true
             )
         )
     }

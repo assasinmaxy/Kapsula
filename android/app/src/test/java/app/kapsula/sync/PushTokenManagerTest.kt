@@ -108,7 +108,8 @@ class PushTokenManagerTest {
 
     @Test
     fun registerAndUnregisterPushTokenSelfHostedV1() = runBlocking {
-        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.selfHostedSyncEnabled = true
+        crypto.cloudSyncEnabled = false
         crypto.syncEnabled = true
         crypto.serverUrl = "https://self.example.com"
         crypto.serverToken = "srv_secret_token"
@@ -138,7 +139,8 @@ class PushTokenManagerTest {
 
     @Test
     fun registerPushTokenSelfHostedV1OmitsAuthHeaderWhenTokenBlank() = runBlocking {
-        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.selfHostedSyncEnabled = true
+        crypto.cloudSyncEnabled = false
         crypto.syncEnabled = true
         crypto.serverUrl = "https://self.example.com"
         crypto.serverToken = ""
@@ -153,8 +155,9 @@ class PushTokenManagerTest {
 
     @Test
     fun registerAndUnregisterPushTokenCloudV2() = runBlocking {
-        crypto.syncMode = CryptoManager.SYNC_MODE_CLOUD
-        crypto.cloudServerUrl = "http://127.0.0.1:${server.port}"
+        crypto.selfHostedSyncEnabled = false
+        crypto.cloudSyncEnabled = true
+        repo.testCloudBaseUrlOverride = "http://127.0.0.1:${server.port}"
         crypto.cloudDeviceToken = "cloud_dev_tok_999"
 
         val regResult = repo.registerPushToken("fcm-cloud-token")
@@ -181,7 +184,8 @@ class PushTokenManagerTest {
 
     @Test
     fun registerPushTokenRejectsBlankAndHttpError() = runBlocking {
-        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.selfHostedSyncEnabled = true
+        crypto.cloudSyncEnabled = false
         crypto.syncEnabled = true
         crypto.serverUrl = "https://self.example.com"
         repo.testSelfHostedBaseUrlOverride = "http://127.0.0.1:${server.port}"

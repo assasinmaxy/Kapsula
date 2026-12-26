@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +21,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -117,6 +117,7 @@ fun SwipeRevealRow(
     // Changing this key resets the reveal state when a row is recycled for another item.
     resetKey: Any? = null,
     cardTag: String? = null,
+    enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -124,7 +125,13 @@ fun SwipeRevealRow(
     var rowSize by remember { mutableStateOf(IntSize.Zero) }
     val offset = remember(resetKey) { Animatable(0f) }
     var revealed by remember(resetKey) { mutableStateOf(false) }
-    val isDark = isSystemInDarkTheme()
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            revealed = false
+            offset.snapTo(0f)
+        }
+    }
+    val isDark = LocalKapsulaDarkTheme.current
     val deleteZoneColor = if (isDark) DeleteZoneColorDark else DeleteZoneColor
     val deleteZoneContent = if (isDark) DeleteZoneContentDark else DeleteZoneContent
     val buttonSidePx = computeButtonSidePx(rowSize.width, rowSize.height, allowFavorite)
@@ -140,119 +147,127 @@ fun SwipeRevealRow(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { rowSize = it }
-            .pointerInput(allowFavorite, rowSize.width, rowSize.height, resetKey) {
-                detectHorizontalDragGestures(
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        val width = size.width.toFloat()
-                        val limit = maxOf(
-                            SwipeMetrics.maxSwipePx(width, allowFavorite),
-                            revealWidthPx
-                        )
-                        val next = (offset.value + dragAmount).coerceIn(-limit, 0f)
-                        scope.launch { offset.snapTo(next) }
-                    },
-                    onDragEnd = {
-                        val width = size.width.toFloat()
-                        val shouldHoldOpen = if (revealed) {
-                            -offset.value >= revealWidthPx * 0.6f
-                        } else {
-                            when (SwipeMetrics.resolveAction(offset.value, width, allowFavorite)) {
-                                SwipeAction.FAVORITE, SwipeAction.DELETE -> true
-                                SwipeAction.NONE -> false
+            .then(
+                if (enabled) {
+                    Modifier.pointerInput(allowFavorite, rowSize.width, rowSize.height, resetKey, enabled) {
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                val width = size.width.toFloat()
+                                val limit = maxOf(
+                                    SwipeMetrics.maxSwipePx(width, allowFavorite),
+                                    revealWidthPx
+                                )
+                                val next = (offset.value + dragAmount).coerceIn(-limit, 0f)
+                                scope.launch { offset.snapTo(next) }
+                            },
+                            onDragEnd = {
+                                val width = size.width.toFloat()
+                                val shouldHoldOpen = if (revealed) {
+                                    -offset.value >= revealWidthPx * 0.6f
+                                } else {
+                                    when (SwipeMetrics.resolveAction(offset.value, width, allowFavorite)) {
+                                        SwipeAction.FAVORITE, SwipeAction.DELETE -> true
+                                        SwipeAction.NONE -> false
+                                    }
+                                }
+                                if (shouldHoldOpen) {
+                                    // Hold open: actions only run when the revealed zone button is tapped.
+                                    revealed = true
+                                    scope.launch { offset.animateTo(-revealWidthPx, tween(durationMillis = 120)) }
+                                } else {
+                                    revealed = false
+                                    scope.launch { offset.animateTo(0f, tween(durationMillis = 180)) }
+                                }
+                            },
+                            onDragCancel = {
+                                revealed = false
+                                scope.launch { offset.animateTo(0f, tween(durationMillis = 180)) }
                             }
-                        }
-                        if (shouldHoldOpen) {
-                            // Hold open: actions only run when the revealed zone button is tapped.
-                            revealed = true
-                            scope.launch { offset.animateTo(-revealWidthPx, tween(durationMillis = 120)) }
-                        } else {
-                            revealed = false
-                            scope.launch { offset.animateTo(0f, tween(durationMillis = 180)) }
-                        }
-                    },
-                    onDragCancel = {
-                        revealed = false
-                        scope.launch { offset.animateTo(0f, tween(durationMillis = 180)) }
+                        )
                     }
-                )
-            }
+                } else {
+                    Modifier
+                }
+            )
     ) {
-        // Revealed zone strip, drawn behind the sliding card. Buttons are square (side == row height).
-        Row(
-            modifier = Modifier
-                .matchParentSize()
-                .clip(RoundedCornerShape(KapsulaDimens.cornerMedium))
-        ) {
-            if (allowFavorite) {
-                Spacer(Modifier.weight(1f))
-                Box(
-                    modifier = Modifier
-                        .width(buttonSideDp)
-                        .fillMaxHeight()
-                        .clip(deleteButtonShape(allowFavorite = true))
-                        .background(deleteZoneColor)
-                        .clickable(enabled = revealed) {
-                            closeRow()
-                            onAction(SwipeAction.DELETE)
-                        }
-                        .testTag(SwipeRevealTestTags.DELETE_ZONE),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.Delete,
-                        contentDescription = null,
-                        tint = deleteZoneContent,
+        if (enabled) {
+            // Revealed zone strip, drawn behind the sliding card. Buttons are square (side == row height).
+            Row(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(KapsulaDimens.cornerMedium))
+            ) {
+                if (allowFavorite) {
+                    Spacer(Modifier.weight(1f))
+                    Box(
                         modifier = Modifier
-                            .size(20.dp)
-                            .testTag(SwipeRevealTestTags.DELETE_ICON)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .width(buttonSideDp)
-                        .fillMaxHeight()
-                        .clip(favoriteButtonShape())
-                        .background(FavoriteZoneColor)
-                        .clickable(enabled = revealed) {
-                            closeRow()
-                            onAction(SwipeAction.FAVORITE)
-                        }
-                        .testTag(SwipeRevealTestTags.FAVORITE_ZONE),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                        contentDescription = null,
-                        tint = FavoriteZoneContent,
+                            .width(buttonSideDp)
+                            .fillMaxHeight()
+                            .clip(deleteButtonShape(allowFavorite = true))
+                            .background(deleteZoneColor)
+                            .clickable(enabled = revealed) {
+                                closeRow()
+                                onAction(SwipeAction.DELETE)
+                            }
+                            .testTag(SwipeRevealTestTags.DELETE_ZONE),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = null,
+                            tint = deleteZoneContent,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .testTag(SwipeRevealTestTags.DELETE_ICON)
+                        )
+                    }
+                    Box(
                         modifier = Modifier
-                            .size(20.dp)
-                            .testTag(SwipeRevealTestTags.FAVORITE_ICON)
-                    )
-                }
-            } else {
-                Spacer(Modifier.weight(1f))
-                Box(
-                    modifier = Modifier
-                        .width(buttonSideDp)
-                        .fillMaxHeight()
-                        .clip(deleteButtonShape(allowFavorite = false))
-                        .background(deleteZoneColor)
-                        .clickable(enabled = revealed) {
-                            closeRow()
-                            onAction(SwipeAction.DELETE)
-                        }
-                        .testTag(SwipeRevealTestTags.DELETE_ZONE),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.Delete,
-                        contentDescription = null,
-                        tint = deleteZoneContent,
+                            .width(buttonSideDp)
+                            .fillMaxHeight()
+                            .clip(favoriteButtonShape())
+                            .background(FavoriteZoneColor)
+                            .clickable(enabled = revealed) {
+                                closeRow()
+                                onAction(SwipeAction.FAVORITE)
+                            }
+                            .testTag(SwipeRevealTestTags.FAVORITE_ZONE),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                            contentDescription = null,
+                            tint = FavoriteZoneContent,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .testTag(SwipeRevealTestTags.FAVORITE_ICON)
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                    Box(
                         modifier = Modifier
-                            .size(20.dp)
-                            .testTag(SwipeRevealTestTags.DELETE_ICON)
-                    )
+                            .width(buttonSideDp)
+                            .fillMaxHeight()
+                            .clip(deleteButtonShape(allowFavorite = false))
+                            .background(deleteZoneColor)
+                            .clickable(enabled = revealed) {
+                                closeRow()
+                                onAction(SwipeAction.DELETE)
+                            }
+                            .testTag(SwipeRevealTestTags.DELETE_ZONE),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = null,
+                            tint = deleteZoneContent,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .testTag(SwipeRevealTestTags.DELETE_ICON)
+                        )
+                    }
                 }
             }
         }
@@ -262,13 +277,13 @@ fun SwipeRevealRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(offset.value.roundToInt(), 0) }
+                .offset { IntOffset(if (enabled) offset.value.roundToInt() else 0, 0) }
                 .then(if (cardTag != null) Modifier.testTag(cardTag) else Modifier)
         ) {
             content()
             // While held open, taps on the card only close the reveal instead of
             // activating the content underneath.
-            if (revealed) {
+            if (enabled && revealed) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()

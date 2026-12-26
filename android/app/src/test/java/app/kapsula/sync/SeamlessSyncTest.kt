@@ -42,7 +42,8 @@ class SeamlessSyncTest {
             .allowMainThreadQueries()
             .build()
         crypto = CryptoManager(context)
-        crypto.syncMode = CryptoManager.SYNC_MODE_OFF
+        crypto.selfHostedSyncEnabled = false
+        crypto.cloudSyncEnabled = false
         crypto.syncEnabled = false
         crypto.serverUrl = ""
         crypto.clearCloudAuth()
@@ -86,7 +87,8 @@ class SeamlessSyncTest {
         assertFalse(repo.requestSyncIfConfigured())
         assertEquals(0, enqueueCount)
 
-        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.selfHostedSyncEnabled = true
+        crypto.cloudSyncEnabled = false
         crypto.syncEnabled = true
         crypto.serverUrl = "https://example.com"
 
@@ -99,7 +101,8 @@ class SeamlessSyncTest {
         assertFalse(repo.requestSyncThrottled())
         assertEquals(0, enqueueCount)
 
-        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.selfHostedSyncEnabled = true
+        crypto.cloudSyncEnabled = false
         crypto.syncEnabled = true
         crypto.serverUrl = "https://example.com"
 
@@ -197,7 +200,8 @@ class SeamlessSyncTest {
         assertEquals(0, enqueueCount)
 
         // Sync configured + dirty > 0 -> enqueues catch-up sync.
-        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.selfHostedSyncEnabled = true
+        crypto.cloudSyncEnabled = false
         crypto.syncEnabled = true
         crypto.serverUrl = "https://example.com"
         assertTrue(repo.enqueueCatchUpSyncIfDirty())

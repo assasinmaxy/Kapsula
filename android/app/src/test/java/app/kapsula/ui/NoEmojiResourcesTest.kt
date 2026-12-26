@@ -68,6 +68,83 @@ class NoEmojiResourcesTest {
         assertTrue("Forbidden glyphs in RU resources: $bad", bad.isEmpty())
     }
 
+    @Test
+    @Config(sdk = [34], qualifiers = "zh-rCN")
+    fun chineseStringsContainNoEmojiOrPictographicGlyphs() {
+        assertTrue(scanResources(ApplicationProvider.getApplicationContext()).isEmpty())
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "es")
+    fun spanishStringsContainNoEmojiOrPictographicGlyphs() {
+        assertTrue(scanResources(ApplicationProvider.getApplicationContext()).isEmpty())
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "pt-rBR")
+    fun portugueseStringsContainNoEmojiOrPictographicGlyphs() {
+        assertTrue(scanResources(ApplicationProvider.getApplicationContext()).isEmpty())
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de")
+    fun germanStringsContainNoEmojiOrPictographicGlyphs() {
+        assertTrue(scanResources(ApplicationProvider.getApplicationContext()).isEmpty())
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "fr")
+    fun frenchStringsContainNoEmojiOrPictographicGlyphs() {
+        assertTrue(scanResources(ApplicationProvider.getApplicationContext()).isEmpty())
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "ja")
+    fun japaneseStringsContainNoEmojiOrPictographicGlyphs() {
+        assertTrue(scanResources(ApplicationProvider.getApplicationContext()).isEmpty())
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "ko")
+    fun koreanStringsContainNoEmojiOrPictographicGlyphs() {
+        assertTrue(scanResources(ApplicationProvider.getApplicationContext()).isEmpty())
+    }
+
+    @Test
+    fun everySupportedLocaleProvidesItsOwnTranslation() {
+        val english = englishStringMap()
+        val locales = listOf("zh-rCN", "es", "pt-rBR", "de", "fr", "ja", "ko")
+        val resources = context.resources
+        for (locale in locales) {
+            val config = android.content.res.Configuration(resources.configuration)
+            config.setLocale(java.util.Locale.forLanguageTag(locale.replace("-r", "-")))
+            val localized = context.createConfigurationContext(config)
+            var translated = 0
+            var missing = 0
+            for (field in R.string::class.java.declaredFields) {
+                val id = field.getInt(null)
+                val englishValue = english[field.name]
+                val value = runCatching { localized.getString(id) }.getOrNull()
+                if (value == null) {
+                    missing++
+                    continue
+                }
+                if (englishValue != null && value != englishValue) translated++
+            }
+            assertTrue("No strings loaded for " + locale, missing == 0)
+            assertTrue("Locale " + locale + " looks untranslated (" + translated + ")", translated > 300)
+        }
+    }
+
+    private fun englishStringMap(): Map<String, String> {
+        val map = mutableMapOf<String, String>()
+        for (field in R.string::class.java.declaredFields) {
+            val id = field.getInt(null)
+            runCatching { context.getString(id) }.getOrNull()?.let { map[field.name] = it }
+        }
+        return map
+    }
+
     private fun scanResources(ctx: Context): List<String> {
         val bad = mutableListOf<String>()
         val rFields = R.string::class.java.declaredFields

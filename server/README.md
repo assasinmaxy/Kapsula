@@ -1,50 +1,50 @@
 # Kapsula Sync Server
 
-Сервер синхронизации для блокнота Капсула (PostgreSQL + FastAPI).
-Сервер не хранит ключи шифрования: все заметки, папки, бэкапы и вложения приходят с устройства уже зашифрованными.
+Sync server for the Kapsula notebook (PostgreSQL + FastAPI).
+The server never stores encryption keys: all notes, folders, backups, and attachments arrive from devices already encrypted.
 
-## Быстрый запуск (Docker + PostgreSQL)
+## Quick start (Docker + PostgreSQL)
 
 ```bash
 chmod +x install.sh
 ./install.sh
 ```
 
-Скрипт сгенерирует пароли и токен (`POSTGRES_PASSWORD`, `KAPSULA_SERVER_TOKEN`), сохранит их в `.env` и поднимет PostgreSQL и сервер на выбранном порту (по умолчанию `8080`).
+The script generates passwords and a token (`POSTGRES_PASSWORD`, `KAPSULA_SERVER_TOKEN`), saves them to `.env`, and starts PostgreSQL and the server on the chosen port (default `8080`).
 
-## Переменные окружения
+## Environment variables
 
-- `KAPSULA_DATABASE_URL`: строка подключения PostgreSQL (`postgresql://user:pass@host:5432/db`).
-- `KAPSULA_WORKERS`: число воркеров `uvicorn` (по умолчанию `2`).
-- `KAPSULA_SERVER_TOKEN`: Bearer-токен для v1 self-hosted эндпоинтов (`/api/v1/*`).
-- `KAPSULA_AUTO_CAPTURE`: `1` (по умолчанию) автоматически добавляет первое подключившееся устройство в `data/allowed_vaults.txt`.
-- `KAPSULA_ALLOWED_VAULTS_FILE`: путь к файлу allowlist (по умолчанию `/data/allowed_vaults.txt`).
-- `KAPSULA_FCM_SERVICE_ACCOUNT_FILE`: путь к JSON-файлу сервисного аккаунта Firebase для отправки тихих FCM push-уведомлений о новых изменениях (по умолчанию пусто).
-- `KAPSULA_FCM_ENABLED`: явное включение/выключение FCM push (`1`/`0`). По умолчанию включается автоматически, если задан и существует файл `KAPSULA_FCM_SERVICE_ACCOUNT_FILE`.
+- `KAPSULA_DATABASE_URL`: PostgreSQL connection string (`postgresql://user:pass@host:5432/db`).
+- `KAPSULA_WORKERS`: number of `uvicorn` workers (default `2`).
+- `KAPSULA_SERVER_TOKEN`: bearer token for the v1 self-hosted endpoints (`/api/v1/*`).
+- `KAPSULA_AUTO_CAPTURE`: `1` (default) automatically adds the first connecting device to `data/allowed_vaults.txt`.
+- `KAPSULA_ALLOWED_VAULTS_FILE`: path to the allowlist file (default `/data/allowed_vaults.txt`).
+- `KAPSULA_FCM_SERVICE_ACCOUNT_FILE`: path to the Firebase service-account JSON file used to send silent FCM push notifications about new changes (empty by default).
+- `KAPSULA_FCM_ENABLED`: explicit FCM push toggle (`1`/`0`). Enabled automatically when `KAPSULA_FCM_SERVICE_ACCOUNT_FILE` is set and exists.
 
-### FCM push-уведомления (опционально)
+### FCM push notifications (optional)
 
-Без настроенного сервисного аккаунта Firebase push-уведомления отключены (сервер работает в no-op режиме), а обычная pull-синхронизация продолжает работать как раньше. В push-сообщениях никогда не передаётся содержимое заметок: отправляется только сигнал `sync_changed`, после которого устройства сами забирают зашифрованные данные.
+Without a configured Firebase service account, push notifications are disabled (the server runs in no-op mode) and regular pull sync keeps working as before. Push messages never contain note content: the server only sends a `sync_changed` signal, and devices then fetch the encrypted data themselves.
 
-При запуске через `docker-compose.yml` положите JSON-файл сервиса в `server/data/firebase-service-account.json` (эта папка смонтирована в контейнер как `/data`) и задайте в `server/.env`:
+When running via `docker-compose.yml`, place the service JSON file at `server/data/firebase-service-account.json` (this directory is mounted into the container as `/data`) and set in `server/.env`:
 
 ```env
 KAPSULA_FCM_SERVICE_ACCOUNT_FILE=/data/firebase-service-account.json
 KAPSULA_FCM_ENABLED=1
 ```
 
-## Список разрешённых устройств (`allowed_vaults.txt`)
+## Device allowlist (`allowed_vaults.txt`)
 
-- Первое устройство, подключившееся с корректным `KAPSULA_SERVER_TOKEN`, автоматически добавляется в `data/allowed_vaults.txt` (при `KAPSULA_AUTO_CAPTURE=1`).
-- Все последующие устройства отклоняются с `HTTP 403`, пока вы не добавите их вручную.
-- Чтобы добавить второе устройство и не потерять данные существующих:
-  1. Попробуйте подключиться с нового устройства один раз.
-  2. Скопируйте его `vault_id` из логов: `docker compose logs kapsula-server`.
-  3. Допишите новую строку в конец `data/allowed_vaults.txt` (например: `<vault_id> # phone-2`), не удаляя существующие строки.
-  4. Файл перечитывается автоматически, перезапуск контейнера не требуется.
-- Удаление строки из `data/allowed_vaults.txt` только блокирует синхронизацию для этого устройства и не удаляет его зашифрованные данные с сервера.
+- The first device that connects with a valid `KAPSULA_SERVER_TOKEN` is added to `data/allowed_vaults.txt` automatically (when `KAPSULA_AUTO_CAPTURE=1`).
+- All subsequent devices are rejected with `HTTP 403` until you add them manually.
+- To add a second device without losing data from existing devices:
+  1. Try connecting once from the new device.
+  2. Copy its `vault_id` from the logs: `docker compose logs kapsula-server`.
+  3. Append a new line to the end of `data/allowed_vaults.txt` (for example: `<vault_id> # phone-2`) without removing existing lines.
+  4. The file reloads automatically; no container restart is required.
+- Removing a line from `data/allowed_vaults.txt` only blocks sync for that device and does not delete its encrypted data from the server.
 
-## Админ-CLI
+## Admin CLI
 
 ```bash
 python -m app.admin create-user user@example.com secretpass --plan pro --limit-mb 1024

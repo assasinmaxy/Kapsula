@@ -58,44 +58,6 @@ private enum class CloudAuthStep {
 }
 
 @Composable
-fun SyncModeSelector(
-    selectedMode: String,
-    onModeSelected: (String) -> Unit
-) {
-    val options = listOf(
-        CryptoManager.SYNC_MODE_OFF to stringResource(R.string.sync_mode_off),
-        CryptoManager.SYNC_MODE_SELF to stringResource(R.string.sync_mode_self),
-        CryptoManager.SYNC_MODE_CLOUD to stringResource(R.string.sync_mode_cloud)
-    )
-    KapsulaCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(horizontal = KapsulaDimens.space2, vertical = KapsulaDimens.space1)) {
-            options.forEachIndexed { index, (mode, label) ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable { onModeSelected(mode) }
-                        .padding(horizontal = KapsulaDimens.space1),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(
-                        selected = selectedMode == mode,
-                        onClick = { onModeSelected(mode) }
-                    )
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                }
-                if (index < options.lastIndex) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun CloudSyncPanel(
     crypto: CryptoManager,
     repo: VaultRepository,
@@ -113,21 +75,10 @@ fun CloudSyncPanel(
     val unsyncedCount by repo.observeUnsyncedCount().collectAsState(initial = 0)
     var authStep by remember { mutableStateOf(CloudAuthStep.SIGN_IN) }
 
-    var cloudUrl by remember { mutableStateOf(crypto.cloudServerUrl) }
     var email by remember { mutableStateOf(crypto.cloudEmail) }
     var password by remember { mutableStateOf("") }
     var repeatPassword by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-
-    fun applyCloudServerUrl(): Boolean {
-        val policyError = repo.cloudServerUrlPolicyError(cloudUrl)
-        if (policyError != null) {
-            onStatusMessage(context.getString(R.string.error_prefix, policyError))
-            return false
-        }
-        crypto.cloudServerUrl = cloudUrl.trim()
-        return true
-    }
 
     LaunchedEffect(isSignedIn) {
         if (isSignedIn) {
@@ -206,17 +157,6 @@ fun CloudSyncPanel(
                         )
                         Spacer(Modifier.height(KapsulaDimens.space2))
                         OutlinedTextField(
-                            value = cloudUrl,
-                            onValueChange = { cloudUrl = it },
-                            label = { Text(stringResource(R.string.cloud_server_url_label)) },
-                            placeholder = { Text(stringResource(R.string.cloud_server_url_placeholder)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            singleLine = true,
-                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(KapsulaDimens.space2))
-                        OutlinedTextField(
                             value = email,
                             onValueChange = { email = it },
                             label = { Text(stringResource(R.string.cloud_email_label)) },
@@ -246,7 +186,6 @@ fun CloudSyncPanel(
                                     onStatusMessage(context.getString(R.string.cloud_enter_password))
                                     return@Button
                                 }
-                                if (!applyCloudServerUrl()) return@Button
                                 onBusyChange(true)
                                 onStatusMessage(null)
                                 scope.launch {
@@ -293,17 +232,6 @@ fun CloudSyncPanel(
                         )
                         Spacer(Modifier.height(KapsulaDimens.space2))
                         OutlinedTextField(
-                            value = cloudUrl,
-                            onValueChange = { cloudUrl = it },
-                            label = { Text(stringResource(R.string.cloud_server_url_label)) },
-                            placeholder = { Text(stringResource(R.string.cloud_server_url_placeholder)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                            singleLine = true,
-                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(KapsulaDimens.space2))
-                        OutlinedTextField(
                             value = email,
                             onValueChange = { email = it },
                             label = { Text(stringResource(R.string.cloud_email_label)) },
@@ -340,7 +268,6 @@ fun CloudSyncPanel(
                                     password.isEmpty() -> onStatusMessage(context.getString(R.string.cloud_enter_password))
                                     password != repeatPassword -> onStatusMessage(context.getString(R.string.cloud_password_mismatch))
                                     else -> {
-                                        if (!applyCloudServerUrl()) return@Button
                                         onBusyChange(true)
                                         onStatusMessage(null)
                                         scope.launch {
@@ -470,7 +397,6 @@ fun CloudSyncPanel(
                                     onStatusMessage(context.getString(R.string.cloud_enter_email))
                                     return@Button
                                 }
-                                if (!applyCloudServerUrl()) return@Button
                                 onBusyChange(true)
                                 scope.launch {
                                     repo.cloudResetRequest(email)
@@ -529,7 +455,6 @@ fun CloudSyncPanel(
                                     code.length < 6 -> onStatusMessage(context.getString(R.string.cloud_enter_code))
                                     password.isEmpty() -> onStatusMessage(context.getString(R.string.cloud_enter_password))
                                     else -> {
-                                        if (!applyCloudServerUrl()) return@Button
                                         onBusyChange(true)
                                         scope.launch {
                                             repo.cloudResetPassword(email, code, password)
@@ -605,67 +530,10 @@ fun CloudAccountCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(KapsulaDimens.space1))
-            Text(
-                text = stringResource(R.string.cloud_storage_usage, usedMb, limitMb),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(KapsulaDimens.space1))
-            Text(
-                text = lastSyncText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             SyncStatusSummary(
                 syncStatus = syncStatus,
                 unsyncedCount = unsyncedCount
             )
-
-            val devices = account?.devices.orEmpty()
-            if (devices.isNotEmpty()) {
-                Spacer(Modifier.height(KapsulaDimens.space2))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Spacer(Modifier.height(KapsulaDimens.space2))
-                Text(
-                    text = stringResource(R.string.cloud_devices_title),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Spacer(Modifier.height(KapsulaDimens.space1))
-                devices.forEach { device ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = device.name.ifBlank { device.id },
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            if (device.current) {
-                                Text(
-                                    text = stringResource(R.string.cloud_this_device),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                        if (!device.current) {
-                            OutlinedButton(
-                                enabled = !busy,
-                                onClick = { onRevokeDevice(device.id) },
-                                shape = RoundedCornerShape(KapsulaDimens.cornerSmall)
-                            ) {
-                                Text(stringResource(R.string.cloud_revoke_device))
-                            }
-                        }
-                    }
-                }
-            }
-
             Spacer(Modifier.height(KapsulaDimens.space2))
             Button(
                 enabled = !busy,
@@ -683,6 +551,62 @@ fun CloudAccountCard(
                 onClick = onLogout
             ) {
                 Text(stringResource(R.string.cloud_logout))
+            }
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            CollapsibleNote(
+                title = stringResource(R.string.sync_technical_cloud_title),
+                headerTestTag = CLOUD_TECH_SPOILER_HEADER_TAG,
+                contentTestTag = CLOUD_TECH_SPOILER_CONTENT_TAG
+            ) {
+                Text(
+                    text = stringResource(R.string.cloud_storage_usage, usedMb, limitMb),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = lastSyncText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val devices = account?.devices.orEmpty()
+                if (devices.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.cloud_devices_title),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    devices.forEach { device ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = device.name.ifBlank { device.id },
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                if (device.current) {
+                                    Text(
+                                        text = stringResource(R.string.cloud_this_device),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            if (!device.current) {
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    onClick = { onRevokeDevice(device.id) },
+                                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall)
+                                ) {
+                                    Text(stringResource(R.string.cloud_revoke_device))
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -48,15 +48,18 @@ fun SettingsScreen(
     importExport: ImportExportManager,
     onBack: () -> Unit,
     biometricHardwareAvailable: Boolean? = null,
-    onRequestBiometricConfirmation: ((onSuccess: () -> Unit) -> Unit)? = null
+    onRequestBiometricConfirmation: ((onSuccess: () -> Unit) -> Unit)? = null,
+    openAboutOnStart: Boolean = false
 ) {
     SecureWindowEffect()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     var section by remember { mutableStateOf<SettingsSection?>(null) }
+    var showAbout by remember { mutableStateOf(openAboutOnStart) }
 
-    var syncMode by remember { mutableStateOf(crypto.syncMode) }
+    var selfHostedSyncEnabled by remember { mutableStateOf(crypto.selfHostedSyncEnabled) }
+    var cloudSyncEnabled by remember { mutableStateOf(crypto.cloudSyncEnabled) }
     var syncEnabled by remember { mutableStateOf(crypto.syncEnabled) }
     val initialServerAddress = remember { ServerUrlPolicy.parseSelfHostedServerUrl(crypto.serverUrl) }
     var serverHost by remember { mutableStateOf(initialServerAddress.host) }
@@ -90,7 +93,9 @@ fun SettingsScreen(
     }
 
     val navigateBack: () -> Unit = {
-        if (section != null) {
+        if (showAbout) {
+            showAbout = false
+        } else if (section != null) {
             showExportedKey = false
             section = null
         } else {
@@ -185,12 +190,14 @@ fun SettingsScreen(
         onBusyChange = { busy = it }
     )
 
-    val topBarTitle = when (section) {
-        null -> stringResource(R.string.settings)
-        SettingsSection.SYNC -> stringResource(R.string.settings_section_sync)
-        SettingsSection.SECURITY -> stringResource(R.string.settings_section_security)
-        SettingsSection.BACKUPS -> stringResource(R.string.settings_section_backups)
-        SettingsSection.ABOUT -> stringResource(R.string.settings_about)
+    val topBarTitle = when {
+        showAbout -> stringResource(R.string.settings_about)
+        section == null -> stringResource(R.string.settings)
+        section == SettingsSection.SYNC -> stringResource(R.string.settings_section_sync)
+        section == SettingsSection.SECURITY -> stringResource(R.string.settings_section_security)
+        section == SettingsSection.BACKUPS -> stringResource(R.string.settings_section_backups)
+        section == SettingsSection.APPEARANCE -> stringResource(R.string.settings_section_appearance)
+        else -> stringResource(R.string.settings)
     }
 
     Scaffold(
@@ -223,16 +230,19 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            when (section) {
-                null -> SettingsMenu(
+            when {
+                showAbout -> AboutSettingsSection()
+                section == null -> SettingsMenu(
                     onSelectSection = { section = it }
                 )
-                SettingsSection.SYNC -> SyncSettingsSection(
+                section == SettingsSection.SYNC -> SyncSettingsSection(
                     crypto = crypto,
                     repo = repo,
                     scope = scope,
-                    syncMode = syncMode,
-                    onSyncModeChange = { syncMode = it },
+                    selfHostedSyncEnabled = selfHostedSyncEnabled,
+                    onSelfHostedSyncEnabledChange = { selfHostedSyncEnabled = it },
+                    cloudSyncEnabled = cloudSyncEnabled,
+                    onCloudSyncEnabledChange = { cloudSyncEnabled = it },
                     syncEnabled = syncEnabled,
                     onSyncEnabledChange = { syncEnabled = it },
                     serverHost = serverHost,
@@ -257,7 +267,7 @@ fun SettingsScreen(
                     },
                     onLaunchImportEncryptedDb = { launchEncryptedDbImport() }
                 )
-                SettingsSection.SECURITY -> SecuritySettingsSection(
+                section == SettingsSection.SECURITY -> SecuritySettingsSection(
                     crypto = crypto,
                     repo = repo,
                     scope = scope,
@@ -308,12 +318,18 @@ fun SettingsScreen(
                             }
                     }
                 )
-                SettingsSection.BACKUPS -> BackupsSettingsSection(
+                section == SettingsSection.BACKUPS -> BackupsSettingsSection(
                     crypto = crypto,
                     backupLimit = backupLimit,
                     onBackupLimitChange = { backupLimit = it }
                 )
-                SettingsSection.ABOUT -> AboutSettingsSection()
+                section == SettingsSection.APPEARANCE -> AppearanceSettingsSection(
+                    onLanguageChange = {
+                        runCatching {
+                            (context as? android.app.Activity)?.recreate()
+                        }
+                    }
+                )
             }
         }
     }

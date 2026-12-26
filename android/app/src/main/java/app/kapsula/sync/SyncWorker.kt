@@ -22,6 +22,9 @@ class SyncWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext as? KapsulaApp ?: return Result.failure()
         val res = app.repository.syncNow()
+        runCatching {
+            SyncNotifications.checkAndNotify(applicationContext, app.crypto)
+        }
         return if (res.isSuccess) Result.success() else Result.retry()
     }
 

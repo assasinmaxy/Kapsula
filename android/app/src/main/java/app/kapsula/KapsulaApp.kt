@@ -26,6 +26,7 @@ class KapsulaApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        app.kapsula.sync.SyncNotifications.ensureChannels(this)
         crypto = CryptoManager(this)
         database = KapsulaDatabase.getInstance(this)
         repository = VaultRepository(this, crypto, database)

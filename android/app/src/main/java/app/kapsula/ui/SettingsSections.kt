@@ -36,10 +36,12 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -89,12 +91,80 @@ internal const val SERVER_TOKEN_FIELD_TAG = "server_token_field"
 internal const val GENERATE_SERVER_TOKEN_BUTTON_TAG = "generate_server_token_button"
 internal const val COPY_SERVER_TOKEN_BUTTON_TAG = "copy_server_token_button"
 internal const val SERVER_SETUP_GUIDE_HEADER_TAG = "server_setup_guide_header"
+internal const val SERVER_TECH_SPOILER_HEADER_TAG = "server_tech_spoiler_header"
+internal const val SERVER_TECH_SPOILER_CONTENT_TAG = "server_tech_spoiler_content"
+internal const val CLOUD_TECH_SPOILER_HEADER_TAG = "cloud_tech_spoiler_header"
+internal const val CLOUD_TECH_SPOILER_CONTENT_TAG = "cloud_tech_spoiler_content"
+internal const val SYNC_SELF_TOGGLE_TAG = "sync_self_toggle"
+internal const val SYNC_CLOUD_TOGGLE_TAG = "sync_cloud_toggle"
+
+@Composable
+internal fun SyncSourceToggle(
+    title: String,
+    checked: Boolean,
+    testTag: String,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    KapsulaCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f)
+            )
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.testTag(testTag)
+            )
+        }
+    }
+}
 internal const val SERVER_SETUP_GUIDE_CONTENT_TAG = "server_setup_guide_content"
 internal const val DECRYPT_GUIDE_HEADER_TAG = "decrypt_guide_header"
 internal const val DECRYPT_GUIDE_CONTENT_TAG = "decrypt_guide_content"
 internal const val DECRYPT_COMMAND_BOX_TAG = "decrypt_command_box"
 internal const val DECRYPT_COMMAND_TEXT_TAG = "decrypt_command_text"
 internal const val COPY_DECRYPT_COMMAND_BUTTON_TAG = "copy_decrypt_command_button"
+
+internal object SecuritySettingsTestTags {
+    const val CHANGE_PIN_CURRENT_FIELD = "change_pin_current_field"
+    const val CHANGE_PIN_NEW_FIELD = "change_pin_new_field"
+    const val CHANGE_PIN_REPEAT_FIELD = "change_pin_repeat_field"
+    const val CHANGE_PIN_BUTTON = "change_pin_button"
+    const val CHANGE_PIN_ERROR = "change_pin_error"
+    const val CHANGE_PIN_SUCCESS = "change_pin_success"
+}
+
+internal enum class ChangePinValidation {
+    VALID,
+    LOCKED_OUT,
+    CURRENT_REQUIRED,
+    NEW_REQUIRED,
+    NEW_TOO_SHORT,
+    MISMATCH
+}
+
+internal fun validateChangePinInput(
+    currentPin: String,
+    newPin: String,
+    repeatPin: String,
+    lockoutRemainingSeconds: Long = 0L
+): ChangePinValidation = when {
+    lockoutRemainingSeconds > 0L -> ChangePinValidation.LOCKED_OUT
+    currentPin.isBlank() -> ChangePinValidation.CURRENT_REQUIRED
+    newPin.isBlank() -> ChangePinValidation.NEW_REQUIRED
+    newPin.length < 4 -> ChangePinValidation.NEW_TOO_SHORT
+    newPin != repeatPin -> ChangePinValidation.MISMATCH
+    else -> ChangePinValidation.VALID
+}
 
 internal fun generateSecureServerToken(): String {
     val bytes = ByteArray(32)
@@ -106,7 +176,7 @@ enum class SettingsSection {
     SYNC,
     SECURITY,
     BACKUPS,
-    ABOUT
+    APPEARANCE
 }
 
 @Composable
@@ -166,10 +236,10 @@ internal fun SettingsMenu(
                 )
                 HairlineDivider()
                 SettingsRow(
-                    icon = Icons.Default.Info,
-                    title = stringResource(R.string.settings_about),
-                    description = stringResource(R.string.settings_about_desc),
-                    onClick = { onSelectSection(SettingsSection.ABOUT) },
+                    icon = Icons.Default.Palette,
+                    title = stringResource(R.string.settings_section_appearance),
+                    description = stringResource(R.string.settings_section_appearance_desc),
+                    onClick = { onSelectSection(SettingsSection.APPEARANCE) },
                     trailing = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -189,8 +259,10 @@ internal fun SyncSettingsSection(
     crypto: CryptoManager,
     repo: VaultRepository,
     scope: CoroutineScope,
-    syncMode: String,
-    onSyncModeChange: (String) -> Unit,
+    selfHostedSyncEnabled: Boolean,
+    onSelfHostedSyncEnabledChange: (Boolean) -> Unit,
+    cloudSyncEnabled: Boolean,
+    onCloudSyncEnabledChange: (Boolean) -> Unit,
     syncEnabled: Boolean,
     onSyncEnabledChange: (Boolean) -> Unit,
     serverHost: String,
@@ -239,11 +311,28 @@ internal fun SyncSettingsSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = KapsulaDimens.space1, vertical = KapsulaDimens.space1)
             )
-            SyncModeSelector(
-                selectedMode = syncMode,
-                onModeSelected = { newMode ->
-                    onSyncModeChange(newMode)
-                    crypto.syncMode = newMode
+            SyncSourceToggle(
+                title = stringResource(R.string.sync_toggle_self),
+                checked = selfHostedSyncEnabled,
+                testTag = SYNC_SELF_TOGGLE_TAG,
+                onCheckedChange = { enabled ->
+                    crypto.selfHostedSyncEnabled = enabled
+                    onSelfHostedSyncEnabledChange(enabled)
+                    onConnectionStatusChange(null)
+                    if (crypto.isSyncConfigured()) {
+                        SyncWorker.schedulePeriodic(context)
+                        repo.scheduleSync()
+                    }
+                }
+            )
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            SyncSourceToggle(
+                title = stringResource(R.string.sync_toggle_cloud),
+                checked = cloudSyncEnabled,
+                testTag = SYNC_CLOUD_TOGGLE_TAG,
+                onCheckedChange = { enabled ->
+                    crypto.cloudSyncEnabled = enabled
+                    onCloudSyncEnabledChange(enabled)
                     onConnectionStatusChange(null)
                     if (crypto.isSyncConfigured()) {
                         SyncWorker.schedulePeriodic(context)
@@ -253,28 +342,7 @@ internal fun SyncSettingsSection(
             )
             Spacer(Modifier.height(KapsulaDimens.space2))
 
-            if (syncMode == CryptoManager.SYNC_MODE_SELF) {
-                KapsulaCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                stringResource(R.string.auto_sync),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                            Switch(
-                                checked = syncEnabled,
-                                onCheckedChange = onSyncEnabledChange
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(KapsulaDimens.space2))
+            if (selfHostedSyncEnabled) {
                 val resolvedServerUrl = ServerUrlPolicy.buildSelfHostedServerUrl(serverHost, serverPort)
                 val portValid = ServerUrlPolicy.isValidSelfHostedPort(serverPort)
                 fun resolveAndNormalizeServerUrl(): String? {
@@ -337,13 +405,6 @@ internal fun SyncSettingsSection(
                             .testTag(SERVER_PORT_FIELD_TAG)
                     )
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.server_https_hint, ServerUrlPolicy.DEFAULT_SELF_HOSTED_PORT),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = KapsulaDimens.space1)
-                )
                 Spacer(Modifier.height(KapsulaDimens.space2))
                 OutlinedTextField(
                     value = serverToken,
@@ -425,7 +486,8 @@ internal fun SyncSettingsSection(
                                 onConnectionStatusChange(context.getString(R.string.error_prefix, policyError))
                                 return@Button
                             }
-                            crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+                            crypto.selfHostedSyncEnabled = true
+                            onSelfHostedSyncEnabledChange(true)
                             crypto.syncEnabled = syncEnabled
                             crypto.serverUrl = builtUrl
                             crypto.serverToken = serverToken
@@ -456,7 +518,8 @@ internal fun SyncSettingsSection(
                             return@OutlinedButton
                         }
                         onBusyChange(true)
-                        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+                        crypto.selfHostedSyncEnabled = true
+                        onSelfHostedSyncEnabledChange(true)
                         crypto.syncEnabled = true
                         onSyncEnabledChange(true)
                         crypto.serverUrl = builtUrl
@@ -481,32 +544,42 @@ internal fun SyncSettingsSection(
                     modifier = Modifier.padding(horizontal = KapsulaDimens.space1)
                 )
                 Spacer(Modifier.height(KapsulaDimens.space2))
-                OutlinedButton(
-                    enabled = !busy && resolvedServerUrl.isNotBlank(),
-                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                    modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
-                    onClick = {
-                        val builtUrl = resolveAndNormalizeServerUrl() ?: return@OutlinedButton
-                        onBusyChange(true)
-                        onConnectionStatusChange(context.getString(R.string.downloading_db))
-                        scope.launch {
-                            repo.downloadEncryptedDbFromServer(builtUrl, serverToken)
-                                .onSuccess { bytes ->
-                                    onConnectionStatusChange(null)
-                                    onLaunchSaveEncryptedDb(bytes)
-                                }
-                                .onFailure { err ->
-                                    onConnectionStatusChange(context.getString(R.string.error_prefix, err.message ?: ""))
-                                }
-                            onBusyChange(false)
-                        }
-                    }
+                CollapsibleNote(
+                    title = stringResource(R.string.sync_technical_server_title),
+                    headerTestTag = SERVER_TECH_SPOILER_HEADER_TAG,
+                    contentTestTag = SERVER_TECH_SPOILER_CONTENT_TAG
                 ) {
-                    Text(stringResource(R.string.download_encrypted_db_server))
+                    Text(
+                        text = stringResource(R.string.server_https_hint, ServerUrlPolicy.DEFAULT_SELF_HOSTED_PORT),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        enabled = !busy && resolvedServerUrl.isNotBlank(),
+                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                        onClick = {
+                            val builtUrl = resolveAndNormalizeServerUrl() ?: return@OutlinedButton
+                            onBusyChange(true)
+                            onConnectionStatusChange(context.getString(R.string.downloading_db))
+                            scope.launch {
+                                repo.downloadEncryptedDbFromServer(builtUrl, serverToken)
+                                    .onSuccess { bytes ->
+                                        onConnectionStatusChange(null)
+                                        onLaunchSaveEncryptedDb(bytes)
+                                    }
+                                    .onFailure { err ->
+                                        onConnectionStatusChange(context.getString(R.string.error_prefix, err.message ?: ""))
+                                    }
+                                onBusyChange(false)
+                            }
+                        }
+                    ) {
+                        Text(stringResource(R.string.download_encrypted_db_server))
+                    }
+                    SelfHostedSetupGuideCard()
                 }
-                Spacer(Modifier.height(KapsulaDimens.space2))
-                SelfHostedSetupGuideCard()
-            } else if (syncMode == CryptoManager.SYNC_MODE_CLOUD) {
+            } else if (cloudSyncEnabled) {
                 CloudSyncPanel(
                     crypto = crypto,
                     repo = repo,
@@ -669,6 +742,158 @@ internal fun SecuritySettingsSection(
                         }
                     ) {
                         Text(stringResource(R.string.save_vault_password))
+                    }
+                }
+            }
+        }
+
+        SettingsSectionBlock(stringResource(R.string.change_pin_title)) {
+            var currentPin by remember { mutableStateOf("") }
+            var newPin by remember { mutableStateOf("") }
+            var repeatPin by remember { mutableStateOf("") }
+            var changePinError by remember { mutableStateOf<String?>(null) }
+            var changePinSuccess by remember { mutableStateOf(false) }
+
+            KapsulaCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(KapsulaDimens.space3)) {
+                    Text(
+                        stringResource(R.string.change_pin_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(KapsulaDimens.space2))
+                    val changePinsMismatch = isPasswordMismatch(newPin, repeatPin)
+                    PasswordTextField(
+                        value = currentPin,
+                        onValueChange = {
+                            if (it.length <= 12) currentPin = it
+                            changePinError = null
+                            changePinSuccess = false
+                        },
+                        label = { Text(stringResource(R.string.change_pin_current_label)) },
+                        keyboardType = KeyboardType.NumberPassword,
+                        enabled = !busy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(SecuritySettingsTestTags.CHANGE_PIN_CURRENT_FIELD)
+                    )
+                    Spacer(Modifier.height(KapsulaDimens.space2))
+                    PasswordTextField(
+                        value = newPin,
+                        onValueChange = {
+                            if (it.length <= 12) newPin = it
+                            changePinError = null
+                            changePinSuccess = false
+                        },
+                        label = { Text(stringResource(R.string.change_pin_new_label)) },
+                        keyboardType = KeyboardType.NumberPassword,
+                        isMismatch = changePinsMismatch,
+                        enabled = !busy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(SecuritySettingsTestTags.CHANGE_PIN_NEW_FIELD)
+                    )
+                    Spacer(Modifier.height(KapsulaDimens.space2))
+                    PasswordTextField(
+                        value = repeatPin,
+                        onValueChange = {
+                            if (it.length <= 12) repeatPin = it
+                            changePinError = null
+                            changePinSuccess = false
+                        },
+                        label = { Text(stringResource(R.string.change_pin_repeat_label)) },
+                        keyboardType = KeyboardType.NumberPassword,
+                        isMismatch = changePinsMismatch,
+                        enabled = !busy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(SecuritySettingsTestTags.CHANGE_PIN_REPEAT_FIELD)
+                    )
+                    if (changePinError != null) {
+                        Spacer(Modifier.height(KapsulaDimens.space2))
+                        Text(
+                            changePinError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.testTag(SecuritySettingsTestTags.CHANGE_PIN_ERROR)
+                        )
+                    }
+                    if (changePinSuccess) {
+                        Spacer(Modifier.height(KapsulaDimens.space2))
+                        Text(
+                            stringResource(R.string.change_pin_success),
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.testTag(SecuritySettingsTestTags.CHANGE_PIN_SUCCESS)
+                        )
+                    }
+                    Spacer(Modifier.height(KapsulaDimens.space2))
+                    OutlinedButton(
+                        enabled = !busy,
+                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(KapsulaDimens.touchTarget)
+                            .testTag(SecuritySettingsTestTags.CHANGE_PIN_BUTTON),
+                        onClick = {
+                            changePinSuccess = false
+                            val lockout = crypto.getPinLockoutRemainingSeconds()
+                            when (validateChangePinInput(currentPin, newPin, repeatPin, lockout)) {
+                                ChangePinValidation.LOCKED_OUT -> {
+                                    changePinError = context.getString(R.string.pin_lockout, lockout)
+                                }
+                                ChangePinValidation.CURRENT_REQUIRED -> {
+                                    changePinError = context.getString(R.string.pin_required)
+                                }
+                                ChangePinValidation.NEW_REQUIRED -> {
+                                    changePinError = context.getString(R.string.change_pin_new_required)
+                                }
+                                ChangePinValidation.NEW_TOO_SHORT -> {
+                                    changePinError = context.getString(R.string.change_pin_too_short)
+                                }
+                                ChangePinValidation.MISMATCH -> {
+                                    changePinError = context.getString(R.string.change_pin_mismatch)
+                                }
+                                ChangePinValidation.VALID -> {
+                                    val submittedCurrent = currentPin
+                                    val submittedNew = newPin
+                                    onBusyChange(true)
+                                    scope.launch {
+                                        val ok = withContext(Dispatchers.Default) {
+                                            crypto.verifyPin(submittedCurrent)
+                                        }
+                                        if (!ok) {
+                                            val remaining = crypto.getPinLockoutRemainingSeconds()
+                                            changePinError = if (remaining > 0L) {
+                                                context.getString(R.string.pin_lockout, remaining)
+                                            } else {
+                                                context.getString(R.string.change_pin_wrong_current)
+                                            }
+                                            changePinSuccess = false
+                                        } else {
+                                            withContext(Dispatchers.Default) {
+                                                crypto.setPin(submittedNew)
+                                            }
+                                            withContext(Dispatchers.Main) {
+                                                currentPin = ""
+                                                newPin = ""
+                                                repeatPin = ""
+                                                changePinError = null
+                                                changePinSuccess = true
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.change_pin_success),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                        onBusyChange(false)
+                                    }
+                                }
+                            }
+                        }
+                    ) {
+                        Text(stringResource(R.string.change_pin_button))
                     }
                 }
             }
@@ -921,6 +1146,105 @@ internal fun BackupsSettingsSection(
             }
         }
 
+        Spacer(Modifier.height(KapsulaDimens.space4))
+    }
+}
+
+@Composable
+internal fun AppearanceSettingsSection(
+    modifier: Modifier = Modifier,
+    onLanguageChange: (String) -> Unit = {},
+    onThemeChange: (String) -> Unit = {}
+) {
+    val context = LocalContext.current
+    var language by remember { mutableStateOf(app.kapsula.data.AppPreferences.getLanguage(context)) }
+    var themeMode by remember { mutableStateOf(app.kapsula.data.AppPreferences.getThemeMode(context)) }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = KapsulaDimens.space3)
+    ) {
+        Spacer(Modifier.height(KapsulaDimens.space2))
+        SettingsSectionBlock(stringResource(R.string.appearance_language_title)) {
+            KapsulaCard(modifier = Modifier.fillMaxWidth()) {
+                val options = buildList {
+                    add(app.kapsula.data.AppPreferences.LANGUAGE_SYSTEM to stringResource(R.string.appearance_language_system))
+                    addAll(app.kapsula.data.AppPreferences.languageLabels)
+                }
+                Column {
+                    options.forEachIndexed { index, (code, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable {
+                                    language = code
+                                    app.kapsula.data.AppPreferences.setLanguage(context, code)
+                                    onLanguageChange(code)
+                                }
+                                .padding(horizontal = KapsulaDimens.space2)
+                                .testTag("appearance_language_$code"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = language == code,
+                                onClick = {
+                                    language = code
+                                    app.kapsula.data.AppPreferences.setLanguage(context, code)
+                                    onLanguageChange(code)
+                                }
+                            )
+                            Text(text = label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                        if (index < options.lastIndex) {
+                            HairlineDivider()
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(KapsulaDimens.space3))
+        SettingsSectionBlock(stringResource(R.string.appearance_theme_title)) {
+            KapsulaCard(modifier = Modifier.fillMaxWidth()) {
+                val options = listOf(
+                    app.kapsula.data.AppPreferences.THEME_SYSTEM to stringResource(R.string.appearance_theme_system),
+                    app.kapsula.data.AppPreferences.THEME_DARK to stringResource(R.string.appearance_theme_dark),
+                    app.kapsula.data.AppPreferences.THEME_LIGHT to stringResource(R.string.appearance_theme_light)
+                )
+                Column {
+                    options.forEachIndexed { index, (mode, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable {
+                                    themeMode = mode
+                                    app.kapsula.data.AppPreferences.setThemeMode(context, mode)
+                                    onThemeChange(mode)
+                                }
+                                .padding(horizontal = KapsulaDimens.space2)
+                                .testTag("appearance_theme_$mode"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = themeMode == mode,
+                                onClick = {
+                                    themeMode = mode
+                                    app.kapsula.data.AppPreferences.setThemeMode(context, mode)
+                                    onThemeChange(mode)
+                                }
+                            )
+                            Text(text = label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                        if (index < options.lastIndex) {
+                            HairlineDivider()
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(KapsulaDimens.space4))
     }
 }

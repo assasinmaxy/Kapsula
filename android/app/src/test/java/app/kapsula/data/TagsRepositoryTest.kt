@@ -46,7 +46,7 @@ class TagsRepositoryTest {
     @Test
     fun getAllTagsCountsActiveNotesAndExcludesTrashedAndNonTagHashes() = runBlocking {
         val folder = repo.createFolder(null, "Work")
-        repo.createNote(null, "Note 1", "# Title\n\nTask #Work and #work and #проект")
+        repo.createNote(null, "Note 1", "# Title\n\nTask #Work and #work and #\u043f\u0440\u043e\u0435\u043a\u0442")
         repo.createNote(folder.id, "Note 2", "Follow-up #work and #urgent-1\n\n```\n#codeblock\n```")
         repo.createNote(null, "Note 3", "Only `#inline` and https://example.com/#frag")
         val trashed = repo.createNote(null, "Trashed", "Old #work #trashed_only")
@@ -57,7 +57,7 @@ class TagsRepositoryTest {
             listOf(
                 TagInfo("work", 2),
                 TagInfo("urgent-1", 1),
-                TagInfo("проект", 1)
+                TagInfo("\u043f\u0440\u043e\u0435\u043a\u0442", 1)
             ),
             tags
         )
@@ -66,7 +66,7 @@ class TagsRepositoryTest {
     @Test
     fun findNotesByTagFiltersCaseInsensitivelyAndExcludesTrashed() = runBlocking {
         val folder = repo.createFolder(null, "Projects")
-        val n1 = repo.createNote(null, "Alpha", "Working on #Work and #Проект")
+        val n1 = repo.createNote(null, "Alpha", "Working on #Work and #\u041f\u0440\u043e\u0435\u043a\u0442")
         val n2 = repo.createNote(folder.id, "Beta", "- item #WORK")
         val nonMatch = repo.createNote(null, "Gamma", "# Work\n\n`#work` https://x/#work")
         val trashed = repo.createNote(null, "Deleted", "Archived #work")
@@ -77,7 +77,7 @@ class TagsRepositoryTest {
         assertTrue(nonMatch.id !in workNotes.map { it.id })
         assertTrue(trashed.id !in workNotes.map { it.id })
 
-        val cyrillicNotes = repo.findNotesByTag("проект")
+        val cyrillicNotes = repo.findNotesByTag("\u043f\u0440\u043e\u0435\u043a\u0442")
         assertEquals(listOf(n1.id), cyrillicNotes.map { it.id })
 
         assertTrue(repo.findNotesByTag("   ").isEmpty())

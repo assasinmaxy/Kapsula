@@ -241,7 +241,7 @@ class CloudSyncClientTest {
             }
         }
         server.start()
-        crypto.cloudServerUrl = "http://127.0.0.1:${server.port}"
+        repo.testCloudBaseUrlOverride = "http://127.0.0.1:${server.port}"
     }
 
     @After
@@ -259,7 +259,8 @@ class CloudSyncClientTest {
         assertEquals("pro", account.plan)
         assertEquals(1900000000000L, account.subscriptionExpiresAt)
         assertEquals(262144000L, account.storageLimitBytes)
-        assertEquals(CryptoManager.SYNC_MODE_CLOUD, crypto.syncMode)
+        assertEquals(true, crypto.cloudSyncEnabled)
+        assertTrue(crypto.isCloudSyncConfigured())
         assertEquals("tok_256bit_secret", crypto.cloudDeviceToken)
         assertEquals("dev_1", crypto.cloudDeviceId)
 
@@ -462,7 +463,8 @@ class CloudSyncClientTest {
 
     @Test
     fun syncV1EncryptsMimeTypeOnPushAndDecryptsEncryptedOrLegacyOnPull() = runBlocking {
-        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.selfHostedSyncEnabled = true
+        crypto.cloudSyncEnabled = false
         crypto.syncEnabled = true
         crypto.serverUrl = "http://127.0.0.1:${server.port}"
         repo.testSelfHostedBaseUrlOverride = "http://127.0.0.1:${server.port}"

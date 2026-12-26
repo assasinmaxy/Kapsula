@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.kapsula.data.AppPreferences
 import app.kapsula.security.SecureSession
 import app.kapsula.security.SharedMediaTokens
 import app.kapsula.security.VaultImageProvider
@@ -44,6 +46,10 @@ import app.kapsula.ui.shouldShowBiometryOnlyOnboarding
 
 class MainActivity : FragmentActivity() {
     private var pendingAction by mutableStateOf<PendingLaunchAction?>(null)
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppPreferences.wrapContext(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,7 +96,13 @@ class MainActivity : FragmentActivity() {
         })
 
         setContent {
-            KapsulaTheme {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            AppPreferences.ensureInitialized(context)
+            val themeMode by AppPreferences.themeModeFlow
+                .collectAsState()
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val darkTheme = AppPreferences.resolveDarkTheme(themeMode, systemDark)
+            KapsulaTheme(darkTheme = darkTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -244,6 +256,10 @@ class MainActivity : FragmentActivity() {
                                     returnFolderId = currentFolderId
                                     screenType = "settings"
                                 },
+                                onOpenAbout = {
+                                    returnFolderId = currentFolderId
+                                    screenType = "about"
+                                },
                                 onOpenTrash = {
                                     trashFolderId = null
                                     screenType = "trash"
@@ -307,6 +323,18 @@ class MainActivity : FragmentActivity() {
                                 crypto = app.crypto,
                                 repo = app.repository,
                                 importExport = app.importExport,
+                                onBack = {
+                                    currentFolderId = returnFolderId
+                                    screenType = "browser"
+                                }
+                            )
+                        }
+                        "about" -> {
+                            SettingsScreen(
+                                crypto = app.crypto,
+                                repo = app.repository,
+                                importExport = app.importExport,
+                                openAboutOnStart = true,
                                 onBack = {
                                     currentFolderId = returnFolderId
                                     screenType = "browser"

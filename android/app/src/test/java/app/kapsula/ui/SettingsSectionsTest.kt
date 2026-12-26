@@ -86,7 +86,7 @@ class SettingsSectionsTest {
         composeRule.onNodeWithText("Sync").assertIsDisplayed()
         composeRule.onNodeWithText("Security").assertIsDisplayed()
         composeRule.onNodeWithText("Backups & notes").assertIsDisplayed()
-        composeRule.onNodeWithText("About").assertIsDisplayed()
+        composeRule.onAllNodesWithText("About").assertCountEquals(0)
     }
 
     @Test
@@ -104,13 +104,13 @@ class SettingsSectionsTest {
         }
 
         composeRule.onNodeWithText("Sync").performClick()
-        composeRule.onNodeWithText("Do not sync").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Kapsula Cloud").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Sync with my server").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Sync with Kapsula Cloud").performScrollTo().assertIsDisplayed()
         assertFalse(exitedSettings)
 
         composeRule.onNodeWithContentDescription("Back").performClick()
         assertFalse(exitedSettings)
-        composeRule.onNodeWithText("About").assertIsDisplayed()
+        composeRule.onNodeWithText("Sync").assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription("Back").performClick()
         assertTrue(exitedSettings)
@@ -148,12 +148,12 @@ class SettingsSectionsTest {
                     crypto = crypto,
                     repo = repo,
                     importExport = importExport,
+                    openAboutOnStart = true,
                     onBack = {}
                 )
             }
         }
 
-        composeRule.onNodeWithText("About").performClick()
         composeRule.onNodeWithText("You can download Kapsula from GitHub").assertIsDisplayed()
         composeRule.onNodeWithText("Project on GitHub").assertIsDisplayed()
         composeRule.onNodeWithText("All releases").assertIsDisplayed()
@@ -182,19 +182,34 @@ class SettingsSectionsTest {
                     crypto = crypto,
                     repo = repo,
                     importExport = importExport,
+                    openAboutOnStart = true,
                     onBack = {}
                 )
             }
         }
 
-        composeRule.onNodeWithText("Синхронизация").assertIsDisplayed()
-        composeRule.onNodeWithText("Безопасность").assertIsDisplayed()
-        composeRule.onNodeWithText("Бэкапы и заметки").assertIsDisplayed()
-        composeRule.onNodeWithText("О приложении").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Kapsula \u043c\u043e\u0436\u043d\u043e \u0441\u043a\u0430\u0447\u0430\u0442\u044c \u043d\u0430 GitHub").assertIsDisplayed()
+        composeRule.onNodeWithText("\u041f\u0440\u043e\u0435\u043a\u0442 \u043d\u0430 GitHub").assertIsDisplayed()
+        composeRule.onNodeWithText("\u0412\u0441\u0435 \u0440\u0435\u043b\u0438\u0437\u044b").assertIsDisplayed()
+    }
 
-        composeRule.onNodeWithText("Kapsula можно скачать на GitHub").assertIsDisplayed()
-        composeRule.onNodeWithText("Проект на GitHub").assertIsDisplayed()
-        composeRule.onNodeWithText("Все релизы").assertIsDisplayed()
+    @Test
+    @Config(sdk = [34], qualifiers = "ru")
+    fun russianLocaleShowsTranslatedSectionTitles() {
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    importExport = importExport,
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("\u0421\u0438\u043d\u0445\u0440\u043e\u043d\u0438\u0437\u0430\u0446\u0438\u044f").assertIsDisplayed()
+        composeRule.onNodeWithText("\u0411\u0435\u0437\u043e\u043f\u0430\u0441\u043d\u043e\u0441\u0442\u044c").assertIsDisplayed()
+        composeRule.onNodeWithText("\u0411\u044d\u043a\u0430\u043f\u044b \u0438 \u0437\u0430\u043c\u0435\u0442\u043a\u0438").assertIsDisplayed()
     }
 
     @Test
@@ -282,7 +297,8 @@ class SettingsSectionsTest {
 
     @Test
     fun selfHostedTokenStartsEmptyAndGeneratePopulates43CharTokenAndCopyButton() {
-        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.selfHostedSyncEnabled = true
+        crypto.cloudSyncEnabled = false
         crypto.serverToken = ""
 
         composeRule.setContent {
@@ -318,7 +334,8 @@ class SettingsSectionsTest {
 
     @Test
     fun selfHostedSetupGuideStartsCollapsedAndExpandsOnTap() {
-        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.selfHostedSyncEnabled = true
+        crypto.cloudSyncEnabled = false
 
         composeRule.setContent {
             MaterialTheme {
@@ -333,6 +350,12 @@ class SettingsSectionsTest {
 
         composeRule.onNodeWithText("Sync").performClick()
 
+        // Technical details spoiler contains the setup guide; it starts collapsed
+        composeRule.onNodeWithTag(SERVER_TECH_SPOILER_HEADER_TAG).performScrollTo().assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag(SERVER_TECH_SPOILER_CONTENT_TAG).fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag(SERVER_TECH_SPOILER_HEADER_TAG).performClick()
+        composeRule.onNodeWithTag(SERVER_TECH_SPOILER_CONTENT_TAG).performScrollTo().assertIsDisplayed()
+
         // Setup guide starts collapsed
         composeRule.onNodeWithTag(SERVER_SETUP_GUIDE_HEADER_TAG).performScrollTo().assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithTag(SERVER_SETUP_GUIDE_CONTENT_TAG).fetchSemanticsNodes().isEmpty())
@@ -346,7 +369,8 @@ class SettingsSectionsTest {
 
     @Test
     fun selfHostedSavesSeparateHostAndEmptyPortAsHttpsDefaultPort() {
-        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.selfHostedSyncEnabled = true
+        crypto.cloudSyncEnabled = false
         crypto.serverUrl = ""
 
         composeRule.setContent {
@@ -377,7 +401,8 @@ class SettingsSectionsTest {
 
     @Test
     fun selfHostedSavesCustomPortAndStripsPastedHttpScheme() {
-        crypto.syncMode = CryptoManager.SYNC_MODE_SELF
+        crypto.selfHostedSyncEnabled = true
+        crypto.cloudSyncEnabled = false
         crypto.serverUrl = ""
 
         composeRule.setContent {
