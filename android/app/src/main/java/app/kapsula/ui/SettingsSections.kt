@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -106,27 +107,44 @@ internal fun SyncSourceToggle(
     title: String,
     checked: Boolean,
     testTag: String,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     KapsulaCard(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f)
-            )
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                modifier = Modifier.testTag(testTag)
-            )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = checked,
+                    onCheckedChange = onCheckedChange,
+                    modifier = Modifier.testTag(testTag)
+                )
+            }
+            if (checked && content != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(Modifier.height(KapsulaDimens.space2))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = KapsulaDimens.space3,
+                            end = KapsulaDimens.space3,
+                            bottom = KapsulaDimens.space3
+                        ),
+                    content = content
+                )
+            }
         }
     }
 }
@@ -327,25 +345,7 @@ internal fun SyncSettingsSection(
                         repo.scheduleSync()
                     }
                 }
-            )
-            Spacer(Modifier.height(KapsulaDimens.space2))
-            SyncSourceToggle(
-                title = stringResource(R.string.sync_toggle_cloud),
-                checked = cloudSyncEnabled,
-                testTag = SYNC_CLOUD_TOGGLE_TAG,
-                onCheckedChange = { enabled ->
-                    crypto.cloudSyncEnabled = enabled
-                    onCloudSyncEnabledChange(enabled)
-                    onConnectionStatusChange(null)
-                    if (crypto.isSyncConfigured()) {
-                        SyncWorker.schedulePeriodic(context)
-                        repo.scheduleSync()
-                    }
-                }
-            )
-            Spacer(Modifier.height(KapsulaDimens.space2))
-
-            if (selfHostedSyncEnabled) {
+            ) {
                 val resolvedServerUrl = ServerUrlPolicy.buildSelfHostedServerUrl(serverHost, serverPort)
                 val portValid = ServerUrlPolicy.isValidSelfHostedPort(serverPort)
                 fun resolveAndNormalizeServerUrl(): String? {
@@ -582,15 +582,32 @@ internal fun SyncSettingsSection(
                     }
                     SelfHostedSetupGuideCard()
                 }
-            } else if (cloudSyncEnabled) {
+            }
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            SyncSourceToggle(
+                title = stringResource(R.string.sync_toggle_cloud),
+                checked = cloudSyncEnabled,
+                testTag = SYNC_CLOUD_TOGGLE_TAG,
+                onCheckedChange = { enabled ->
+                    crypto.cloudSyncEnabled = enabled
+                    onCloudSyncEnabledChange(enabled)
+                    onConnectionStatusChange(null)
+                    if (crypto.isSyncConfigured()) {
+                        SyncWorker.schedulePeriodic(context)
+                        repo.scheduleSync()
+                    }
+                }
+            ) {
                 CloudSyncPanel(
                     crypto = crypto,
                     repo = repo,
                     busy = busy,
                     onBusyChange = onBusyChange,
-                    onStatusMessage = onConnectionStatusChange
+                    onStatusMessage = onConnectionStatusChange,
+                    embedded = true
                 )
             }
+            Spacer(Modifier.height(KapsulaDimens.space2))
 
             if (connectionStatus != null) {
                 Spacer(Modifier.height(KapsulaDimens.space2))

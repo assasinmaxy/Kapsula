@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
@@ -266,5 +267,69 @@ class CloudSyncUiTest {
 
         composeRule.onNodeWithTag(CLOUD_TECH_SPOILER_HEADER_TAG).performClick()
         composeRule.onNodeWithText("Last sync: $expectedFormatted").assertExists()
+    }
+
+    @Test
+    fun enablingBothCloudAndSelfHostedKeepsBothSettingsPanelsVisible() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val db = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val crypto = CryptoManager(context, useKeyStore = false)
+            val repo = VaultRepository(context, crypto, db)
+            var selfHostedEnabled by mutableStateOf(false)
+            var cloudEnabled by mutableStateOf(false)
+            var syncEnabled by mutableStateOf(false)
+            var serverHost by mutableStateOf("")
+            var serverPort by mutableStateOf("")
+            var serverToken by mutableStateOf("")
+            var status by mutableStateOf<String?>(null)
+            var busy by mutableStateOf(false)
+
+            composeRule.setContent {
+                MaterialTheme {
+                    val scope = rememberCoroutineScope()
+                    SyncSettingsSection(
+                        crypto = crypto,
+                        repo = repo,
+                        scope = scope,
+                        selfHostedSyncEnabled = selfHostedEnabled,
+                        onSelfHostedSyncEnabledChange = { selfHostedEnabled = it },
+                        cloudSyncEnabled = cloudEnabled,
+                        onCloudSyncEnabledChange = { cloudEnabled = it },
+                        syncEnabled = syncEnabled,
+                        onSyncEnabledChange = { syncEnabled = it },
+                        serverHost = serverHost,
+                        onServerHostChange = { serverHost = it },
+                        serverPort = serverPort,
+                        onServerPortChange = { serverPort = it },
+                        serverToken = serverToken,
+                        onServerTokenChange = { serverToken = it },
+                        connectionStatus = status,
+                        onConnectionStatusChange = { status = it },
+                        busy = busy,
+                        onBusyChange = { busy = it },
+                        onLaunchSaveEncryptedDb = {},
+                        onLaunchImportEncryptedDb = {},
+                        isIgnoringBatteryOptimizationsOverride = true
+                    )
+                }
+            }
+
+            // Enable Cloud first -> Cloud settings panel is shown
+            composeRule.onNodeWithTag(SYNC_CLOUD_TOGGLE_TAG).performScrollTo().performClick()
+            composeRule.onNodeWithText("Email").performScrollTo().assertIsDisplayed()
+
+            // Enable My server afterwards -> BOTH server and cloud settings remain visible
+            composeRule.onNodeWithTag(SYNC_SELF_TOGGLE_TAG).performScrollTo().performClick()
+            composeRule.onNodeWithTag(SERVER_HOST_FIELD_TAG).performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag(SERVER_TOKEN_FIELD_TAG).performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("Email").performScrollTo().assertIsDisplayed()
+        } finally {
+            db.close()
+        }
     }
 }

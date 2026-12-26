@@ -63,7 +63,8 @@ fun CloudSyncPanel(
     repo: VaultRepository,
     busy: Boolean,
     onBusyChange: (Boolean) -> Unit,
-    onStatusMessage: (String?) -> Unit
+    onStatusMessage: (String?) -> Unit,
+    embedded: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -144,12 +145,25 @@ fun CloudSyncPanel(
                 code = ""
                 authStep = CloudAuthStep.SIGN_IN
                 onStatusMessage(null)
-            }
+            },
+            embedded = embedded
         )
     } else {
-        KapsulaCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(KapsulaDimens.space3)) {
-                when (authStep) {
+        val authContainer: @Composable (@Composable () -> Unit) -> Unit = { inner ->
+            if (embedded) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    inner()
+                }
+            } else {
+                KapsulaCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(KapsulaDimens.space3)) {
+                        inner()
+                    }
+                }
+            }
+        }
+        authContainer {
+            when (authStep) {
                     CloudAuthStep.SIGN_IN -> {
                         Text(
                             stringResource(R.string.cloud_sign_in),
@@ -481,7 +495,6 @@ fun CloudSyncPanel(
                         }
                     }
                 }
-            }
         }
     }
 }
@@ -496,7 +509,8 @@ fun CloudAccountCard(
     busy: Boolean,
     onSyncNow: () -> Unit,
     onRevokeDevice: (String) -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    embedded: Boolean = false
 ) {
     val displayEmail = account?.email?.ifBlank { emailFallback } ?: emailFallback
     val expiresAt = account?.subscriptionExpiresAt
@@ -518,12 +532,24 @@ fun CloudAccountCard(
         stringResource(R.string.cloud_never_synced)
     }
 
-    KapsulaCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(KapsulaDimens.space3)) {
-            Text(
-                text = displayEmail,
-                style = MaterialTheme.typography.titleMedium
-            )
+    val cardContainer: @Composable (@Composable () -> Unit) -> Unit = { inner ->
+        if (embedded) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                inner()
+            }
+        } else {
+            KapsulaCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(KapsulaDimens.space3)) {
+                    inner()
+                }
+            }
+        }
+    }
+    cardContainer {
+        Text(
+            text = displayEmail,
+            style = MaterialTheme.typography.titleMedium
+        )
             Spacer(Modifier.height(KapsulaDimens.space1))
             Text(
                 text = subscriptionText,
@@ -608,7 +634,6 @@ fun CloudAccountCard(
                     }
                 }
             }
-        }
     }
 }
 
