@@ -9,6 +9,5 @@ android/build/
 *.jks
 *.keystore
 signing.properties
-server/
 .DS_Store
 *.zip
