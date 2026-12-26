@@ -7,8 +7,8 @@ package app.kapsula.security
  */
 object SecureSession {
     const val DEFAULT_HANDOFF_MS = 120_000L
-    /** Returning within this window (1 minute) does not re-lock the vault. */
-    const val IDLE_GRACE_MS = 60_000L
+    /** Returning within this window (15 seconds) does not re-lock the vault. */
+    const val IDLE_GRACE_MS = 15_000L
 
     @Volatile
     private var handoffUntilMs: Long = 0L
@@ -20,9 +20,14 @@ object SecureSession {
     var lockRequested: Boolean = false
         private set
 
+    /**
+     * Arms a handoff window for a system picker/viewer flow. Does not reset
+     * [backgroundedAtMs]: the moment the app actually left the foreground must
+     * survive, so returning later can still be measured against the grace
+     * period and re-lock the vault.
+     */
     fun beginHandoff(durationMs: Long = DEFAULT_HANDOFF_MS) {
         handoffUntilMs = System.currentTimeMillis() + durationMs.coerceIn(1_000L, 300_000L)
-        backgroundedAtMs = 0L
         lockRequested = false
     }
 
@@ -40,9 +45,13 @@ object SecureSession {
         return true
     }
 
-    /** Called when the app goes to background; records the moment of leaving. */
+    /**
+     * Called when the app goes to background. Always records the moment of
+     * leaving — even while a handoff window is active — so minimizing the app
+     * from a picker/share state is still measured against the grace period on
+     * return.
+     */
     fun onAppBackgrounded(nowMs: Long = System.currentTimeMillis()) {
-        if (isHandoffActive(nowMs)) return
         backgroundedAtMs = nowMs
     }
 
@@ -57,17 +66,19 @@ object SecureSession {
     }
 
     /**
-     * Called when the app returns to the foreground. Requests a lock only if the
-     * user was away longer than [IDLE_GRACE_MS] and no system-picker handoff is active.
+     * Called when the app returns to the foreground. An active handoff window
+     * keeps the vault open for the system picker/viewer flow (up to
+     * [DEFAULT_HANDOFF_MS]). Once that window has expired the app is treated
+     * like a normal background return: if the user was away longer than
+     * [IDLE_GRACE_MS] the vault locks. Because [onAppBackgrounded] always
+     * records the leave time, minimizing the app from a picker/share state can
+     * no longer suppress the lock forever.
      */
     fun onAppForegrounded(nowMs: Long = System.currentTimeMillis()) {
-        if (isHandoffActive(nowMs)) {
-            backgroundedAtMs = 0L
-            return
-        }
         val leftAt = backgroundedAtMs
         backgroundedAtMs = 0L
         if (leftAt == 0L) return
+        if (isHandoffActive(nowMs)) return
         if (nowMs - leftAt >= IDLE_GRACE_MS) {
             lockRequested = true
         }

@@ -47,13 +47,59 @@ class SecureSessionTest {
     fun quickAppSwitchWithinGracePeriodDoesNotRequestBiometrics() {
         SecureSession.reset()
         val now = System.currentTimeMillis()
-        assertEquals(60_000L, SecureSession.IDLE_GRACE_MS)
+        assertEquals(15_000L, SecureSession.IDLE_GRACE_MS)
         SecureSession.onAppBackgrounded(now)
-        SecureSession.onAppForegrounded(now + 45_000L)
+        SecureSession.onAppForegrounded(now + 5_000L)
         assertFalse(SecureSession.consumeLockRequest())
-        // Leaving again later for >= 1 minute still re-locks.
+        // Leaving again later for longer than the grace period still re-locks.
         SecureSession.onAppBackgrounded(now + 100_000L)
         SecureSession.onAppForegrounded(now + 100_000L + SecureSession.IDLE_GRACE_MS + 1L)
+        assertTrue(SecureSession.consumeLockRequest())
+    }
+
+    @Test
+    fun activeHandoffStillProtectsSystemPickerFlow() {
+        SecureSession.reset()
+        val now = System.currentTimeMillis()
+        SecureSession.beginHandoff(120_000L)
+        SecureSession.onAppBackgrounded(now)
+        // Browsing the system picker longer than the grace period must not lock
+        // while the handoff window is still open.
+        SecureSession.onAppForegrounded(now + SecureSession.IDLE_GRACE_MS + 1L)
+        assertFalse(SecureSession.consumeLockRequest())
+    }
+
+    @Test
+    fun backgroundingDuringHandoffRecordsLeaveTimeAndLocksAfterHandoffExpires() {
+        SecureSession.reset()
+        val now = System.currentTimeMillis()
+        SecureSession.beginHandoff(120_000L)
+        SecureSession.onAppBackgrounded(now)
+        // Minimizing from the picker and returning after the handoff window
+        // expired must still lock (the leave time was recorded, not lost).
+        SecureSession.onAppForegrounded(now + 300_000L)
+        assertTrue(SecureSession.consumeLockRequest())
+    }
+
+    @Test
+    fun beginHandoffDoesNotEraseBackgroundedAt() {
+        SecureSession.reset()
+        val now = System.currentTimeMillis()
+        SecureSession.onAppBackgrounded(now)
+        SecureSession.beginHandoff(120_000L)
+        SecureSession.onAppForegrounded(now + 300_000L)
+        assertTrue(SecureSession.consumeLockRequest())
+    }
+
+    @Test
+    fun minimizedAppWithoutHandoffLocksAfterFifteenSeconds() {
+        SecureSession.reset()
+        val now = System.currentTimeMillis()
+        SecureSession.onAppBackgrounded(now)
+        SecureSession.onAppForegrounded(now + 14_999L)
+        assertFalse(SecureSession.consumeLockRequest())
+        SecureSession.onAppBackgrounded(now)
+        SecureSession.onAppForegrounded(now + 15_000L)
         assertTrue(SecureSession.consumeLockRequest())
     }
 
