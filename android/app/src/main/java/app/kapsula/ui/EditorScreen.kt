@@ -931,7 +931,9 @@ fun EditorScreen(
                         },
                         onLinkClick = { url ->
                             val normalized = InlineMarkdown.normalizeUrl(url)
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized))) }
+                            if (InlineMarkdown.isSafeExternalUrl(normalized)) {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized))) }
+                            }
                         },
                         onWikiLinkClick = { targetTitle -> openWikiLink(targetTitle) },
                         onTagClick = { tag -> saveAndNavigate { onTagClick(tag) } },
@@ -959,7 +961,9 @@ fun EditorScreen(
                         backlinks = backlinks,
                         onLinkClick = { url ->
                             val normalized = InlineMarkdown.normalizeUrl(url)
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized))) }
+                            if (InlineMarkdown.isSafeExternalUrl(normalized)) {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized))) }
+                            }
                         },
                         onWikiLinkClick = { targetTitle -> openWikiLink(targetTitle) },
                         onOpenBacklink = { targetId -> saveAndNavigate { onOpenNote(targetId) } },

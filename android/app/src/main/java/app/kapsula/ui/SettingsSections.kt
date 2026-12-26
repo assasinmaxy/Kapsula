@@ -1,10 +1,13 @@
 package app.kapsula.ui
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -440,7 +443,7 @@ internal fun SyncSettingsSection(
                                 .testTag(COPY_SERVER_TOKEN_BUTTON_TAG),
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipboard?.setPrimaryClip(ClipData.newPlainText("Kapsula server token", serverToken))
+                                clipboard?.setPrimaryClip(sensitiveClipData("Kapsula server token", serverToken))
                                 Toast.makeText(
                                     context,
                                     context.getString(R.string.server_token_copied),
@@ -1025,7 +1028,7 @@ internal fun SecuritySettingsSection(
                             modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipboard?.setPrimaryClip(ClipData.newPlainText("Kapsula key", displayedKey))
+                                clipboard?.setPrimaryClip(sensitiveClipData("Kapsula key", displayedKey))
                                 Toast.makeText(
                                     context,
                                     context.getString(R.string.key_copied),
@@ -1501,4 +1504,17 @@ internal fun SettingsSectionBlock(
     SectionLabel(title)
     content()
     Spacer(Modifier.height(KapsulaDimens.space1))
+}
+
+internal fun sensitiveClipData(label: CharSequence, text: CharSequence): ClipData {
+    val clip = ClipData.newPlainText(label, text)
+    val sensitiveKey = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ClipDescription.EXTRA_IS_SENSITIVE
+    } else {
+        "android.content.extra.IS_SENSITIVE"
+    }
+    clip.description.extras = PersistableBundle().apply {
+        putBoolean(sensitiveKey, true)
+    }
+    return clip
 }

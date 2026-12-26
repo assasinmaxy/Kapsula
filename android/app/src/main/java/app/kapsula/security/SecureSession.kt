@@ -7,8 +7,8 @@ package app.kapsula.security
  */
 object SecureSession {
     const val DEFAULT_HANDOFF_MS = 120_000L
-    /** Returning within this window (5 minutes) does not re-lock the vault. */
-    const val IDLE_GRACE_MS = 5 * 60_000L
+    /** Returning within this window (1 minute) does not re-lock the vault. */
+    const val IDLE_GRACE_MS = 60_000L
 
     @Volatile
     private var handoffUntilMs: Long = 0L

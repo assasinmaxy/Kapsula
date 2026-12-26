@@ -141,11 +141,7 @@ class VaultRepository(
     val lastSyncError: StateFlow<String?> = _lastSyncError.asStateFlow()
     private val _lastSyncAt = MutableStateFlow(crypto.cloudLastSyncAt)
     val lastSyncAt: StateFlow<Long> = _lastSyncAt.asStateFlow()
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .build()
+    private val http = createHttpClient()
 
     private fun attachmentsDir(): File {
         return File(context.filesDir, "attachments").apply { mkdirs() }
@@ -1860,9 +1856,8 @@ class VaultRepository(
     private fun normalizeServerUrl(raw: String): String =
         ServerUrlPolicy.normalizeSelfHostedUrl(raw)
 
-    /** Returns null when the URL satisfies the cleartext policy, otherwise a
-     *  user-facing error. Guards every sync/download request against plain HTTP
-     *  to non-local hosts. */
+    /** Returns null when the URL satisfies the strict HTTPS-only policy, otherwise a
+     *  user-facing error. Guards every sync/download request against cleartext HTTP. */
     private fun serverPolicyError(url: String): String? =
         ServerUrlPolicy.policyError(url)?.let { context.getString(R.string.err_http_non_local) }
 
@@ -1870,14 +1865,20 @@ class VaultRepository(
     fun serverUrlPolicyError(url: String): String? =
         ServerUrlPolicy.policyError(url)?.let { context.getString(R.string.err_http_non_local) }
 
-    /** Cloud server URL policy: requires non-empty http:// or https:// (allows public HTTP). */
+    /** Cloud server URL policy: requires non-empty https:// URL with a non-empty host. */
     fun cloudServerUrlPolicyError(url: String): String? {
         val clean = url.trim()
-        val valid = clean.isNotEmpty() && (
-            clean.startsWith("http://", ignoreCase = true) ||
-                clean.startsWith("https://", ignoreCase = true)
-            )
+        val valid = clean.isNotEmpty() && ServerUrlPolicy.policyError(clean) == null
         return if (valid) null else context.getString(R.string.cloud_err_invalid_server_url)
+    }
+
+    /** Returns the cloud base URL and enforces [cloudServerUrlPolicyError] unless a test override is set. */
+    private fun requireCloudBaseUrl(): String {
+        val baseUrl = cloudBaseUrl()
+        if (testCloudBaseUrlOverride == null) {
+            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
+        }
+        return baseUrl
     }
 
     suspend fun syncNow(): Result<Unit> = syncMutex.withLock {
@@ -2032,7 +2033,9 @@ class VaultRepository(
         return runCatching {
             val baseUrl = testSelfHostedBaseUrlOverride ?: normalizeServerUrl(crypto.serverUrl)
             if (baseUrl.isEmpty()) error(context.getString(R.string.err_enter_server_url))
-            serverPolicyError(baseUrl)?.let { error(it) }
+            if (testSelfHostedBaseUrlOverride == null) {
+                serverPolicyError(baseUrl)?.let { error(it) }
+            }
             val vaultId = crypto.getVaultId()
 
             // 1. Push dirty changes (only encrypted ciphertexts, never keys)
@@ -2346,8 +2349,7 @@ class VaultRepository(
 
     suspend fun cloudRegister(email: String, password: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = cloudBaseUrl()
-            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
+            val baseUrl = requireCloudBaseUrl()
             val body = JSONObject().apply {
                 put("email", email.trim())
                 put("password", password)
@@ -2363,8 +2365,7 @@ class VaultRepository(
 
     suspend fun cloudVerify(email: String, code: String, password: String): Result<CloudAccountInfo> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = cloudBaseUrl()
-            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
+            val baseUrl = requireCloudBaseUrl()
             val body = JSONObject().apply {
                 put("email", email.trim())
                 put("code", code.trim())
@@ -2380,8 +2381,7 @@ class VaultRepository(
 
     suspend fun cloudLogin(email: String, password: String): Result<CloudAccountInfo> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = cloudBaseUrl()
-            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
+            val baseUrl = requireCloudBaseUrl()
             val body = JSONObject().apply {
                 put("email", email.trim())
                 put("password", password)
@@ -2420,8 +2420,7 @@ class VaultRepository(
 
     suspend fun cloudResendCode(email: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = cloudBaseUrl()
-            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
+            val baseUrl = requireCloudBaseUrl()
             val body = JSONObject().apply {
                 put("email", email.trim())
             }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
@@ -2436,8 +2435,7 @@ class VaultRepository(
 
     suspend fun cloudResetRequest(email: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = cloudBaseUrl()
-            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
+            val baseUrl = requireCloudBaseUrl()
             val body = JSONObject().apply {
                 put("email", email.trim())
             }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
@@ -2452,8 +2450,7 @@ class VaultRepository(
 
     suspend fun cloudResetPassword(email: String, code: String, newPassword: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = cloudBaseUrl()
-            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
+            val baseUrl = requireCloudBaseUrl()
             val body = JSONObject().apply {
                 put("email", email.trim())
                 put("code", code.trim())
@@ -2470,8 +2467,7 @@ class VaultRepository(
 
     suspend fun cloudGetAccount(): Result<CloudAccountInfo> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = cloudBaseUrl()
-            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
+            val baseUrl = requireCloudBaseUrl()
             val token = crypto.cloudDeviceToken
             require(token.isNotBlank()) { "Not signed in" }
             val req = Request.Builder()
@@ -2486,8 +2482,7 @@ class VaultRepository(
 
     suspend fun cloudRevokeDevice(deviceId: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val baseUrl = cloudBaseUrl()
-            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
+            val baseUrl = requireCloudBaseUrl()
             val token = crypto.cloudDeviceToken
             require(token.isNotBlank()) { "Not signed in" }
             val req = Request.Builder()
@@ -2534,8 +2529,7 @@ class VaultRepository(
             return Result.success(Unit)
         }
         return runCatching {
-            val baseUrl = cloudBaseUrl()
-            cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
+            val baseUrl = requireCloudBaseUrl()
             val vaultId = crypto.getVaultId()
 
             // 1. Push dirty changes in batches (folders sorted by depth so parents go first)
@@ -2981,7 +2975,9 @@ class VaultRepository(
                         }
                         val baseUrl = testSelfHostedBaseUrlOverride ?: normalizeServerUrl(crypto.serverUrl)
                         if (baseUrl.isEmpty()) error(context.getString(R.string.err_enter_server_url))
-                        serverPolicyError(baseUrl)?.let { error(it) }
+                        if (testSelfHostedBaseUrlOverride == null) {
+                            serverPolicyError(baseUrl)?.let { error(it) }
+                        }
                         val vaultId = crypto.getVaultId()
                         Request.Builder()
                             .url("$baseUrl/api/v1/push/$endpoint")
@@ -2990,8 +2986,7 @@ class VaultRepository(
                             .build()
                     }
                     crypto.isCloudSyncConfigured() -> {
-                        val baseUrl = cloudBaseUrl()
-                        cloudServerUrlPolicyError(baseUrl)?.let { error(it) }
+                        val baseUrl = requireCloudBaseUrl()
                         val deviceToken = crypto.cloudDeviceToken
                         check(deviceToken.isNotBlank()) { "Cloud device token is missing" }
                         val vaultId = crypto.getVaultId()
@@ -3013,6 +3008,14 @@ class VaultRepository(
         }
 
     companion object {
+        internal fun createHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+
         const val MAX_ITEMS_PER_FOLDER = 1000
         const val MAX_FOLDER_DEPTH = 100
         const val MAX_ATTACHMENT_BYTES = 24 * 1024 * 1024

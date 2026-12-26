@@ -16,7 +16,9 @@ The script generates passwords and a token (`POSTGRES_PASSWORD`, `KAPSULA_SERVER
 
 - `KAPSULA_DATABASE_URL`: PostgreSQL connection string (`postgresql://user:pass@host:5432/db`).
 - `KAPSULA_WORKERS`: number of `uvicorn` workers (default `2`).
-- `KAPSULA_SERVER_TOKEN`: bearer token for the v1 self-hosted endpoints (`/api/v1/*`).
+- `KAPSULA_SERVER_TOKEN`: bearer token for the v1 self-hosted endpoints (`/api/v1/*`). Required when `KAPSULA_DEV_MODE=0` (server fails closed with HTTP 503 if unset).
+- `KAPSULA_TRUSTED_PROXIES`: comma-separated list of trusted reverse-proxy IPs/CIDRs whose `X-Forwarded-For` header is trusted (default `127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16`).
+- `KAPSULA_BIND_ADDR`: host interface for `docker-compose.yml` port binding (default `127.0.0.1`).
 - `KAPSULA_AUTO_CAPTURE`: `1` (default) automatically adds the first connecting device to `data/allowed_vaults.txt`.
 - `KAPSULA_ALLOWED_VAULTS_FILE`: path to the allowlist file (default `/data/allowed_vaults.txt`).
 - `KAPSULA_FCM_SERVICE_ACCOUNT_FILE`: path to the Firebase service-account JSON file used to send silent FCM push notifications about new changes (empty by default).
@@ -43,6 +45,20 @@ KAPSULA_FCM_ENABLED=1
   3. Append a new line to the end of `data/allowed_vaults.txt` (for example: `<vault_id> # phone-2`) without removing existing lines.
   4. The file reloads automatically; no container restart is required.
 - Removing a line from `data/allowed_vaults.txt` only blocks sync for that device and does not delete its encrypted data from the server.
+
+## Encryption and residual metadata
+
+What is **encrypted client-side** (the server only stores ciphertext and never receives your encryption key):
+- Note titles and bodies (including note backups).
+- Folder names.
+- Attachment file names and binary bodies.
+
+What **metadata remains visible** on the server:
+- Attachment `mime_type` and ciphertext sizes (`size_bytes`).
+- Creation/update timestamps and sync sequence numbers.
+- Folder hierarchy (`parent_id` and `depth`).
+- Object counts (notes, folders, backups, attachments) and vault/device IDs.
+- Cloud account email address (in v2 account mode).
 
 ## Admin CLI
 

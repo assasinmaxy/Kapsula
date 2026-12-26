@@ -286,8 +286,38 @@ def next_server_ms(conn) -> int:
     return nxt
 
 
+_AUTH_PRUNE_INTERVAL_SECONDS = 300
+_last_auth_prune_s: int = 0
+
+
+def prune_expired_auth_tables(conn, now_ms: Optional[int] = None) -> None:
+    """Delete expired/used login_codes and stale rate_limits rows older than 24h."""
+    if now_ms is None:
+        now_ms = int(time.time() * 1000)
+    cutoff_ms = now_ms - 24 * 60 * 60 * 1000
+    cutoff_s = (now_ms // 1000) - 24 * 60 * 60
+    conn.execute(
+        """
+        DELETE FROM login_codes
+        WHERE (expires_at < %s) OR (used_at IS NOT NULL AND used_at < %s)
+        """,
+        (cutoff_ms, cutoff_ms),
+    )
+    conn.execute(
+        "DELETE FROM rate_limits WHERE window_start < %s",
+        (cutoff_s,),
+    )
+
+
 def check_rate_limit(conn, key: str, max_count: int, window_seconds: int) -> None:
+    global _last_auth_prune_s
     now_s = int(time.time())
+    if now_s - _last_auth_prune_s >= _AUTH_PRUNE_INTERVAL_SECONDS:
+        _last_auth_prune_s = now_s
+        try:
+            prune_expired_auth_tables(conn, now_ms=now_s * 1000)
+        except Exception:
+            pass
     row = conn.execute(
         """
         INSERT INTO rate_limits (key, window_start, count)

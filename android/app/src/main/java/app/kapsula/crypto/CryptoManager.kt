@@ -207,20 +207,13 @@ class CryptoManager(
         try {
             if (!useKeyStore) {
                 val key = getMasterKeyBytes()
-                if (key != null) {
-                    val enc = encryptBytesWithKey(plainBytes, key)
-                    prefs.edit()
-                        .putString(KEY_WRAPPED_VAULT_PASS, Base64.encodeToString(enc, Base64.NO_WRAP))
-                        .putString(KEY_WRAPPED_VAULT_PASS_IV, "master")
-                        .remove(KEY_CACHED_PROTECTED_KEY)
-                        .apply()
-                } else {
-                    prefs.edit()
-                        .putString(KEY_WRAPPED_VAULT_PASS, Base64.encodeToString(plainBytes, Base64.NO_WRAP))
-                        .putString(KEY_WRAPPED_VAULT_PASS_IV, "")
-                        .remove(KEY_CACHED_PROTECTED_KEY)
-                        .apply()
-                }
+                    ?: throw IllegalStateException("Vault master key is unavailable to protect password")
+                val enc = encryptBytesWithKey(plainBytes, key)
+                prefs.edit()
+                    .putString(KEY_WRAPPED_VAULT_PASS, Base64.encodeToString(enc, Base64.NO_WRAP))
+                    .putString(KEY_WRAPPED_VAULT_PASS_IV, "master")
+                    .remove(KEY_CACHED_PROTECTED_KEY)
+                    .apply()
                 return
             }
             val wrapKey = getOrCreateKeyStoreKey()
@@ -243,13 +236,10 @@ class CryptoManager(
         val ivB64 = prefs.getString(KEY_WRAPPED_VAULT_PASS_IV, null) ?: return null
         return runCatching {
             if (!useKeyStore) {
+                if (ivB64 != "master") return null
                 val raw = Base64.decode(wrappedB64, Base64.NO_WRAP)
-                if (ivB64 == "master") {
-                    val key = getMasterKeyBytes() ?: return null
-                    String(decryptBytesWithKey(raw, key), Charsets.UTF_8)
-                } else {
-                    String(raw, Charsets.UTF_8)
-                }
+                val key = getMasterKeyBytes() ?: return null
+                String(decryptBytesWithKey(raw, key), Charsets.UTF_8)
             } else {
                 val wrapped = Base64.decode(wrappedB64, Base64.NO_WRAP)
                 val iv = Base64.decode(ivB64, Base64.NO_WRAP)
@@ -324,6 +314,7 @@ class CryptoManager(
             .putInt(KEY_PIN_ALGO_VERSION, PIN_ALGO_PBKDF2_V2)
             .putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
             .putLong(KEY_PIN_LOCKOUT_UNTIL, 0L)
+            .putInt(KEY_PIN_LOCKOUT_LEVEL, 0)
             .apply()
     }
 
@@ -357,13 +348,17 @@ class CryptoManager(
                 prefs.edit()
                     .putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
                     .putLong(KEY_PIN_LOCKOUT_UNTIL, 0L)
+                    .putInt(KEY_PIN_LOCKOUT_LEVEL, 0)
                     .apply()
             }
         } else {
             val attempts = prefs.getInt(KEY_FAILED_PIN_ATTEMPTS, 0) + 1
             val editor = prefs.edit().putInt(KEY_FAILED_PIN_ATTEMPTS, attempts)
             if (attempts >= MAX_PIN_ATTEMPTS_BEFORE_LOCKOUT) {
-                editor.putLong(KEY_PIN_LOCKOUT_UNTIL, nowMs + PIN_LOCKOUT_DURATION_MS)
+                val level = prefs.getInt(KEY_PIN_LOCKOUT_LEVEL, 0)
+                val duration = PIN_LOCKOUT_DURATIONS_MS[level.coerceIn(0, PIN_LOCKOUT_DURATIONS_MS.lastIndex)]
+                editor.putLong(KEY_PIN_LOCKOUT_UNTIL, nowMs + duration)
+                editor.putInt(KEY_PIN_LOCKOUT_LEVEL, level + 1)
                 editor.putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
             }
             editor.apply()
@@ -469,8 +464,8 @@ class CryptoManager(
         }
 
     var cloudDeviceToken: String
-        get() = prefs.getString(KEY_CLOUD_DEVICE_TOKEN, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_CLOUD_DEVICE_TOKEN, value.trim()).apply()
+        get() = getProtectedString(KEY_CLOUD_DEVICE_TOKEN)
+        set(value) = putProtectedString(KEY_CLOUD_DEVICE_TOKEN, value.trim())
 
     var cloudDeviceId: String
         get() = prefs.getString(KEY_CLOUD_DEVICE_ID, "") ?: ""
@@ -548,8 +543,8 @@ class CryptoManager(
         }
 
     var serverToken: String
-        get() = prefs.getString(KEY_SERVER_TOKEN, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_SERVER_TOKEN, value.trim()).apply()
+        get() = getProtectedString(KEY_SERVER_TOKEN)
+        set(value) = putProtectedString(KEY_SERVER_TOKEN, value.trim())
 
     var lastSyncTime: Long
         get() = prefs.getLong(KEY_LAST_SYNC, 0L)
@@ -592,6 +587,63 @@ class CryptoManager(
     var snapshotNeedsUpload: Boolean
         get() = prefs.getBoolean(KEY_SNAPSHOT_NEEDS_UPLOAD, false)
         set(value) = prefs.edit().putBoolean(KEY_SNAPSHOT_NEEDS_UPLOAD, value).apply()
+
+    private fun putProtectedString(key: String, value: String) {
+        if (value.isEmpty()) {
+            prefs.edit().remove(key).apply()
+            return
+        }
+        val plainBytes = value.toByteArray(Charsets.UTF_8)
+        try {
+            val stored = if (useKeyStore) {
+                val wrapKey = getOrCreateKeyStoreKey()
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, wrapKey)
+                val ivB64 = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+                val ctB64 = Base64.encodeToString(cipher.doFinal(plainBytes), Base64.NO_WRAP)
+                "$PROTECTED_PREFIX_KEYSTORE$ivB64:$ctB64"
+            } else {
+                val masterKey = getMasterKeyBytes()
+                    ?: throw IllegalStateException("Vault master key is unavailable to protect token")
+                val ctB64 = Base64.encodeToString(encryptBytesWithKey(plainBytes, masterKey), Base64.NO_WRAP)
+                "$PROTECTED_PREFIX_MASTER$ctB64"
+            }
+            prefs.edit().putString(key, stored).apply()
+        } finally {
+            Arrays.fill(plainBytes, 0)
+        }
+    }
+
+    private fun getProtectedString(key: String): String {
+        val raw = prefs.getString(key, null) ?: return ""
+        if (raw.isEmpty()) return ""
+        if (!raw.startsWith(PROTECTED_PREFIX_ANY)) {
+            // Transparently migrate legacy plaintext value to encrypted storage on read.
+            runCatching { putProtectedString(key, raw) }
+            return raw
+        }
+        return runCatching {
+            when {
+                raw.startsWith(PROTECTED_PREFIX_KEYSTORE) -> {
+                    val payload = raw.removePrefix(PROTECTED_PREFIX_KEYSTORE)
+                    val sep = payload.indexOf(':')
+                    if (sep <= 0) return ""
+                    val iv = Base64.decode(payload.substring(0, sep), Base64.NO_WRAP)
+                    val ct = Base64.decode(payload.substring(sep + 1), Base64.NO_WRAP)
+                    val wrapKey = getOrCreateKeyStoreKey()
+                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                    cipher.init(Cipher.DECRYPT_MODE, wrapKey, GCMParameterSpec(128, iv))
+                    String(cipher.doFinal(ct), Charsets.UTF_8)
+                }
+                raw.startsWith(PROTECTED_PREFIX_MASTER) -> {
+                    val masterKey = getMasterKeyBytes() ?: return ""
+                    val ct = Base64.decode(raw.removePrefix(PROTECTED_PREFIX_MASTER), Base64.NO_WRAP)
+                    String(decryptBytesWithKey(ct, masterKey), Charsets.UTF_8)
+                }
+                else -> ""
+            }
+        }.getOrDefault("")
+    }
 
     private fun hashPinPbkdf2(pin: String, salt: ByteArray): String {
         val chars = pin.toCharArray()
@@ -711,6 +763,7 @@ class CryptoManager(
         private const val KEY_PIN_ALGO_VERSION = "pin_algo_version"
         private const val KEY_FAILED_PIN_ATTEMPTS = "failed_pin_attempts"
         private const val KEY_PIN_LOCKOUT_UNTIL = "pin_lockout_until"
+        private const val KEY_PIN_LOCKOUT_LEVEL = "pin_lockout_level"
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         private const val KEY_BIOMETRY_ONLY = "biometry_only"
         private const val KEY_BIOMETRY_ONLY_ONBOARDING_ASKED = "biometry_only_onboarding_asked"
@@ -750,7 +803,16 @@ class CryptoManager(
         private const val PIN_ALGO_LEGACY_V1 = 1
         private const val PIN_ALGO_PBKDF2_V2 = 2
         private const val PIN_PBKDF2_ITERATIONS = 120_000
+        private const val PROTECTED_PREFIX_ANY = "enc:"
+        private const val PROTECTED_PREFIX_KEYSTORE = "enc:v1:"
+        private const val PROTECTED_PREFIX_MASTER = "enc:m1:"
         private const val MAX_PIN_ATTEMPTS_BEFORE_LOCKOUT = 5
-        private const val PIN_LOCKOUT_DURATION_MS = 30_000L
+        private val PIN_LOCKOUT_DURATIONS_MS = longArrayOf(
+            30_000L,       // 30s
+            120_000L,      // 2m
+            600_000L,      // 10m
+            3_600_000L,    // 1h
+            86_400_000L    // 24h cap
+        )
     }
 }

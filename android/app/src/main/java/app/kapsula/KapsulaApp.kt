@@ -5,6 +5,7 @@ import app.kapsula.crypto.CryptoManager
 import app.kapsula.data.db.KapsulaDatabase
 import app.kapsula.data.repo.VaultRepository
 import app.kapsula.export.ImportExportManager
+import app.kapsula.security.VaultImageProvider
 import app.kapsula.sync.PushTokenManager
 import app.kapsula.sync.SyncWorker
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +27,7 @@ class KapsulaApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        VaultImageProvider.clearSharedCache(this)
         app.kapsula.sync.SyncNotifications.ensureChannels(this)
         crypto = CryptoManager(this)
         database = KapsulaDatabase.getInstance(this)

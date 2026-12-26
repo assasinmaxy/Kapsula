@@ -2,6 +2,7 @@ package app.kapsula.sync
 
 import android.content.Context
 import android.util.Log
+import app.kapsula.BuildConfig
 import app.kapsula.KapsulaApp
 import app.kapsula.data.repo.VaultRepository
 import com.google.firebase.FirebaseApp
@@ -44,7 +45,9 @@ object PushTokenManager {
         if (appId.isNullOrBlank() || apiKey.isNullOrBlank() ||
             senderId.isNullOrBlank() || projectId.isNullOrBlank()
         ) {
-            Log.d(TAG, "FCM is not configured (missing Firebase resource values)")
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "FCM is not configured (missing Firebase resource values)")
+            }
             return false
         }
 
@@ -58,7 +61,9 @@ object PushTokenManager {
             FirebaseApp.initializeApp(appContext, options) != null ||
                 FirebaseApp.getApps(appContext).isNotEmpty()
         }.onFailure { err ->
-            Log.d(TAG, "Failed to initialize FirebaseApp", err)
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "Failed to initialize FirebaseApp", err)
+            }
         }.getOrDefault(false)
     }
 
@@ -81,7 +86,9 @@ object PushTokenManager {
                 saveToken(appContext, token, identity)
             },
             onFailure = { err ->
-                Log.d(TAG, "Failed to register FCM token: ${err.message}")
+                if (BuildConfig.DEBUG) {
+                    Log.d(TAG, "Failed to register FCM token: ${err.message}")
+                }
             }
         )
     }
@@ -99,7 +106,9 @@ object PushTokenManager {
                 clearSavedToken(appContext)
             },
             onFailure = { err ->
-                Log.d(TAG, "Failed to unregister FCM token: ${err.message}")
+                if (BuildConfig.DEBUG) {
+                    Log.d(TAG, "Failed to unregister FCM token: ${err.message}")
+                }
             }
         )
     }
@@ -115,7 +124,11 @@ object PushTokenManager {
     ): Boolean {
         if (data["type"] != MESSAGE_TYPE_SYNC_CHANGED) return false
         runCatching { enqueueSync(context) }
-            .onFailure { err -> Log.d(TAG, "Failed to enqueue sync from push", err) }
+            .onFailure { err ->
+                if (BuildConfig.DEBUG) {
+                    Log.d(TAG, "Failed to enqueue sync from push", err)
+                }
+            }
         return true
     }
 
@@ -152,13 +165,17 @@ object PushTokenManager {
                 if (task.isSuccessful) {
                     cont.resume(task.result?.takeIf { it.isNotBlank() })
                 } else {
-                    Log.d(TAG, "FCM token fetch failed", task.exception)
+                    if (BuildConfig.DEBUG) {
+                        Log.d(TAG, "FCM token fetch failed", task.exception)
+                    }
                     cont.resume(null)
                 }
             }
         }
     }.onFailure { err ->
-        Log.d(TAG, "FCM token request threw", err)
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG, "FCM token request threw", err)
+        }
     }.getOrNull()
 
     private fun readStringResource(context: Context, name: String): String? {

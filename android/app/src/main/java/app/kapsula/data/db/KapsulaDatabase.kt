@@ -7,6 +7,16 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+/**
+ * Local Room database storing encrypted vault entities (`kapsula.db`).
+ *
+ * Security note (residual risk): Note, folder, backup, template, and attachment
+ * payloads (including names/titles/contents/MIME types) are encrypted with AES-256-GCM
+ * before persistence, while SQLite metadata (`folderId`, hierarchy links, flags,
+ * timestamps, deletion markers, and row counts) remains unencrypted on disk.
+ * On rooted devices or with physical access to app storage, this metadata can be
+ * observed. Full-database encryption via SQLCipher is a future hardening option.
+ */
 @Database(
     entities = [
         FolderEntity::class,

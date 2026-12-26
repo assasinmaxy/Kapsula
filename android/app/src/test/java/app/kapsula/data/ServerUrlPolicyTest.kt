@@ -2,6 +2,8 @@ package app.kapsula.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -118,5 +120,32 @@ class ServerUrlPolicyTest {
             ServerUrlPolicy.normalizeSelfHostedUrl("192.168.1.10")
         )
         assertEquals("", ServerUrlPolicy.normalizeSelfHostedUrl(""))
+    }
+
+    @Test
+    fun policyRejectsAllHttpUrlsIncludingLocalhostAndLanAndAllowsHttps() {
+        assertNull(ServerUrlPolicy.policyError(""))
+        assertNull(ServerUrlPolicy.policyError("   "))
+        assertNull(ServerUrlPolicy.policyError("https://example.com"))
+        assertNull(ServerUrlPolicy.policyError("https://192.168.1.10:9443"))
+        assertNull(ServerUrlPolicy.policyError("https://localhost:9443"))
+        assertNull(ServerUrlPolicy.policyError("https://[::1]:9443"))
+        assertTrue(ServerUrlPolicy.isLocalServerUrl("https://example.com"))
+
+        assertNotNull(ServerUrlPolicy.policyError("http://localhost:8080"))
+        assertNotNull(ServerUrlPolicy.policyError("http://127.0.0.1:8080"))
+        assertNotNull(ServerUrlPolicy.policyError("http://[::1]:8080"))
+        assertNotNull(ServerUrlPolicy.policyError("http://server.local:8080"))
+        assertNotNull(ServerUrlPolicy.policyError("http://192.168.1.10:8080"))
+        assertNotNull(ServerUrlPolicy.policyError("http://10.0.0.5:8080"))
+        assertNotNull(ServerUrlPolicy.policyError("http://172.16.0.1:8080"))
+        assertNotNull(ServerUrlPolicy.policyError("http://example.com:8080"))
+        assertNotNull(ServerUrlPolicy.policyError("https://"))
+        assertNotNull(ServerUrlPolicy.policyError("ftp://example.com"))
+
+        assertFalse(ServerUrlPolicy.isLocalServerUrl("http://localhost:8080"))
+        assertFalse(ServerUrlPolicy.isLocalServerUrl("http://127.0.0.1:8080"))
+        assertFalse(ServerUrlPolicy.isLocalServerUrl("http://192.168.1.10:8080"))
+        assertFalse(ServerUrlPolicy.isLocalServerUrl("https://"))
     }
 }

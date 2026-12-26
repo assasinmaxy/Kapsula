@@ -421,4 +421,25 @@ class InlineMarkdownTest {
         val (updatedRef, _) = InlineMarkdown.replaceLink(refMd, refMatch, "", "example.org")
         assertEquals("Read <example.org>", updatedRef)
     }
+
+    @Test
+    fun isSafeExternalUrlAllowsOnlyHttpHttpsAndMailto() {
+        assertTrue(InlineMarkdown.isSafeExternalUrl("https://example.com"))
+        assertTrue(InlineMarkdown.isSafeExternalUrl("HTTPS://EXAMPLE.COM/path"))
+        assertTrue(InlineMarkdown.isSafeExternalUrl("http://example.com"))
+        assertTrue(InlineMarkdown.isSafeExternalUrl("mailto:user@example.com"))
+        assertTrue(InlineMarkdown.isSafeExternalUrl(InlineMarkdown.normalizeUrl("example.com")))
+
+        assertFalse(InlineMarkdown.isSafeExternalUrl("intent://scan/#Intent;scheme=zxing;end"))
+        assertFalse(InlineMarkdown.isSafeExternalUrl("file:///etc/passwd"))
+        assertFalse(InlineMarkdown.isSafeExternalUrl("content://media/external/images/media/1"))
+        assertFalse(InlineMarkdown.isSafeExternalUrl("javascript:alert(1)"))
+        assertFalse(InlineMarkdown.isSafeExternalUrl("data:text/html,<script>alert(1)</script>"))
+        assertFalse(InlineMarkdown.isSafeExternalUrl("tel:123"))
+        assertFalse(InlineMarkdown.isSafeExternalUrl("sms:123"))
+        assertFalse(InlineMarkdown.isSafeExternalUrl(""))
+        assertFalse(InlineMarkdown.isSafeExternalUrl("   "))
+        assertFalse(InlineMarkdown.isSafeExternalUrl("https://"))
+        assertFalse(InlineMarkdown.isSafeExternalUrl("mailto:"))
+    }
 }

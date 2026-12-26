@@ -734,4 +734,106 @@ class VaultAndCryptoTest {
         assertFalse("Disabling biometry-only must persist", afterDisable.biometryOnly)
         assertTrue("Disabling biometry-only must keep the onboarding flag", afterDisable.biometryOnlyOnboardingAsked)
     }
+
+    @Test
+    fun syncTokensAreEncryptedInPrefsAndLegacyPlaintextMigratesTransparently() {
+        val prefs = context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
+        crypto.generateAndSaveNewMasterKey()
+
+        crypto.serverToken = "srv_tok_secret_123"
+        crypto.cloudDeviceToken = "cloud_tok_secret_456"
+
+        val rawServer = prefs.getString("server_token", null)
+        val rawCloud = prefs.getString("cloud_device_token", null)
+        assertNotNull(rawServer)
+        assertNotNull(rawCloud)
+        assertTrue(rawServer!!.startsWith("enc:m1:"))
+        assertTrue(rawCloud!!.startsWith("enc:m1:"))
+        assertFalse(rawServer.contains("srv_tok_secret_123"))
+        assertFalse(rawCloud.contains("cloud_tok_secret_456"))
+
+        assertEquals("srv_tok_secret_123", crypto.serverToken)
+        assertEquals("cloud_tok_secret_456", crypto.cloudDeviceToken)
+
+        // Clearing removes keys cleanly
+        crypto.serverToken = ""
+        crypto.cloudDeviceToken = ""
+        assertFalse(prefs.contains("server_token"))
+        assertFalse(prefs.contains("cloud_device_token"))
+
+        // Legacy plaintext values migrate transparently on read
+        prefs.edit()
+            .putString("server_token", "legacy_srv_tok")
+            .putString("cloud_device_token", "legacy_cloud_tok")
+            .commit()
+
+        assertEquals("legacy_srv_tok", crypto.serverToken)
+        assertEquals("legacy_cloud_tok", crypto.cloudDeviceToken)
+
+        val migratedServer = prefs.getString("server_token", null)
+        val migratedCloud = prefs.getString("cloud_device_token", null)
+        assertNotNull(migratedServer)
+        assertNotNull(migratedCloud)
+        assertTrue(migratedServer!!.startsWith("enc:m1:"))
+        assertTrue(migratedCloud!!.startsWith("enc:m1:"))
+        assertFalse(migratedServer.contains("legacy_srv_tok"))
+        assertFalse(migratedCloud.contains("legacy_cloud_tok"))
+    }
+
+    @Test
+    fun setVaultPasswordNeverWritesPlaintextWithoutMasterKeyInNonKeystoreMode() {
+        val prefs = context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val fresh = CryptoManager(context, useKeyStore = false)
+
+        var threw = false
+        try {
+            fresh.setVaultPassword("SuperSecretPass!")
+        } catch (_: IllegalStateException) {
+            threw = true
+        }
+        assertTrue("Expected IllegalStateException when master key is absent", threw)
+        assertFalse(prefs.contains("wrapped_vault_pass"))
+        assertFalse(prefs.contains("wrapped_vault_pass_iv"))
+
+        // Legacy plaintext base64 entry (iv == "") must not be read back
+        val plainB64 = android.util.Base64.encodeToString(
+            "OldPlainPass".toByteArray(Charsets.UTF_8),
+            android.util.Base64.NO_WRAP
+        )
+        prefs.edit()
+            .putString("wrapped_vault_pass", plainB64)
+            .putString("wrapped_vault_pass_iv", "")
+            .commit()
+        assertNull(fresh.getVaultPassword())
+    }
+
+    @Test
+    fun pinLockoutUsesExponentialBackoffAndResetsOnSuccess() {
+        crypto.generateAndSaveNewMasterKey()
+        crypto.setPin("4321")
+
+        var now = 1_700_000_000_000L
+        val expectedSeconds = listOf(30L, 120L, 600L, 3_600L, 86_400L, 86_400L)
+
+        for (expected in expectedSeconds) {
+            repeat(5) {
+                assertFalse(crypto.verifyPin("0000", nowMs = now))
+            }
+            assertEquals(expected, crypto.getPinLockoutRemainingSeconds(nowMs = now))
+            // Cannot unlock even with correct PIN during lockout
+            assertFalse(crypto.verifyPin("4321", nowMs = now + (expected - 1) * 1000L))
+            // Advance past lockout expiration for the next round
+            now += (expected + 1) * 1000L
+        }
+
+        // Entering the correct PIN after lockout expires succeeds and resets backoff level
+        assertTrue(crypto.verifyPin("4321", nowMs = now))
+
+        // Next lockout starts back at 30s
+        repeat(5) {
+            assertFalse(crypto.verifyPin("0000", nowMs = now))
+        }
+        assertEquals(30L, crypto.getPinLockoutRemainingSeconds(nowMs = now))
+    }
 }

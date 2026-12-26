@@ -7,7 +7,7 @@ import threading
 import time
 import uuid
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
 from . import auth, config, db, push_service, v2_routes
@@ -151,10 +151,18 @@ def download_raw_db(_: None = Depends(auth.verify_auth_optional)):
 
 
 @app.get("/download/snapshots/{filename}")
-def download_snapshot_by_name(filename: str, _: None = Depends(auth.verify_auth_optional)):
+def download_snapshot_by_name(
+    filename: str,
+    x_vault_id: str | None = Header(default=None),
+    _: None = Depends(auth.verify_auth_optional),
+):
     if not filename.endswith(".enc"):
         raise HTTPException(status_code=400, detail="Invalid snapshot name")
-    vault_id = filename[:-4]
+    vault_id = auth.sanitize_vault_id(filename[:-4])
+    if x_vault_id is not None and x_vault_id.strip():
+        caller_vault_id = auth.sanitize_vault_id(x_vault_id)
+        if caller_vault_id != vault_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Vault ID mismatch")
     path = snapshot_path(vault_id)
     if not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="Snapshot not found")
@@ -170,8 +178,8 @@ async def upload_vault_snapshot(
     request: Request,
     vault_id: str = Depends(auth.verify_auth),
 ):
-    content_length = request.headers.get("content-length")
-    if content_length and int(content_length) > config.MAX_SNAPSHOT_BYTES:
+    content_length = auth.parse_content_length(request.headers.get("content-length"))
+    if content_length is not None and content_length > config.MAX_SNAPSHOT_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail=f"Snapshot exceeds the {config.MAX_SNAPSHOT_BYTES}-byte limit",
@@ -330,8 +338,8 @@ def sync_push(
     vault_id: str = Depends(auth.verify_auth),
 ):
     auth.check_sync_rate_limit(vault_id, request)
-    content_length = request.headers.get("content-length")
-    if content_length and int(content_length) > config.MAX_PUSH_BODY_BYTES:
+    content_length = auth.parse_content_length(request.headers.get("content-length"))
+    if content_length is not None and content_length > config.MAX_PUSH_BODY_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail=f"Push payload exceeds the {config.MAX_PUSH_BODY_BYTES}-byte limit",

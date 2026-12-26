@@ -1,6 +1,7 @@
 package app.kapsula.sync
 
 import android.util.Log
+import app.kapsula.BuildConfig
 import app.kapsula.KapsulaApp
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -16,7 +17,9 @@ class KapsulaMessagingService : FirebaseMessagingService() {
         runCatching {
             PushTokenManager.handleRemoteMessageData(applicationContext, message.data)
         }.onFailure { err ->
-            Log.d(TAG, "Error handling FCM message", err)
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "Error handling FCM message", err)
+            }
         }
     }
 
@@ -32,12 +35,16 @@ class KapsulaMessagingService : FirebaseMessagingService() {
                     runCatching {
                         app.repository.registerPushToken(token)
                     }.onFailure { err ->
-                        Log.d(TAG, "Failed to register rotated FCM token", err)
+                        if (BuildConfig.DEBUG) {
+                            Log.d(TAG, "Failed to register rotated FCM token", err)
+                        }
                     }
                 }
             }
         }.onFailure { err ->
-            Log.d(TAG, "Error handling new FCM token", err)
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG, "Error handling new FCM token", err)
+            }
         }
     }
 

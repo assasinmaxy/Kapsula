@@ -11,7 +11,8 @@ import android.provider.OpenableColumns
 import app.kapsula.KapsulaApp
 import java.io.File
 import java.io.FileNotFoundException
-import java.io.FileOutputStream
+import java.io.IOException
+import java.util.Arrays
 
 /**
  * Non-exported provider that streams one decrypted attachment (never more)
@@ -34,13 +35,29 @@ class VaultImageProvider : ContentProvider() {
             ?: throw FileNotFoundException("Application not initialized")
         val bytes = repository.loadAttachmentBytesBlocking(entry.attachmentId)
             ?: throw FileNotFoundException("Attachment unavailable")
-        val dir = File(ctx.cacheDir, "shared_media").apply { mkdirs() }
-        val file = File(dir, "view_${entry.attachmentId}.bin")
-        FileOutputStream(file).use { out ->
-            out.write(bytes)
-            out.flush()
+        val pipe = ParcelFileDescriptor.createPipe()
+        val readEnd = pipe[0]
+        val writeEnd = pipe[1]
+        Thread(
+            {
+                try {
+                    ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    }
+                } catch (_: IOException) {
+                    // Viewer closed the pipe early.
+                } finally {
+                    Arrays.fill(bytes, 0)
+                    runCatching { writeEnd.close() }
+                }
+            },
+            "VaultImageProvider-pipe"
+        ).apply {
+            isDaemon = true
+            start()
         }
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        return readEnd
     }
 
     override fun query(

@@ -386,13 +386,25 @@ class CloudSyncClientTest {
     }
 
     @Test
-    fun cloudServerUrlPolicyAcceptsPublicHttpAndRejectsInvalidScheme() {
-        assertNull(repo.cloudServerUrlPolicyError("http://example.com:9443"))
+    fun cloudServerUrlPolicyRequiresHttpsAndRejectsHttpAndInvalidSchemes() {
         assertNull(repo.cloudServerUrlPolicyError("https://example.com:9443"))
+        assertNull(repo.cloudServerUrlPolicyError("https://192.168.1.10:9443"))
+        assertNotNull(repo.cloudServerUrlPolicyError("http://example.com:9443"))
+        assertNotNull(repo.cloudServerUrlPolicyError("http://127.0.0.1:9443"))
+        assertNotNull(repo.cloudServerUrlPolicyError("http://localhost:9443"))
+        assertNotNull(repo.cloudServerUrlPolicyError("https://"))
         assertNotNull(repo.cloudServerUrlPolicyError(""))
         assertNotNull(repo.cloudServerUrlPolicyError("   "))
         assertNotNull(repo.cloudServerUrlPolicyError("ftp://example.com:9443"))
         assertNotNull(repo.serverUrlPolicyError("http://example.com:9443"))
+        assertNotNull(repo.serverUrlPolicyError("http://127.0.0.1:9443"))
+    }
+
+    @Test
+    fun httpClientDisablesRedirectsAndSslRedirects() {
+        val client = VaultRepository.createHttpClient()
+        assertFalse(client.followRedirects)
+        assertFalse(client.followSslRedirects)
     }
 
     @Test

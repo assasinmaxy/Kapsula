@@ -688,7 +688,9 @@ private fun TrashNoteViewerScreen(
                         },
                         onLinkClick = { url ->
                             val normalized = InlineMarkdown.normalizeUrl(url)
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized))) }
+                            if (InlineMarkdown.isSafeExternalUrl(normalized)) {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized))) }
+                            }
                         },
                         onWikiLinkClick = {},
                         onTagClick = {},

@@ -6,8 +6,9 @@ data class SelfHostedServerAddress(
 )
 
 /**
- * Cleartext (HTTP) policy and URL helpers for the sync server.
+ * Strict HTTPS-only transport policy and URL helpers for the sync server.
  *
+ * Cleartext HTTP is disabled everywhere, including localhost and LAN addresses.
  * Self-hosted ("My server") connections always use HTTPS with a default port
  * of 9443 when the user leaves the port field blank.
  */
@@ -27,16 +28,28 @@ object ServerUrlPolicy {
             LAN_172_16_31.containsMatchIn(h)
     }
 
+    /**
+     * Kept for API compatibility. Under the strict HTTPS-only policy, only `https://`
+     * URLs with a non-empty host return `true`; all `http://` URLs (including localhost,
+     * loopback, `.local`, and private LAN ranges) return `false`.
+     */
     fun isLocalServerUrl(url: String): Boolean {
         val clean = url.trim()
-        if (clean.isEmpty()) return false
-        if (clean.startsWith("https://", ignoreCase = true)) return true
-        if (!clean.startsWith("http://", ignoreCase = true)) return false
-        val host = clean.substringAfter("://").substringBefore('/').substringBefore(':')
-        return isLocalHostName(host)
+        if (!clean.startsWith("https://", ignoreCase = true)) return false
+        val authority = clean.substringAfter("://")
+            .substringBefore('/')
+            .substringBefore('?')
+            .substringBefore('#')
+            .trim()
+        val host = if (authority.startsWith("[")) {
+            authority.substringBefore(']', "").removePrefix("[").trim()
+        } else {
+            authority.substringBefore(':').trim()
+        }
+        return host.isNotEmpty()
     }
 
-    /** Returns null when the URL is allowed, or a stable error token otherwise. */
+    /** Returns null when the URL is blank or uses HTTPS with a non-empty host, or a stable error token otherwise. */
     fun policyError(url: String): String? {
         val clean = url.trim()
         if (clean.isEmpty()) return null

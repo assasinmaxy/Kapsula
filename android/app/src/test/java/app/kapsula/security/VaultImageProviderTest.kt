@@ -83,11 +83,13 @@ class VaultImageProviderTest {
 
         val pfd = provider.openFile(uri, "r")
         assertNotNull(pfd)
-        pfd.close()
-        val cached = java.io.File(context.cacheDir, "shared_media/view_$attachmentId.bin")
-        assertTrue("Provider must stage a decrypted temp file", cached.exists())
-        val served = cached.readBytes()
+        val served = android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
         assertTrue(served.isNotEmpty())
+        val sharedDir = java.io.File(context.cacheDir, "shared_media")
+        assertTrue(
+            "Provider must not write decrypted attachment files to cacheDir/shared_media",
+            !sharedDir.exists() || sharedDir.listFiles().isNullOrEmpty()
+        )
         // Served bytes must match the decrypted attachment, not the on-disk ciphertext.
         val expected = runBlocking { repo.loadAttachmentBytes(attachmentId) }!!
         assertTrue(served.contentEquals(expected))

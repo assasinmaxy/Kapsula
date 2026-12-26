@@ -47,11 +47,11 @@ class SecureSessionTest {
     fun quickAppSwitchWithinGracePeriodDoesNotRequestBiometrics() {
         SecureSession.reset()
         val now = System.currentTimeMillis()
-        assertEquals(5 * 60_000L, SecureSession.IDLE_GRACE_MS)
+        assertEquals(60_000L, SecureSession.IDLE_GRACE_MS)
         SecureSession.onAppBackgrounded(now)
-        SecureSession.onAppForegrounded(now + 4 * 60_000L)
+        SecureSession.onAppForegrounded(now + 45_000L)
         assertFalse(SecureSession.consumeLockRequest())
-        // Leaving again later for >= 5 minutes still re-locks.
+        // Leaving again later for >= 1 minute still re-locks.
         SecureSession.onAppBackgrounded(now + 100_000L)
         SecureSession.onAppForegrounded(now + 100_000L + SecureSession.IDLE_GRACE_MS + 1L)
         assertTrue(SecureSession.consumeLockRequest())

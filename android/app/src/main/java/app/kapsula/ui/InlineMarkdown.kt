@@ -70,6 +70,7 @@ object InlineMarkdown {
     private val SHORTCUT_REF_LINK_REGEX = Regex("^\\[([^\\]]+)]$")
     private val HAS_SCHEME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://.*")
     private val URI_SCHEME_PREFIX_REGEX = Regex("^(?:mailto|tel|sms):.*", RegexOption.IGNORE_CASE)
+    private val SAFE_EXTERNAL_SCHEMES = setOf("https", "http", "mailto")
 
     private val TOKEN_REGEX = Regex(
         "(\\[\\[[^\\]\\n]+\\]\\])|" +
@@ -93,6 +94,31 @@ object InlineMarkdown {
             return trimmed
         }
         return "https://$trimmed"
+    }
+
+    /**
+     * Returns true only when [url] has an explicitly allowed external URI scheme
+     * (`https`, `http`, or `mailto`, case-insensitive) and a non-empty target.
+     * Rejects `intent`, `file`, `content`, `javascript`, `data`, `tel`, `sms`,
+     * blank strings, and any other scheme.
+     */
+    fun isSafeExternalUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return false
+        val colonIdx = trimmed.indexOf(':')
+        if (colonIdx <= 0) return false
+        val scheme = trimmed.substring(0, colonIdx).lowercase()
+        if (scheme !in SAFE_EXTERNAL_SCHEMES) return false
+        return when (scheme) {
+            "http", "https" -> trimmed.startsWith("$scheme://", ignoreCase = true) &&
+                trimmed.substring(scheme.length + 3)
+                    .substringBefore('/')
+                    .substringBefore('?')
+                    .substringBefore('#')
+                    .isNotBlank()
+            "mailto" -> trimmed.substring("mailto:".length).isNotBlank()
+            else -> false
+        }
     }
 
     fun formatLinkMarkdown(title: String, url: String): String {

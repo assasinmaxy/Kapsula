@@ -27,6 +27,10 @@ SYNC_RATE_LIMIT_PER_IP = int(os.environ.get("KAPSULA_SYNC_RATE_LIMIT_PER_IP", "3
 SERVER_TOKEN = os.environ.get("KAPSULA_SERVER_TOKEN", "").strip()
 CLOUD_MODE = os.environ.get("KAPSULA_CLOUD_MODE", "0").strip() in ("1", "true", "TRUE", "yes")
 DEV_MODE = os.environ.get("KAPSULA_DEV_MODE", "0").strip() in ("1", "true", "TRUE", "yes")
+TRUSTED_PROXIES = os.environ.get(
+    "KAPSULA_TRUSTED_PROXIES",
+    "127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16",
+).strip()
 
 VAULT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 

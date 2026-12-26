@@ -9,9 +9,11 @@ import androidx.compose.ui.platform.LocalContext
 
 /**
  * Default privacy hardening for every vault screen:
- *  - Android 13+: disables task-switcher thumbnails via the system API.
- *  - Older releases: applies FLAG_SECURE, since they have no per-activity preview opt-out.
- *  - Any explicit [forceSecure] (e.g. showing a recovery key) applies FLAG_SECURE on all versions.
+ *  - Android 13+: disables task-switcher thumbnails via [Activity.setRecentsScreenshotEnabled].
+ *  - All API levels: applies [WindowManager.LayoutParams.FLAG_SECURE] while the screen is
+ *    active to prevent screenshots, screen recording, and recents previews, clearing it on dispose.
+ *  - [forceSecure] is retained for callers that explicitly emphasize sensitive screens
+ *    (e.g. showing a recovery key).
  */
 @Composable
 fun SecureWindowEffect(forceSecure: Boolean = false) {
@@ -21,17 +23,12 @@ fun SecureWindowEffect(forceSecure: Boolean = false) {
     DisposableEffect(activity, forceSecure) {
         val window = activity.window
         val isAndroid13Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-        if (isAndroid13Plus && !forceSecure) {
+        if (isAndroid13Plus) {
             runCatching { activity.setRecentsScreenshotEnabled(false) }
         }
-        val shouldApplyFlagSecure = forceSecure || !isAndroid13Plus
-        if (shouldApplyFlagSecure) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose {
-            if (shouldApplyFlagSecure) {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            }
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 }

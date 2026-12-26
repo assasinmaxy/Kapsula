@@ -1,4 +1,7 @@
+import hmac
+import ipaddress
 import logging
+import os
 import time
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
@@ -30,11 +33,43 @@ logger = logging.getLogger("kapsula.v2")
 router = APIRouter(prefix="/api/v2", tags=["v2"])
 
 
+def _trusted_proxy_networks() -> List[Any]:
+    raw = os.environ.get("KAPSULA_TRUSTED_PROXIES", config.TRUSTED_PROXIES).strip()
+    nets: List[Any] = []
+    for part in raw.split(","):
+        token = part.strip()
+        if not token:
+            continue
+        try:
+            nets.append(ipaddress.ip_network(token, strict=False))
+        except ValueError:
+            logger.warning("Ignoring invalid trusted proxy CIDR/IP: %s", token)
+    return nets
+
+
+def _is_trusted_proxy(ip_str: str, networks: List[Any]) -> bool:
+    if not ip_str:
+        return False
+    try:
+        addr = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    return any(addr in net for net in networks)
+
+
 def _client_ip(request: Request) -> str:
+    peer_ip = request.client.host if request.client else "unknown"
     forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+    if not forwarded:
+        return peer_ip
+    networks = _trusted_proxy_networks()
+    if not _is_trusted_proxy(peer_ip, networks):
+        return peer_ip
+    hops = [h.strip() for h in forwarded.split(",") if h.strip()]
+    for hop in reversed(hops):
+        if not _is_trusted_proxy(hop, networks):
+            return hop
+    return hops[0] if hops else peer_ip
 
 
 # --- Auth & Account ---
@@ -99,7 +134,7 @@ def verify_email(payload: VerifyEmailRequest):
             not row
             or row["used_at"] is not None
             or int(row["expires_at"]) < now_ms
-            or row["code_hash"] != code_hash
+            or not hmac.compare_digest(str(row["code_hash"]), code_hash)
         ):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -121,16 +156,8 @@ def resend_code(payload: ResendCodeRequest):
     with db.get_conn() as conn:
         db.check_rate_limit(conn, f"resend:email:{email}", config.RATE_LIMIT_CODE, config.RATE_LIMIT_WINDOW_SECONDS)
         user = db.get_user_by_email(conn, email)
-        if not user:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail={"code": "user_not_found", "message": "User not found"},
-            )
-        if user["email_verified"]:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail={"code": "already_verified", "message": "Email is already verified"},
-            )
+        if not user or user["email_verified"]:
+            return {"status": "sent", "email": email}
         last_row = conn.execute(
             """
             SELECT created_at FROM login_codes
@@ -281,7 +308,7 @@ def password_reset_confirm(payload: PasswordResetConfirmRequest):
             not row
             or row["used_at"] is not None
             or int(row["expires_at"]) < now_ms
-            or row["code_hash"] != code_hash
+            or not hmac.compare_digest(str(row["code_hash"]), code_hash)
         ):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -289,7 +316,10 @@ def password_reset_confirm(payload: PasswordResetConfirmRequest):
             )
         user = db.get_user_by_email(conn, email)
         if not user:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail={"code": "user_not_found"})
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "invalid_or_expired_code", "message": "Invalid or expired reset code"},
+            )
 
         conn.execute("UPDATE login_codes SET used_at = %s WHERE id = %s", (now_ms, row["id"]))
         conn.execute(
@@ -516,8 +546,8 @@ def sync_v2_push(
 ):
     auth.check_subscription_active(auth_ctx.user)
 
-    content_length = request.headers.get("content-length")
-    if content_length and int(content_length) > config.MAX_PUSH_BODY_BYTES:
+    content_length = auth.parse_content_length(request.headers.get("content-length"))
+    if content_length is not None and content_length > config.MAX_PUSH_BODY_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail=f"Push payload exceeds the {config.MAX_PUSH_BODY_BYTES}-byte limit",
@@ -828,8 +858,8 @@ async def upload_v2_attachment(
 ):
     auth.check_subscription_active(auth_ctx.user)
 
-    content_length = request.headers.get("content-length")
-    if content_length and int(content_length) > config.MAX_V2_ATTACHMENT_BYTES:
+    content_length = auth.parse_content_length(request.headers.get("content-length"))
+    if content_length is not None and content_length > config.MAX_V2_ATTACHMENT_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail=f"Attachment exceeds the {config.MAX_V2_ATTACHMENT_BYTES}-byte limit",
@@ -904,6 +934,10 @@ def download_v2_attachment(
     with db.get_conn() as conn:
         if x_vault_id is not None:
             vault_id = auth.resolve_v2_vault_id(conn, auth_ctx.user, x_vault_id)
+        else:
+            vault_id = auth_ctx.user.get("vault_id")
+
+        if vault_id:
             row = conn.execute(
                 """
                 SELECT ab.body

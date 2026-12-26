@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import logging
 import os
 import secrets
@@ -79,6 +80,28 @@ def sanitize_vault_id(raw_vault_id: Optional[str]) -> str:
             detail="Missing or invalid X-Vault-Id header",
         )
     return cleaned
+
+
+def _is_dev_mode() -> bool:
+    return _parse_bool_env("KAPSULA_DEV_MODE", config.DEV_MODE)
+
+
+def parse_content_length(header_value: Optional[str]) -> Optional[int]:
+    if header_value is None or not header_value.strip():
+        return None
+    try:
+        value = int(header_value.strip())
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "invalid_content_length", "message": "Invalid Content-Length header"},
+        )
+    if value < 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "invalid_content_length", "message": "Invalid Content-Length header"},
+        )
+    return value
 
 
 def _get_server_token() -> str:
@@ -298,10 +321,15 @@ def enforce_vault_allowlist(vault_id: str) -> str:
 
 
 def reset_rate_limits() -> None:
-    """Clear in-memory v1 sync rate-limit state (useful in tests)."""
+    """Clear in-memory and DB-backed v1 sync rate-limit state (useful in tests)."""
     with _rate_limit_lock:
         _vault_hits.clear()
         _ip_hits.clear()
+    try:
+        with db.get_conn() as conn:
+            conn.execute("DELETE FROM rate_limits WHERE key LIKE 'v1sync:%'")
+    except Exception:
+        pass
 
 
 def _get_sync_rate_limit_config() -> Tuple[int, int, int]:
@@ -337,11 +365,23 @@ def _check_sliding_window(buckets: Dict[str, Deque[float]], key: str, now: float
 
 
 def check_sync_rate_limit(vault_id: str, request: Optional[Request]) -> None:
-    """Enforce per-vault and per-IP in-memory sliding-window rate limits for v1 sync."""
+    """Enforce per-vault and per-IP rate limits for v1 sync (DB-backed when available)."""
     window, per_vault, per_ip = _get_sync_rate_limit_config()
-    now = time.monotonic()
     client_ip = request.client.host if (request is not None and request.client is not None) else ""
 
+    try:
+        with db.get_conn() as conn:
+            if per_vault > 0:
+                db.check_rate_limit(conn, f"v1sync:vault:{vault_id}", per_vault, window)
+            if client_ip and per_ip > 0:
+                db.check_rate_limit(conn, f"v1sync:ip:{client_ip}", per_ip, window)
+        return
+    except HTTPException:
+        raise
+    except Exception:
+        logger.warning("Falling back to in-memory v1 sync rate limiter (DB unavailable)")
+
+    now = time.monotonic()
     with _rate_limit_lock:
         if not _check_sliding_window(_vault_hits, vault_id, now, window, per_vault):
             logger.warning("Rate limit exceeded for vault_id=%s (%d/%ds)", vault_id, per_vault, window)
@@ -368,14 +408,23 @@ def verify_auth(
     x_vault_id: Optional[str] = Header(default=None),
 ) -> str:
     server_token = _get_server_token()
-    if server_token:
+    if not server_token:
+        if not _is_dev_mode():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={
+                    "code": "server_token_not_configured",
+                    "message": "KAPSULA_SERVER_TOKEN must be configured in non-dev mode",
+                },
+            )
+    else:
         if not authorization or not authorization.startswith("Bearer "):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Missing Bearer token",
             )
         token = authorization.removeprefix("Bearer ").strip()
-        if token != server_token:
+        if not hmac.compare_digest(token, server_token):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Invalid server token",
@@ -389,6 +438,14 @@ def verify_auth_optional(
 ) -> None:
     server_token = _get_server_token()
     if not server_token:
+        if not _is_dev_mode():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={
+                    "code": "server_token_not_configured",
+                    "message": "KAPSULA_SERVER_TOKEN must be configured in non-dev mode",
+                },
+            )
         return
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(
@@ -396,7 +453,7 @@ def verify_auth_optional(
             detail="Missing Bearer token",
         )
     token = authorization.removeprefix("Bearer ").strip()
-    if token != server_token:
+    if not hmac.compare_digest(token, server_token):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid server token",
