@@ -1,13 +1,13 @@
 # Kapsula
 
-Offline-first encrypted Android notebook with nested folders, Trash viewer, Markdown tables, wiki-links, tags, templates, versioned backups, image/audio attachments, and an optional self-hosted sync server.
+Offline-first encrypted Android notebook with nested folders, Trash viewer, Markdown tables, wiki-links, tags, templates, versioned backups, image/audio attachments, and optional sync to your own server.
 
 ## How encryption works
 
 Every note is encrypted locally on your device before it hits disk or the network:
 
-- **Keys never leave the phone.** When you create a vault, Kapsula generates a master key on your device and stores it in Android Keystore. The sync server never receives this key.
-- **The server sees ciphertext only.** Sync uploads encrypted snapshots and attachments, so even someone with full access to the server cannot read your notes.
+- **Keys never leave the phone.** When you create a vault, Kapsula generates a master key on your device and stores it in Android Keystore.
+- **The server sees ciphertext only.** Sync uploads encrypted data, so even someone with full access to the server cannot read your notes.
 - **Two secrets are needed to decrypt.** Restoring a backup outside the app requires both the exported key (`KAPSULA-ENC-1-...`) and your vault password. There is no master key or recovery backdoor on the server.
 - **Standard OpenSSL format.** You can verify the encryption yourself by downloading the `.enc` archive and decrypting it locally with the `openssl` CLI (commands below).
 
@@ -22,66 +22,29 @@ Keep your key and vault password in separate places. The app cannot recover them
 
 To restore on another phone, install Kapsula, tap *Restore by key*, paste `KAPSULA-ENC-1-...`, and enter your vault password.
 
-## Syncing between devices (self-hosted server)
+## Syncing between devices
 
-Sync is optional. If you want automatic backup and sync across devices, you can run your own server with Docker.
+Sync is optional. The Android app supports two independent sync sources that can be enabled at the same time (both disabled by default):
 
-### Requirements
+- **My server** — connect to a self-hosted Kapsula server: [assasinmaxy/Kapsula-server](https://github.com/assasinmaxy/Kapsula-server).
+- **Cloud** — connect to a Kapsula Cloud account (managed service).
 
-- A Linux machine (home server, Raspberry Pi, or VPS)
-- Docker with the Docker Compose plugin
-- ~200 MB of disk space plus room for notes and attachments
+Both use strict **HTTPS** (plain HTTP is disabled in the app).
 
-### Quick install
+### Connect the app to your server
 
-```bash
-git clone https://github.com/assasinmaxy/Kapsula.git
-cd Kapsula/server
-chmod +x install.sh && ./install.sh
-```
+1. Follow the setup instructions in [Kapsula-server](https://github.com/assasinmaxy/Kapsula-server) (Docker + PostgreSQL, `install.sh`, or manual `docker-compose.yml`).
+2. Open Kapsula, go to **Settings → Sync**, open **My server**, and turn on the toggle.
+3. Enter the server **hostname or IP** (without `https://`).
+4. Enter the **port** (optional, defaults to `9443`).
+5. Paste `KAPSULA_SERVER_TOKEN`, or generate a new token in the app when setting up a fresh server.
+6. Tap **Test**, then **Save**.
 
-The script asks for a port (default `8080`), generates database credentials and `KAPSULA_SERVER_TOKEN` in `.env`, then builds and starts PostgreSQL and the Kapsula server container. Once finished, it prints the server address and the generated token.
+The server keeps an allowlist of devices (`data/allowed_vaults.txt`). The first device that connects with your token is added automatically (`KAPSULA_AUTO_CAPTURE=1` by default). To add more devices, see the device allowlist section in [Kapsula-server](https://github.com/assasinmaxy/Kapsula-server).
 
-### Connect the Android app
+### Sync maintenance
 
-1. Open Kapsula, go to **Settings**, open the sync section, and turn on **Sync with my server**.
-2. Enter the server **IP or hostname** (without `http://` or `https://`).
-3. Enter the **port** (optional, defaults to `9443`).
-4. Paste `KAPSULA_SERVER_TOKEN` from `server/.env`, or generate a new token in the app when setting up a fresh server.
-5. Tap **Test**, then **Save**.
-
-A few things to keep in mind:
-
-- Self-hosted connections use **HTTPS**. Put the server behind a TLS reverse proxy (nginx, Caddy, or Traefik) on port `9443` (or a custom port), or keep traffic inside a VPN such as Tailscale or WireGuard.
-- **Device allowlist (`data/allowed_vaults.txt`):** the first device connecting with your token is added automatically (`KAPSULA_AUTO_CAPTURE=1` by default). Additional devices receive HTTP 403 until you add them. Try connecting once from the new device, grab its `vault_id` from `docker compose logs kapsula-server`, and append `<vault_id> # phone-2` to `data/allowed_vaults.txt` without removing existing lines. The file reloads automatically without a container restart. Removing a line blocks sync for that device without deleting its encrypted data on the server.
-
-### Instant sync with FCM push notifications (optional)
-
-Both the server and Android app support silent Firebase Cloud Messaging (`sync_changed`) pings so other devices pull changes right away. Note content is never sent over Firebase; devices still fetch encrypted data directly from your server.
-
-Without Firebase credentials, push stays disabled (no-op) and sync falls back to editor-exit, app-open, and periodic background runs.
-
-To enable FCM:
-
-1. Put your Firebase service-account JSON at `server/data/firebase-service-account.json` and update `server/.env`:
-   ```env
-   KAPSULA_FCM_SERVICE_ACCOUNT_FILE=/data/firebase-service-account.json
-   KAPSULA_FCM_ENABLED=1
-   ```
-2. Add your `google-services.json` (or matching Firebase string resources) to the Android build.
-
-### Server maintenance
-
-```bash
-cd Kapsula/server
-docker compose ps              # check container status
-docker compose logs -f         # follow logs
-docker compose restart         # restart services
-docker compose down            # stop containers (data stays in ./data and the postgres volume)
-docker compose up -d --build   # rebuild after git pull
-```
-
-Encrypted snapshots and attachments live in `server/data/` and the PostgreSQL volume.
+Sync status, last sync time, and connection controls are inside **Settings → Sync**. Background sync runs on editor exit, app open, periodic WorkManager runs, and optional FCM push notifications (`sync_changed` pings; note content is never sent over Firebase).
 
 ## Decrypting without the app (OpenSSL CLI)
 
@@ -116,8 +79,7 @@ Signed Android release APKs are on [GitHub Releases](https://github.com/assasinm
 
 ## Project structure
 
-- `android/`: Android app (Kotlin, Jetpack Compose, Material 3, Room, WorkManager, BiometricPrompt, minSdk 26 / targetSdk 35)
-- `server/`: FastAPI + PostgreSQL sync server with Docker setup and `install.sh` (see `server/README.md` for all env vars and admin commands)
+- `android/`: Android app (Kotlin, Jetpack Compose, Material 3, Room, WorkManager, BiometricPrompt, minSdk 26 / targetSdk 35). Sync clients for the optional server and cloud live under `data/repo/` and `ui/`.
 
 ## Building the Android release APK
 

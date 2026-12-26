@@ -157,7 +157,7 @@
     <string name="sync_section_desc">Nur die verschlüsselte Datenbank wird synchronisiert. Der Server erhält niemals deinen Verschlüsselungsschlüssel und kann deine Notizen nicht entschlüsseln.</string>
     <string name="auto_sync">Automatische Synchronisierung</string>
     <string name="server_url_label">Server-URL oder IP</string>
-    <string name="server_url_placeholder">http://192.168.1.10:8080</string>
+    <string name="server_url_placeholder">https://192.168.1.10:9443</string>
     <string name="server_host_label">Server-IP oder Host</string>
     <string name="server_host_placeholder">192.168.1.10</string>
     <string name="server_port_label">Port</string>
@@ -169,7 +169,7 @@
     <string name="server_token_copy">Kopieren</string>
     <string name="server_token_copied">Token in die Zwischenablage kopiert</string>
     <string name="server_setup_guide_title">Eigenen Server einrichten</string>
-    <string name="server_setup_guide_steps">1. Voraussetzungen: ein Linux-Server oder Heim-PC mit Docker und Docker Compose.\n2. Kopiere den Ordner server/ aus dem Kapsula-Repository und erstelle oder bearbeite .env (oder docker-compose.yml).\n3. Setze KAPSULA_SERVER_TOKEN auf den oben erzeugten starken Token (nutze die Schaltfläche Kopieren).\n4. Starte den Server: docker compose up -d\n5. Stelle den Server hinter einen Reverse-Proxy mit HTTPS und gib oben nur IP/Host und optional den Port ein (Standard: 9443, ohne https://).</string>
+    <string name="server_setup_guide_steps">1. Voraussetzungen: ein Linux-Server oder Heim-PC mit Docker und Docker Compose.\n2. Klone das Kapsula-server-Repository (https://github.com/assasinmaxy/Kapsula-server) und führe ./install.sh aus (oder erstelle oder bearbeite .env / docker-compose.yml manuell).\n3. Setze KAPSULA_SERVER_TOKEN auf den oben erzeugten starken Token (nutze die Schaltfläche Kopieren).\n4. Starte den Server: docker compose up -d\n5. Stelle den Server hinter einen Reverse-Proxy mit HTTPS und gib oben nur IP/Host und optional den Port ein (Standard: 9443, ohne https://).</string>
     <string name="server_setup_guide_allowlist_title">Geräte-Allowlist und weitere Geräte hinzufügen</string>
     <string name="server_setup_guide_allowlist_body">- Das erste Gerät, das sich mit deinem Token verbindet, wird automatisch in data/allowed_vaults.txt eingetragen (KAPSULA_AUTO_CAPTURE=1 standardmäßig).\n- Weitere Geräte erhalten HTTP 403, bis du sie manuell hinzufügst.\n- Um ein weiteres Gerät hinzuzufügen, ohne vorhandene Daten zu verlieren: Verbinde dich einmal vom neuen Gerät, kopiere seine vault_id aus den Server-Logs (docker compose logs kapsula-server) und hänge eine neue Zeile an data/allowed_vaults.txt an (zum Beispiel: &lt;vault_id&gt; # phone-2). Lasse bestehende Zeilen unverändert. Die Datei wird automatisch ohne Neustart neu geladen.\n- Das Entfernen einer Zeile blockiert nur die Synchronisierung für dieses Gerät und lässt die verschlüsselten Daten auf dem Server unangetastet.</string>
     <string name="test_connection">Testen</string>

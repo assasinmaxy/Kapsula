@@ -157,7 +157,7 @@
     <string name="sync_section_desc">암호화된 데이터베이스만 동기화됩니다. 서버는 암호화 키를 절대 받지 않으며 노트를 복호화할 수 없습니다.</string>
     <string name="auto_sync">자동 동기화</string>
     <string name="server_url_label">서버 URL 또는 IP</string>
-    <string name="server_url_placeholder">http://192.168.1.10:8080</string>
+    <string name="server_url_placeholder">https://192.168.1.10:9443</string>
     <string name="server_host_label">서버 IP 또는 호스트</string>
     <string name="server_host_placeholder">192.168.1.10</string>
     <string name="server_port_label">포트</string>
@@ -169,7 +169,7 @@
     <string name="server_token_copy">복사</string>
     <string name="server_token_copied">토큰이 클립보드에 복사되었습니다</string>
     <string name="server_setup_guide_title">자체 서버 설정 방법</string>
-    <string name="server_setup_guide_steps">1. 요구 사항: Docker와 Docker Compose가 설치된 Linux 서버 또는 가정용 PC.\n2. Kapsula 저장소에서 server/ 폴더를 복사하고 .env(또는 docker-compose.yml)를 만들거나 편집하십시오.\n3. KAPSULA_SERVER_TOKEN을 위에서 생성한 강력한 토큰으로 설정하십시오 (복사 버튼 사용).\n4. 서버를 시작하십시오: docker compose up -d\n5. 서버를 HTTPS가 적용된 리버스 프록시 뒤에 배치하고 위에서 IP/호스트와 선택적 포트만 입력하십시오 (기본값: 9443, https:// 없이).</string>
+    <string name="server_setup_guide_steps">1. 요구 사항: Docker와 Docker Compose가 설치된 Linux 서버 또는 가정용 PC.\n2. Kapsula-server 저장소(https://github.com/assasinmaxy/Kapsula-server)를 복제하고 ./install.sh를 실행하십시오(또는 .env / docker-compose.yml을 수동으로 생성/편집).\n3. KAPSULA_SERVER_TOKEN을 위에서 생성한 강력한 토큰으로 설정하십시오 (복사 버튼 사용).\n4. 서버를 시작하십시오: docker compose up -d\n5. 서버를 HTTPS가 적용된 리버스 프록시 뒤에 배치하고 위에서 IP/호스트와 선택적 포트만 입력하십시오 (기본값: 9443, https:// 없이).</string>
     <string name="server_setup_guide_allowlist_title">기기 허용 목록 및 다른 기기 추가</string>
     <string name="server_setup_guide_allowlist_body">- 토큰으로 처음 연결하는 기기는 data/allowed_vaults.txt에 자동으로 추가됩니다 (기본값 KAPSULA_AUTO_CAPTURE=1).\n- 추가 기기는 수동으로 추가할 때까지 HTTP 403을 받습니다.\n- 기존 데이터를 잃지 않고 다른 기기를 추가하려면: 새 기기에서 한 번 연결을 시도하고, 서버 로그(docker compose logs kapsula-server)에서 해당 vault_id를 복사한 다음 data/allowed_vaults.txt에 새 줄을 추가하십시오 (예: &lt;vault_id&gt; # phone-2). 기존 줄은 그대로 두십시오. 파일은 재시작 없이 자동으로 다시 로드됩니다.\n- 줄을 제거하면 해당 기기의 동기화만 차단되며 암호화된 데이터는 서버에 남습니다.</string>
     <string name="test_connection">테스트</string>

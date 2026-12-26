@@ -9,10 +9,5 @@ android/build/
 *.jks
 *.keystore
 signing.properties
-server/.env
-server/kapsula.db*
-server/__pycache__/
-**/__pycache__/
-*.pyc
-server/data/
+server/
 .DS_Store

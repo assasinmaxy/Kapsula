@@ -157,7 +157,7 @@
     <string name="sync_section_desc">С сервером синхронизируется только зашифрованная база данных. Сервер не получает ваш ключ и не может её расшифровать.</string>
     <string name="auto_sync">Автосинхронизация</string>
     <string name="server_url_label">URL или IP сервера</string>
-    <string name="server_url_placeholder">http://192.168.1.10:8080</string>
+    <string name="server_url_placeholder">https://192.168.1.10:9443</string>
     <string name="server_host_label">IP или адрес сервера</string>
     <string name="server_host_placeholder">192.168.1.10</string>
     <string name="server_port_label">Порт</string>
@@ -169,7 +169,7 @@
     <string name="server_token_copy">Копировать</string>
     <string name="server_token_copied">Токен скопирован в буфер обмена</string>
     <string name="server_setup_guide_title">Как развернуть свой сервер</string>
-    <string name="server_setup_guide_steps">1. Требования: Linux-сервер или домашний ПК с установленными Docker и Docker Compose.\n2. Скачайте папку server/ из репозитория Капсулы и создайте/отредактируйте файл .env (или docker-compose.yml).\n3. Укажите в KAPSULA_SERVER_TOKEN надёжный токен, сгенерированный выше (удобно скопировать кнопкой «Копировать»).\n4. Запустите сервер: docker compose up -d\n5. Разместите сервер за обратным прокси с HTTPS и укажите выше только IP/адрес и при необходимости порт (по умолчанию 9443, без https://).</string>
+    <string name="server_setup_guide_steps">1. Требования: Linux-сервер или домашний ПК с установленными Docker и Docker Compose.\n2. Склонируйте репозиторий Kapsula-server (https://github.com/assasinmaxy/Kapsula-server) и запустите ./install.sh (или создайте/отредактируйте .env / docker-compose.yml вручную).\n3. Укажите в KAPSULA_SERVER_TOKEN надёжный токен, сгенерированный выше (удобно скопировать кнопкой «Копировать»).\n4. Запустите сервер: docker compose up -d\n5. Разместите сервер за обратным прокси с HTTPS и укажите выше только IP/адрес и при необходимости порт (по умолчанию 9443, без https://).</string>
     <string name="server_setup_guide_allowlist_title">Список устройств (allowlist) и добавление новых</string>
     <string name="server_setup_guide_allowlist_body">- Первое устройство, подключившееся с вашим токеном, автоматически попадает в data/allowed_vaults.txt (KAPSULA_AUTO_CAPTURE=1 по умолчанию).\n- Остальные устройства получают HTTP 403, пока вы не добавите их вручную.\n- Чтобы добавить второе устройство без потери данных: попробуйте подключиться один раз, найдите его vault_id в логах (docker compose logs kapsula-server) и допишите строку в конец data/allowed_vaults.txt (например: &lt;vault_id&gt; # phone-2). Существующие строки не удаляйте. Файл перечитывается автоматически без перезапуска.\n- Удаление строки блокирует синхронизацию для этого устройства и не удаляет зашифрованные данные с сервера.</string>
     <string name="test_connection">Проверить</string>

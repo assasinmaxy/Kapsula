@@ -157,7 +157,7 @@
     <string name="sync_section_desc">仅同步加密数据库。服务器永远不会收到您的加密密钥，也无法解密您的笔记。</string>
     <string name="auto_sync">自动同步</string>
     <string name="server_url_label">服务器 URL 或 IP</string>
-    <string name="server_url_placeholder">http://192.168.1.10:8080</string>
+    <string name="server_url_placeholder">https://192.168.1.10:9443</string>
     <string name="server_host_label">服务器 IP 或主机名</string>
     <string name="server_host_placeholder">192.168.1.10</string>
     <string name="server_port_label">端口</string>
@@ -169,7 +169,7 @@
     <string name="server_token_copy">复制</string>
     <string name="server_token_copied">令牌已复制到剪贴板</string>
     <string name="server_setup_guide_title">如何搭建自己的服务器</string>
-    <string name="server_setup_guide_steps">1. 环境要求：一台安装了 Docker 和 Docker Compose 的 Linux 服务器或家用电脑。\n2. 复制 Kapsula 仓库中的 server/ 文件夹，并创建或编辑 .env（或 docker-compose.yml）。\n3. 将 KAPSULA_SERVER_TOKEN 设置为上方生成的强令牌（使用“复制”按钮）。\n4. 启动服务器：docker compose up -d\n5. 将服务器置于支持 HTTPS 的反向代理之后，并在上方仅输入 IP/主机名和可选端口（默认：9443，不要包含 https://）。</string>
+    <string name="server_setup_guide_steps">1. 环境要求：一台安装了 Docker 和 Docker Compose 的 Linux 服务器或家用电脑。\n2. 克隆 Kapsula-server 仓库（https://github.com/assasinmaxy/Kapsula-server）并运行 ./install.sh（或手动创建/编辑 .env / docker-compose.yml）。\n3. 将 KAPSULA_SERVER_TOKEN 设置为上方生成的强令牌（使用“复制”按钮）。\n4. 启动服务器：docker compose up -d\n5. 将服务器置于支持 HTTPS 的反向代理之后，并在上方仅输入 IP/主机名和可选端口（默认：9443，不要包含 https://）。</string>
     <string name="server_setup_guide_allowlist_title">设备白名单及添加更多设备</string>
     <string name="server_setup_guide_allowlist_body">- 第一个使用您的令牌连接的设备会自动添加到 data/allowed_vaults.txt（默认 KAPSULA_AUTO_CAPTURE=1）。\n- 其他设备在您手动添加之前会收到 HTTP 403。\n- 在不丢失现有数据的情况下添加其他设备：先从新设备尝试连接一次，从服务器日志（docker compose logs kapsula-server）中复制其 vault_id，然后在 data/allowed_vaults.txt 中追加一行（例如：&lt;vault_id&gt; # phone-2）。请保留原有内容不变。文件会自动重新加载，无需重启。\n- 删除某一行只会阻止该设备同步，服务器上的加密数据仍会保留。</string>
     <string name="test_connection">测试</string>
