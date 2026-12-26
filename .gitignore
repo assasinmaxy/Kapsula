@@ -11,3 +11,4 @@ android/build/
 signing.properties
 server/
 .DS_Store
+*.zip
