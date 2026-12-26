@@ -313,6 +313,7 @@ class SettingsSectionsTest {
         }
 
         composeRule.onNodeWithText("Sync").performClick()
+        composeRule.onNodeWithTag(SYNC_SELF_ROW_TAG).performScrollTo().performClick()
 
         // Token field is empty and Copy button is hidden until a token exists
         assertTrue(composeRule.onAllNodesWithTag(COPY_SERVER_TOKEN_BUTTON_TAG).fetchSemanticsNodes().isEmpty())
@@ -349,6 +350,7 @@ class SettingsSectionsTest {
         }
 
         composeRule.onNodeWithText("Sync").performClick()
+        composeRule.onNodeWithTag(SYNC_SELF_ROW_TAG).performScrollTo().performClick()
 
         // Technical details spoiler contains the setup guide; it starts collapsed
         composeRule.onNodeWithTag(SERVER_TECH_SPOILER_HEADER_TAG).performScrollTo().assertIsDisplayed()
@@ -385,6 +387,7 @@ class SettingsSectionsTest {
         }
 
         composeRule.onNodeWithText("Sync").performClick()
+        composeRule.onNodeWithTag(SYNC_SELF_ROW_TAG).performScrollTo().performClick()
 
         composeRule.onNodeWithTag(SERVER_HOST_FIELD_TAG)
             .performScrollTo()
@@ -417,6 +420,7 @@ class SettingsSectionsTest {
         }
 
         composeRule.onNodeWithText("Sync").performClick()
+        composeRule.onNodeWithTag(SYNC_SELF_ROW_TAG).performScrollTo().performClick()
 
         composeRule.onNodeWithTag(SERVER_HOST_FIELD_TAG)
             .performScrollTo()

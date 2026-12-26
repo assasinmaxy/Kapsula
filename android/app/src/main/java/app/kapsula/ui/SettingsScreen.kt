@@ -93,13 +93,17 @@ fun SettingsScreen(
     }
 
     val navigateBack: () -> Unit = {
-        if (showAbout) {
-            showAbout = false
-        } else if (section != null) {
-            showExportedKey = false
-            section = null
-        } else {
-            onBack()
+        when {
+            showAbout -> showAbout = false
+            section == SettingsSection.SYNC_CLOUD || section == SettingsSection.SYNC_SELF_HOSTED -> {
+                connectionStatus = null
+                section = SettingsSection.SYNC
+            }
+            section != null -> {
+                showExportedKey = false
+                section = null
+            }
+            else -> onBack()
         }
     }
 
@@ -194,6 +198,8 @@ fun SettingsScreen(
         showAbout -> stringResource(R.string.settings_about)
         section == null -> stringResource(R.string.settings)
         section == SettingsSection.SYNC -> stringResource(R.string.settings_section_sync)
+        section == SettingsSection.SYNC_CLOUD -> stringResource(R.string.sync_toggle_cloud)
+        section == SettingsSection.SYNC_SELF_HOSTED -> stringResource(R.string.sync_toggle_self)
         section == SettingsSection.SECURITY -> stringResource(R.string.settings_section_security)
         section == SettingsSection.BACKUPS -> stringResource(R.string.settings_section_backups)
         section == SettingsSection.APPEARANCE -> stringResource(R.string.settings_section_appearance)
@@ -265,7 +271,54 @@ fun SettingsScreen(
                                 saveDbFallback(bytes, "kapsula-vault.enc")
                             }
                     },
-                    onLaunchImportEncryptedDb = { launchEncryptedDbImport() }
+                    onLaunchImportEncryptedDb = { launchEncryptedDbImport() },
+                    onOpenCloudSettings = {
+                        connectionStatus = null
+                        section = SettingsSection.SYNC_CLOUD
+                    },
+                    onOpenSelfHostedSettings = {
+                        connectionStatus = null
+                        section = SettingsSection.SYNC_SELF_HOSTED
+                    }
+                )
+                section == SettingsSection.SYNC_CLOUD -> CloudSyncSettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    cloudSyncEnabled = cloudSyncEnabled,
+                    onCloudSyncEnabledChange = { cloudSyncEnabled = it },
+                    connectionStatus = connectionStatus,
+                    onConnectionStatusChange = { connectionStatus = it },
+                    busy = busy,
+                    onBusyChange = { busy = it }
+                )
+                section == SettingsSection.SYNC_SELF_HOSTED -> SelfHostedSyncSettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    scope = scope,
+                    selfHostedSyncEnabled = selfHostedSyncEnabled,
+                    onSelfHostedSyncEnabledChange = { selfHostedSyncEnabled = it },
+                    syncEnabled = syncEnabled,
+                    onSyncEnabledChange = { syncEnabled = it },
+                    serverHost = serverHost,
+                    onServerHostChange = { serverHost = it },
+                    serverPort = serverPort,
+                    onServerPortChange = { serverPort = it },
+                    serverToken = serverToken,
+                    onServerTokenChange = { serverToken = it },
+                    connectionStatus = connectionStatus,
+                    onConnectionStatusChange = { connectionStatus = it },
+                    busy = busy,
+                    onBusyChange = { busy = it },
+                    onLaunchSaveEncryptedDb = { bytes ->
+                        pendingDbBytes = bytes
+                        SecureSession.beginHandoff()
+                        runCatching { saveEncryptedDbLauncher.launch("kapsula-vault.enc") }
+                            .onFailure {
+                                SecureSession.endHandoff()
+                                pendingDbBytes = null
+                                saveDbFallback(bytes, "kapsula-vault.enc")
+                            }
+                    }
                 )
                 section == SettingsSection.SECURITY -> SecuritySettingsSection(
                     crypto = crypto,

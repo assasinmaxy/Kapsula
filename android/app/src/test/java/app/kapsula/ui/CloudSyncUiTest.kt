@@ -13,9 +13,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,7 +30,9 @@ import app.kapsula.data.db.KapsulaDatabase
 import app.kapsula.data.repo.CloudAccountInfo
 import app.kapsula.data.repo.CloudDeviceInfo
 import app.kapsula.data.repo.VaultRepository
+import app.kapsula.export.ImportExportManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -270,7 +274,7 @@ class CloudSyncUiTest {
     }
 
     @Test
-    fun enablingBothCloudAndSelfHostedKeepsBothSettingsPanelsVisible() {
+    fun syncSettingsListsCloudAboveSelfHostedAndInvokesNavigationCallbacks() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()
@@ -288,6 +292,8 @@ class CloudSyncUiTest {
             var serverToken by mutableStateOf("")
             var status by mutableStateOf<String?>(null)
             var busy by mutableStateOf(false)
+            var openedCloud = false
+            var openedSelfHosted = false
 
             composeRule.setContent {
                 MaterialTheme {
@@ -314,20 +320,67 @@ class CloudSyncUiTest {
                         onBusyChange = { busy = it },
                         onLaunchSaveEncryptedDb = {},
                         onLaunchImportEncryptedDb = {},
-                        isIgnoringBatteryOptimizationsOverride = true
+                        isIgnoringBatteryOptimizationsOverride = true,
+                        onOpenCloudSettings = { openedCloud = true },
+                        onOpenSelfHostedSettings = { openedSelfHosted = true }
                     )
                 }
             }
 
-            // Enable Cloud first -> Cloud settings panel is shown
-            composeRule.onNodeWithTag(SYNC_CLOUD_TOGGLE_TAG).performScrollTo().performClick()
-            composeRule.onNodeWithText("Email").performScrollTo().assertIsDisplayed()
+            val cloudTop = composeRule.onNodeWithTag(SYNC_CLOUD_ROW_TAG).getUnclippedBoundsInRoot().top
+            val selfTop = composeRule.onNodeWithTag(SYNC_SELF_ROW_TAG).getUnclippedBoundsInRoot().top
+            assertTrue("Expected Cloud row ($cloudTop) above My server row ($selfTop)", cloudTop < selfTop)
 
-            // Enable My server afterwards -> BOTH server and cloud settings remain visible
-            composeRule.onNodeWithTag(SYNC_SELF_TOGGLE_TAG).performScrollTo().performClick()
+            composeRule.onNodeWithTag(SYNC_CLOUD_ROW_TAG).performClick()
+            assertTrue(openedCloud)
+
+            composeRule.onNodeWithTag(SYNC_SELF_ROW_TAG).performClick()
+            assertTrue(openedSelfHosted)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun settingsScreenNavigatesToCloudAndSelfHostedSubmenus() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        val db = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val crypto = CryptoManager(context, useKeyStore = false)
+            crypto.generateAndSaveNewMasterKey()
+            val repo = VaultRepository(context, crypto, db)
+            val importExport = ImportExportManager(context, repo)
+
+            composeRule.setContent {
+                MaterialTheme {
+                    SettingsScreen(
+                        crypto = crypto,
+                        repo = repo,
+                        importExport = importExport,
+                        onBack = {}
+                    )
+                }
+            }
+
+            composeRule.onNodeWithText("Sync").performClick()
+
+            // Enable Cloud toggle, open Cloud submenu, verify Email field, go back to Sync
+            composeRule.onNodeWithTag(SYNC_CLOUD_TOGGLE_TAG).performScrollTo().performClick()
+            composeRule.onNodeWithTag(SYNC_CLOUD_ROW_TAG).performScrollTo().performClick()
+            composeRule.onNodeWithText("Email").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Back").performClick()
+            composeRule.onNodeWithText("Encrypted database sync").assertIsDisplayed()
+
+            // While Cloud is still enabled, open My server submenu, verify host/token fields, go back to Sync
+            composeRule.onNodeWithTag(SYNC_SELF_ROW_TAG).performScrollTo().performClick()
             composeRule.onNodeWithTag(SERVER_HOST_FIELD_TAG).performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag(SERVER_TOKEN_FIELD_TAG).performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("Email").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Back").performClick()
+            composeRule.onNodeWithText("Encrypted database sync").assertIsDisplayed()
         } finally {
             db.close()
         }

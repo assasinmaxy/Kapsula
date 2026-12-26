@@ -15,7 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -101,50 +100,86 @@ internal const val CLOUD_TECH_SPOILER_HEADER_TAG = "cloud_tech_spoiler_header"
 internal const val CLOUD_TECH_SPOILER_CONTENT_TAG = "cloud_tech_spoiler_content"
 internal const val SYNC_SELF_TOGGLE_TAG = "sync_self_toggle"
 internal const val SYNC_CLOUD_TOGGLE_TAG = "sync_cloud_toggle"
+internal const val SYNC_CLOUD_ROW_TAG = "sync_cloud_row"
+internal const val SYNC_SELF_ROW_TAG = "sync_self_row"
 
 @Composable
 internal fun SyncSourceToggle(
     title: String,
     checked: Boolean,
     testTag: String,
-    onCheckedChange: (Boolean) -> Unit,
-    content: (@Composable ColumnScope.() -> Unit)? = null
+    onCheckedChange: (Boolean) -> Unit
 ) {
     KapsulaCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.weight(1f)
+            )
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.testTag(testTag)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SyncSourceNavigationRow(
+    title: String,
+    subtitle: String?,
+    checked: Boolean,
+    rowTestTag: String,
+    toggleTestTag: String,
+    onClick: () -> Unit,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    KapsulaCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(rowTestTag)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f)
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge
                 )
-                Switch(
-                    checked = checked,
-                    onCheckedChange = onCheckedChange,
-                    modifier = Modifier.testTag(testTag)
-                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            if (checked && content != null) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Spacer(Modifier.height(KapsulaDimens.space2))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = KapsulaDimens.space3,
-                            end = KapsulaDimens.space3,
-                            bottom = KapsulaDimens.space3
-                        ),
-                    content = content
-                )
-            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                modifier = Modifier.testTag(toggleTestTag)
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -195,6 +230,8 @@ internal fun generateSecureServerToken(): String {
 
 enum class SettingsSection {
     SYNC,
+    SYNC_CLOUD,
+    SYNC_SELF_HOSTED,
     SECURITY,
     BACKUPS,
     APPEARANCE
@@ -300,7 +337,9 @@ internal fun SyncSettingsSection(
     onLaunchImportEncryptedDb: () -> Unit,
     modifier: Modifier = Modifier,
     isIgnoringBatteryOptimizationsOverride: Boolean? = null,
-    onOpenBatteryOptimizationSettings: (() -> Unit)? = null
+    onOpenBatteryOptimizationSettings: (() -> Unit)? = null,
+    onOpenCloudSettings: (() -> Unit)? = null,
+    onOpenSelfHostedSettings: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -318,6 +357,17 @@ internal fun SyncSettingsSection(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    val cloudSubtitle = if (cloudSyncEnabled) {
+        crypto.cloudEmail.takeIf { it.isNotBlank() }
+    } else {
+        stringResource(R.string.sync_mode_off)
+    }
+    val resolvedServerUrl = ServerUrlPolicy.buildSelfHostedServerUrl(serverHost, serverPort)
+    val selfHostedSubtitle = if (selfHostedSyncEnabled) {
+        resolvedServerUrl.takeIf { it.isNotBlank() }
+    } else {
+        stringResource(R.string.sync_mode_off)
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -332,10 +382,31 @@ internal fun SyncSettingsSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = KapsulaDimens.space1, vertical = KapsulaDimens.space1)
             )
-            SyncSourceToggle(
+            SyncSourceNavigationRow(
+                title = stringResource(R.string.sync_toggle_cloud),
+                subtitle = cloudSubtitle,
+                checked = cloudSyncEnabled,
+                rowTestTag = SYNC_CLOUD_ROW_TAG,
+                toggleTestTag = SYNC_CLOUD_TOGGLE_TAG,
+                onClick = { onOpenCloudSettings?.invoke() },
+                onCheckedChange = { enabled ->
+                    crypto.cloudSyncEnabled = enabled
+                    onCloudSyncEnabledChange(enabled)
+                    onConnectionStatusChange(null)
+                    if (crypto.isSyncConfigured()) {
+                        SyncWorker.schedulePeriodic(context)
+                        repo.scheduleSync()
+                    }
+                }
+            )
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            SyncSourceNavigationRow(
                 title = stringResource(R.string.sync_toggle_self),
+                subtitle = selfHostedSubtitle,
                 checked = selfHostedSyncEnabled,
-                testTag = SYNC_SELF_TOGGLE_TAG,
+                rowTestTag = SYNC_SELF_ROW_TAG,
+                toggleTestTag = SYNC_SELF_TOGGLE_TAG,
+                onClick = { onOpenSelfHostedSettings?.invoke() },
                 onCheckedChange = { enabled ->
                     crypto.selfHostedSyncEnabled = enabled
                     onSelfHostedSyncEnabledChange(enabled)
@@ -345,38 +416,225 @@ internal fun SyncSettingsSection(
                         repo.scheduleSync()
                     }
                 }
-            ) {
-                val resolvedServerUrl = ServerUrlPolicy.buildSelfHostedServerUrl(serverHost, serverPort)
-                val portValid = ServerUrlPolicy.isValidSelfHostedPort(serverPort)
-                fun resolveAndNormalizeServerUrl(): String? {
-                    if (!ServerUrlPolicy.isValidSelfHostedPort(serverPort)) {
-                        onConnectionStatusChange(
-                            context.getString(
-                                R.string.error_prefix,
-                                context.getString(R.string.err_invalid_server_port)
-                            )
-                        )
-                        return null
+            )
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            SyncStatusSummary(
+                syncStatus = syncStatus,
+                unsyncedCount = unsyncedCount,
+                modifier = Modifier.padding(horizontal = KapsulaDimens.space1)
+            )
+            if (connectionStatus != null) {
+                Spacer(Modifier.height(KapsulaDimens.space2))
+                StatusBanner(text = connectionStatus)
+            }
+            if (crypto.isSyncConfigured() && !ignoringBatteryOpt) {
+                Spacer(Modifier.height(KapsulaDimens.space2))
+                BatteryOptimizationCard(
+                    onOpenSettings = {
+                        onOpenBatteryOptimizationSettings?.invoke() ?: openBatteryOptimizationSettings(context)
                     }
-                    val built = ServerUrlPolicy.buildSelfHostedServerUrl(serverHost, serverPort)
-                    if (built.isEmpty()) {
-                        onConnectionStatusChange(
-                            context.getString(
-                                R.string.error_prefix,
-                                context.getString(R.string.err_enter_server_url)
-                            )
-                        )
-                        return null
+                )
+            }
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            OutlinedButton(
+                enabled = !busy && crypto.isSyncConfigured(),
+                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                onClick = {
+                    onBusyChange(true)
+                    onConnectionStatusChange(null)
+                    scope.launch {
+                        repo.syncNow()
+                            .onSuccess {
+                                onConnectionStatusChange(context.getString(R.string.sync_completed))
+                            }
+                            .onFailure {
+                                onConnectionStatusChange(context.getString(R.string.error_prefix, it.message ?: ""))
+                            }
+                        onBusyChange(false)
                     }
-                    val normalizedFields = ServerUrlPolicy.parseSelfHostedServerUrl(built)
-                    if (normalizedFields.host != serverHost) {
-                        onServerHostChange(normalizedFields.host)
-                    }
-                    if (normalizedFields.port != serverPort) {
-                        onServerPortChange(normalizedFields.port)
-                    }
-                    return built
                 }
+            ) {
+                Text(stringResource(R.string.sync_now_button))
+            }
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            OutlinedButton(
+                enabled = !busy,
+                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                onClick = {
+                    onBusyChange(true)
+                    onConnectionStatusChange(context.getString(R.string.exporting_db))
+                    scope.launch {
+                        runCatching { repo.buildOpenSslEncryptedSnapshot() }
+                            .onSuccess { bytes ->
+                                onConnectionStatusChange(null)
+                                onLaunchSaveEncryptedDb(bytes)
+                            }
+                            .onFailure { err ->
+                                onConnectionStatusChange(context.getString(R.string.error_prefix, err.message ?: ""))
+                            }
+                        onBusyChange(false)
+                    }
+                }
+            ) {
+                Text(stringResource(R.string.export_encrypted_db_local))
+            }
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            OutlinedButton(
+                enabled = !busy,
+                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                onClick = {
+                    SecureSession.beginHandoff()
+                    onLaunchImportEncryptedDb()
+                }
+            ) {
+                Text(stringResource(R.string.import_encrypted_db_local))
+            }
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            DecryptWithoutAppNote()
+        }
+        Spacer(Modifier.height(KapsulaDimens.space4))
+    }
+}
+
+@Composable
+internal fun CloudSyncSettingsScreen(
+    crypto: CryptoManager,
+    repo: VaultRepository,
+    cloudSyncEnabled: Boolean,
+    onCloudSyncEnabledChange: (Boolean) -> Unit,
+    connectionStatus: String?,
+    onConnectionStatusChange: (String?) -> Unit,
+    busy: Boolean,
+    onBusyChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = KapsulaDimens.space3)
+    ) {
+        Spacer(Modifier.height(KapsulaDimens.space2))
+        SyncSourceToggle(
+            title = stringResource(R.string.sync_toggle_cloud),
+            checked = cloudSyncEnabled,
+            testTag = SYNC_CLOUD_TOGGLE_TAG,
+            onCheckedChange = { enabled ->
+                crypto.cloudSyncEnabled = enabled
+                onCloudSyncEnabledChange(enabled)
+                onConnectionStatusChange(null)
+                if (crypto.isSyncConfigured()) {
+                    SyncWorker.schedulePeriodic(context)
+                    repo.scheduleSync()
+                }
+            }
+        )
+        Spacer(Modifier.height(KapsulaDimens.space2))
+        CloudSyncPanel(
+            crypto = crypto,
+            repo = repo,
+            busy = busy,
+            onBusyChange = onBusyChange,
+            onStatusMessage = onConnectionStatusChange,
+            embedded = false
+        )
+        if (connectionStatus != null) {
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            StatusBanner(text = connectionStatus)
+        }
+        Spacer(Modifier.height(KapsulaDimens.space4))
+    }
+}
+
+@Composable
+internal fun SelfHostedSyncSettingsScreen(
+    crypto: CryptoManager,
+    repo: VaultRepository,
+    scope: CoroutineScope,
+    selfHostedSyncEnabled: Boolean,
+    onSelfHostedSyncEnabledChange: (Boolean) -> Unit,
+    syncEnabled: Boolean,
+    onSyncEnabledChange: (Boolean) -> Unit,
+    serverHost: String,
+    onServerHostChange: (String) -> Unit,
+    serverPort: String,
+    onServerPortChange: (String) -> Unit,
+    serverToken: String,
+    onServerTokenChange: (String) -> Unit,
+    connectionStatus: String?,
+    onConnectionStatusChange: (String?) -> Unit,
+    busy: Boolean,
+    onBusyChange: (Boolean) -> Unit,
+    onLaunchSaveEncryptedDb: (ByteArray) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val syncStatus by repo.syncStatus.collectAsState()
+    val unsyncedCount by repo.observeUnsyncedCount().collectAsState(initial = 0)
+    val resolvedServerUrl = ServerUrlPolicy.buildSelfHostedServerUrl(serverHost, serverPort)
+    val portValid = ServerUrlPolicy.isValidSelfHostedPort(serverPort)
+    fun resolveAndNormalizeServerUrl(): String? {
+        if (!ServerUrlPolicy.isValidSelfHostedPort(serverPort)) {
+            onConnectionStatusChange(
+                context.getString(
+                    R.string.error_prefix,
+                    context.getString(R.string.err_invalid_server_port)
+                )
+            )
+            return null
+        }
+        val built = ServerUrlPolicy.buildSelfHostedServerUrl(serverHost, serverPort)
+        if (built.isEmpty()) {
+            onConnectionStatusChange(
+                context.getString(
+                    R.string.error_prefix,
+                    context.getString(R.string.err_enter_server_url)
+                )
+            )
+            return null
+        }
+        val normalizedFields = ServerUrlPolicy.parseSelfHostedServerUrl(built)
+        if (normalizedFields.host != serverHost) {
+            onServerHostChange(normalizedFields.host)
+        }
+        if (normalizedFields.port != serverPort) {
+            onServerPortChange(normalizedFields.port)
+        }
+        return built
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = KapsulaDimens.space3)
+    ) {
+        Spacer(Modifier.height(KapsulaDimens.space2))
+        SyncSourceToggle(
+            title = stringResource(R.string.sync_toggle_self),
+            checked = selfHostedSyncEnabled,
+            testTag = SYNC_SELF_TOGGLE_TAG,
+            onCheckedChange = { enabled ->
+                crypto.selfHostedSyncEnabled = enabled
+                onSelfHostedSyncEnabledChange(enabled)
+                onConnectionStatusChange(null)
+                if (crypto.isSyncConfigured()) {
+                    SyncWorker.schedulePeriodic(context)
+                    repo.scheduleSync()
+                }
+            }
+        )
+        Spacer(Modifier.height(KapsulaDimens.space2))
+        KapsulaCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(KapsulaDimens.space3)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
@@ -583,81 +841,10 @@ internal fun SyncSettingsSection(
                     SelfHostedSetupGuideCard()
                 }
             }
+        }
+        if (connectionStatus != null) {
             Spacer(Modifier.height(KapsulaDimens.space2))
-            SyncSourceToggle(
-                title = stringResource(R.string.sync_toggle_cloud),
-                checked = cloudSyncEnabled,
-                testTag = SYNC_CLOUD_TOGGLE_TAG,
-                onCheckedChange = { enabled ->
-                    crypto.cloudSyncEnabled = enabled
-                    onCloudSyncEnabledChange(enabled)
-                    onConnectionStatusChange(null)
-                    if (crypto.isSyncConfigured()) {
-                        SyncWorker.schedulePeriodic(context)
-                        repo.scheduleSync()
-                    }
-                }
-            ) {
-                CloudSyncPanel(
-                    crypto = crypto,
-                    repo = repo,
-                    busy = busy,
-                    onBusyChange = onBusyChange,
-                    onStatusMessage = onConnectionStatusChange,
-                    embedded = true
-                )
-            }
-            Spacer(Modifier.height(KapsulaDimens.space2))
-
-            if (connectionStatus != null) {
-                Spacer(Modifier.height(KapsulaDimens.space2))
-                StatusBanner(text = connectionStatus)
-            }
-            if (crypto.isSyncConfigured() && !ignoringBatteryOpt) {
-                Spacer(Modifier.height(KapsulaDimens.space2))
-                BatteryOptimizationCard(
-                    onOpenSettings = {
-                        onOpenBatteryOptimizationSettings?.invoke() ?: openBatteryOptimizationSettings(context)
-                    }
-                )
-            }
-            Spacer(Modifier.height(KapsulaDimens.space2))
-            OutlinedButton(
-                enabled = !busy,
-                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
-                onClick = {
-                    onBusyChange(true)
-                    onConnectionStatusChange(context.getString(R.string.exporting_db))
-                    scope.launch {
-                        runCatching { repo.buildOpenSslEncryptedSnapshot() }
-                            .onSuccess { bytes ->
-                                onConnectionStatusChange(null)
-                                onLaunchSaveEncryptedDb(bytes)
-                            }
-                            .onFailure { err ->
-                                onConnectionStatusChange(context.getString(R.string.error_prefix, err.message ?: ""))
-                            }
-                        onBusyChange(false)
-                    }
-                }
-            ) {
-                Text(stringResource(R.string.export_encrypted_db_local))
-            }
-            Spacer(Modifier.height(KapsulaDimens.space2))
-            OutlinedButton(
-                enabled = !busy,
-                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
-                onClick = {
-                    SecureSession.beginHandoff()
-                    onLaunchImportEncryptedDb()
-                }
-            ) {
-                Text(stringResource(R.string.import_encrypted_db_local))
-            }
-            Spacer(Modifier.height(KapsulaDimens.space2))
-            DecryptWithoutAppNote()
+            StatusBanner(text = connectionStatus)
         }
         Spacer(Modifier.height(KapsulaDimens.space4))
     }
