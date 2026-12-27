@@ -530,4 +530,39 @@
     <string name="delete_selected_cd">Ausgewählte löschen</string>
     <string name="moved_items_count">%1$d Elemente verschoben</string>
     <string name="deleted_items_count">%1$d Elemente gelöscht</string>
+
+    <!-- v1.18.0 -->
+    <string name="pin_short_warning">Weniger als 6 Ziffern sind erlaubt (mindestens 4), für bessere Sicherheit werden jedoch 8+ Ziffern empfohlen.</string>
+    <string name="allow_checklist_toggle_in_preview_title">Kontrollkästchen im Lesemodus umschalten</string>
+    <string name="allow_checklist_toggle_in_preview_desc">Erlaubt das Abhaken von Checklistenpunkten ohne Wechsel in den Bearbeitungsmodus</string>
+    <string name="about_github_server">Selbstgehosteter Server auf GitHub</string>
+
+    <!-- Keys & Access -->
+    <string name="keys_access_title">Schlüssel &amp; Zugriff</string>
+    <string name="keys_access_menu_desc">Wie PIN, Tresor-Schlüssel, Passwort, Cloud und Server funktionieren</string>
+    <string name="keys_access_cloud_hint">Wie Schlüssel und Cloud-Passwort funktionieren</string>
+    <string name="keys_access_server_hint">Wie Schlüssel und Server-Token funktionieren</string>
+    <string name="keys_access_intro">Jedes Geheimnis in Kapsula hat eine eigene Aufgabe. Zu wissen, was was entsperrt, schützt vor Datenverlust.</string>
+    <string name="keys_access_app_title">App (nur dieses Telefon)</string>
+    <string name="keys_access_app_subtitle">PIN-Code / Biometrie</string>
+    <string name="keys_access_app_body">Entsperrt nur die App auf diesem Gerät. Verschlüsselt die Datenbank NICHT und wird weder auf anderen Geräten noch in Backups verwendet.</string>
+    <string name="keys_access_app_forgot">Bei Vergessen: Die PIN kann Notizen nicht selbst entschlüsseln. Installiere die App neu und stelle den Tresor mit Tresor-Schlüssel und Tresor-Passwort wieder her (falls gesichert oder synchronisiert).</string>
+    <string name="keys_access_db_title">Datenbank (deine Notizen)</string>
+    <string name="keys_access_db_subtitle">Tresor-Schlüssel + Tresor-Passwort</string>
+    <string name="keys_access_db_body">Verschlüsseln und entschlüsseln die eigentlichen Notizen auf diesem Gerät, in Backups (.enc) und während der Übertragung bzw. Speicherung.</string>
+    <string name="keys_access_db_req_title">Was zum Entschlüsseln der Datenbank nötig ist</string>
+    <string name="keys_access_db_req_archive">Das verschlüsselte Datenbank-Archiv (.enc-Datei oder synchronisierte Daten vom Server bzw. aus der Cloud).</string>
+    <string name="keys_access_db_req_key">Der Tresor-Schlüssel (KAPSULA-ENC-1-... bei Passwortschutz, oder KAPSULA-1-... wenn kein Passwort gesetzt wurde).</string>
+    <string name="keys_access_db_req_password">Das Tresor-Passwort (falls der Schlüssel als KAPSULA-ENC-1-... geschützt ist; beim Import einer .enc-Datei mit anderem Passwort fragt die App danach).</string>
+    <string name="keys_access_db_not_needed_title">NICHT nötig</string>
+    <string name="keys_access_db_not_needed_body">App-PIN, Biometrie, Cloud-Passwort und Server-Token. Sie entschlüsseln die Datenbank NICHT.</string>
+    <string name="keys_access_db_warning">Warnung: Gehen der Tresor-Schlüssel oder sein Passwort verloren, ist das Entschlüsseln der Notizen unmöglich, auch nicht über einen Server oder die Cloud.</string>
+    <string name="keys_access_sync_title">Synchronisierung (eine oder beide wählen)</string>
+    <string name="keys_access_sync_subtitle">Nur Verbindungs- und Kontozugriff</string>
+    <string name="keys_access_cloud_title">Cloud</string>
+    <string name="keys_access_cloud_body">E-Mail + Passwort geben nur Zugriff auf dein Cloud-Konto. Dies ist ein ANDERES Passwort als das Tresor-Passwort.</string>
+    <string name="keys_access_server_title">Mein Server</string>
+    <string name="keys_access_server_body">Das Server-Token erteilt nur die Berechtigung zur Verbindung mit deinem selbstgehosteten Server.</string>
+    <string name="keys_access_main_rule_title">Grundregel</string>
+    <string name="keys_access_main_rule_body">Server und Cloud sehen immer nur ein verschlüsseltes Archiv. Ohne Tresor-Schlüssel und sein Passwort kann niemand deine Notizen lesen.</string>
 </resources>

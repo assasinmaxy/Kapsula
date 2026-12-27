@@ -55,8 +55,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +83,25 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val BIOMETRIC_AUTO_PROMPT_DELAY_MS = 200L
 internal const val BIOMETRIC_WINDOW_FOCUS_TIMEOUT_MS = 1_500L
+internal const val PIN_VERIFY_DELAY_MS = 1_000L
+internal const val ONBOARDING_PIN_LENGTH_WARNING_TAG = "onboarding_pin_length_warning"
+
+internal fun shouldShowShortPinWarning(pin: String): Boolean = pin.length in 4..5
+
+@Composable
+internal fun PinLengthWarningText(modifier: Modifier = Modifier) {
+    val warningColor = if (LocalKapsulaDarkTheme.current) {
+        Color(0xFFE0B46A)
+    } else {
+        Color(0xFF8A5A00)
+    }
+    Text(
+        text = stringResource(R.string.pin_short_warning),
+        color = warningColor,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = modifier.fillMaxWidth()
+    )
+}
 
 internal enum class PinInputValidation {
     VALID,
@@ -171,7 +192,8 @@ fun LockScreen(
     activity: FragmentActivity,
     crypto: CryptoManager,
     onUnlocked: () -> Unit,
-    biometricStatusOverride: BiometricStatus? = null
+    biometricStatusOverride: BiometricStatus? = null,
+    pinVerifyDelayMs: Long = PIN_VERIFY_DELAY_MS
 ) {
     SecureWindowEffect()
     val context = LocalContext.current
@@ -294,9 +316,14 @@ fun LockScreen(
             }
             PinInputValidation.VALID -> Unit
         }
+        val submittedPin = pin
         verifying = true
         scope.launch {
-            val ok = withContext(Dispatchers.Default) { crypto.verifyPin(pin) }
+            val delayMs = pinVerifyDelayMs.coerceAtLeast(0L)
+            if (delayMs > 0L) {
+                delay(delayMs)
+            }
+            val ok = withContext(Dispatchers.Default) { crypto.verifyPin(submittedPin) }
             verifying = false
             if (ok) {
                 SecureSession.reset()
@@ -409,6 +436,7 @@ fun LockScreen(
                     keyboardType = KeyboardType.NumberPassword,
                     imeAction = ImeAction.Done,
                     keyboardActions = KeyboardActions(onDone = { submitPin() }),
+                    enabled = !verifying,
                     modifier = Modifier.fillMaxWidth()
                 )
                 error?.let { message ->
@@ -889,6 +917,12 @@ private fun OnboardingFlow(
                     isMismatch = pinsMismatch,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (shouldShowShortPinWarning(pin1)) {
+                    Spacer(Modifier.height(KapsulaDimens.space1))
+                    PinLengthWarningText(
+                        modifier = Modifier.testTag(ONBOARDING_PIN_LENGTH_WARNING_TAG)
+                    )
+                }
                 Spacer(Modifier.height(KapsulaDimens.space2))
                 PasswordTextField(
                     value = pin2,

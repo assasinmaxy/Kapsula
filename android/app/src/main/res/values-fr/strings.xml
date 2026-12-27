@@ -530,4 +530,39 @@
     <string name="delete_selected_cd">Supprimer la sélection</string>
     <string name="moved_items_count">%1$d éléments déplacés</string>
     <string name="deleted_items_count">%1$d éléments supprimés</string>
+
+    <!-- v1.18.0 -->
+    <string name="pin_short_warning">Moins de 6 chiffres est autorisé (minimum 4), mais 8 chiffres ou plus sont recommandés pour une meilleure sécurité.</string>
+    <string name="allow_checklist_toggle_in_preview_title">Cocher les cases en mode lecture</string>
+    <string name="allow_checklist_toggle_in_preview_desc">Permet de cocher et décocher les éléments de liste sans passer en mode édition</string>
+    <string name="about_github_server">Serveur auto-hébergé sur GitHub</string>
+
+    <!-- Clés et accès -->
+    <string name="keys_access_title">Clés et accès</string>
+    <string name="keys_access_menu_desc">Fonctionnement du PIN, de la clé, du mot de passe, du cloud et du serveur</string>
+    <string name="keys_access_cloud_hint">Fonctionnement des clés et du mot de passe cloud</string>
+    <string name="keys_access_server_hint">Fonctionnement des clés et du jeton serveur</string>
+    <string name="keys_access_intro">Chaque secret dans Kapsula a un rôle distinct. Savoir quoi déverrouille quoi évite de perdre l’accès à vos notes.</string>
+    <string name="keys_access_app_title">Application (ce téléphone uniquement)</string>
+    <string name="keys_access_app_subtitle">Code PIN / biométrie</string>
+    <string name="keys_access_app_body">Déverrouille uniquement l’application sur cet appareil. Ne chiffre PAS la base de données et n’est pas utilisé sur d’autres appareils ou dans les sauvegardes.</string>
+    <string name="keys_access_app_forgot">En cas d’oubli : le PIN ne peut pas déchiffrer les notes seul. Réinstallez l’application et restaurez votre coffre avec la clé du coffre et son mot de passe (si vos notes sont sauvegardées ou synchronisées).</string>
+    <string name="keys_access_db_title">Base de données (vos notes)</string>
+    <string name="keys_access_db_subtitle">Clé du coffre + mot de passe du coffre</string>
+    <string name="keys_access_db_body">Chiffrent et déchiffrent les notes elles-mêmes sur cet appareil, dans les sauvegardes (.enc) et lors du stockage ou du transfert.</string>
+    <string name="keys_access_db_req_title">Ce qui est requis pour déchiffrer la base de données</string>
+    <string name="keys_access_db_req_archive">L’archive chiffrée de la base de données (fichier .enc ou données synchronisées depuis le serveur ou le cloud).</string>
+    <string name="keys_access_db_req_key">La clé du coffre (KAPSULA-ENC-1-... si protégée par mot de passe, ou KAPSULA-1-... si aucun mot de passe n’a été défini).</string>
+    <string name="keys_access_db_req_password">Le mot de passe du coffre (si la clé est protégée en KAPSULA-ENC-1-... ; lors de l’import d’un .enc chiffré avec un autre mot de passe, l’application le demande).</string>
+    <string name="keys_access_db_not_needed_title">NON requis</string>
+    <string name="keys_access_db_not_needed_body">PIN de l’application, biométrie, mot de passe cloud et jeton serveur. Ils ne déchiffrent PAS la base de données.</string>
+    <string name="keys_access_db_warning">Attention : si la clé du coffre ou son mot de passe est perdu, il est impossible de déchiffrer vos notes, même via un serveur ou le cloud.</string>
+    <string name="keys_access_sync_title">Synchronisation (au choix, l’un ou les deux)</string>
+    <string name="keys_access_sync_subtitle">Accès de connexion et de compte uniquement</string>
+    <string name="keys_access_cloud_title">Cloud</string>
+    <string name="keys_access_cloud_body">E-mail + mot de passe donnent uniquement accès à votre compte cloud. C’est un mot de passe DIFFÉRENT du mot de passe du coffre.</string>
+    <string name="keys_access_server_title">Mon serveur</string>
+    <string name="keys_access_server_body">Le jeton serveur donne uniquement l’autorisation de se connecter à votre serveur auto-hébergé.</string>
+    <string name="keys_access_main_rule_title">Règle principale</string>
+    <string name="keys_access_main_rule_body">Le serveur et le cloud ne voient jamais qu’une archive chiffrée. Sans la clé du coffre et son mot de passe, personne ne peut lire vos notes.</string>
 </resources>

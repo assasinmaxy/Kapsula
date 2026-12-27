@@ -93,6 +93,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -155,6 +156,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.kapsula.KapsulaApp
 import app.kapsula.R
+import app.kapsula.data.AppPreferences
 import app.kapsula.data.DebouncedAutosaver
 import app.kapsula.data.repo.AttachmentItem
 import app.kapsula.data.repo.BackupItem
@@ -204,6 +206,10 @@ fun EditorScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+    remember(context) {
+        AppPreferences.refreshAllowChecklistToggleInPreview(context)
+    }
+    val allowChecklistToggleInPreview by AppPreferences.allowChecklistToggleInPreviewFlow.collectAsState()
 
     var note by remember { mutableStateOf<NoteItem?>(null) }
     var title by remember { mutableStateOf("") }
@@ -511,7 +517,7 @@ fun EditorScreen(
     }
 
     fun togglePreviewCheckbox(blockIndex: Int, itemIndex: Int, checked: Boolean) {
-        if (readOnly) return
+        if (readOnly || !AppPreferences.getAllowChecklistToggleInPreview(context)) return
         val block = blocks.getOrNull(blockIndex) ?: return
         if (block.kind != BlockKind.CHECKLIST) return
         if (isBlockLocked(block, readOnly = false, lockedBlockKeys = lockedBlockKeys)) return
@@ -939,7 +945,7 @@ fun EditorScreen(
                         onTagClick = { tag -> saveAndNavigate { onTagClick(tag) } },
                         backlinks = backlinks,
                         onOpenBacklink = { targetId -> saveAndNavigate { onOpenNote(targetId) } },
-                        onToggleCheckbox = if (readOnly) {
+                        onToggleCheckbox = if (readOnly || !allowChecklistToggleInPreview) {
                             null
                         } else {
                             { blockIndex, itemIndex, checked ->

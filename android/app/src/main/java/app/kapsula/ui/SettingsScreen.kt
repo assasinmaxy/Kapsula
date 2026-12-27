@@ -56,6 +56,8 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
 
     var section by remember { mutableStateOf<SettingsSection?>(null) }
+    var keysAndAccessReturnSection by remember { mutableStateOf<SettingsSection?>(null) }
+    var keysAndAccessFocusTarget by remember { mutableStateOf<KeysAccessFocusTarget?>(null) }
     var showAbout by remember { mutableStateOf(openAboutOnStart) }
 
     var selfHostedSyncEnabled by remember { mutableStateOf(crypto.selfHostedSyncEnabled) }
@@ -95,6 +97,11 @@ fun SettingsScreen(
     val navigateBack: () -> Unit = {
         when {
             showAbout -> showAbout = false
+            section == SettingsSection.KEYS_AND_ACCESS -> {
+                section = keysAndAccessReturnSection ?: SettingsSection.SECURITY
+                keysAndAccessReturnSection = null
+                keysAndAccessFocusTarget = null
+            }
             section == SettingsSection.SYNC_CLOUD || section == SettingsSection.SYNC_SELF_HOSTED -> {
                 connectionStatus = null
                 section = SettingsSection.SYNC
@@ -201,6 +208,7 @@ fun SettingsScreen(
         section == SettingsSection.SYNC_CLOUD -> stringResource(R.string.sync_toggle_cloud)
         section == SettingsSection.SYNC_SELF_HOSTED -> stringResource(R.string.sync_toggle_self)
         section == SettingsSection.SECURITY -> stringResource(R.string.settings_section_security)
+        section == SettingsSection.KEYS_AND_ACCESS -> stringResource(R.string.keys_access_title)
         section == SettingsSection.BACKUPS -> stringResource(R.string.settings_section_backups)
         section == SettingsSection.APPEARANCE -> stringResource(R.string.settings_section_appearance)
         else -> stringResource(R.string.settings)
@@ -289,7 +297,12 @@ fun SettingsScreen(
                     connectionStatus = connectionStatus,
                     onConnectionStatusChange = { connectionStatus = it },
                     busy = busy,
-                    onBusyChange = { busy = it }
+                    onBusyChange = { busy = it },
+                    onOpenKeysAndAccess = {
+                        keysAndAccessReturnSection = SettingsSection.SYNC_CLOUD
+                        keysAndAccessFocusTarget = KeysAccessFocusTarget.CLOUD
+                        section = SettingsSection.KEYS_AND_ACCESS
+                    }
                 )
                 section == SettingsSection.SYNC_SELF_HOSTED -> SelfHostedSyncSettingsScreen(
                     crypto = crypto,
@@ -318,6 +331,11 @@ fun SettingsScreen(
                                 pendingDbBytes = null
                                 saveDbFallback(bytes, "kapsula-vault.enc")
                             }
+                    },
+                    onOpenKeysAndAccess = {
+                        keysAndAccessReturnSection = SettingsSection.SYNC_SELF_HOSTED
+                        keysAndAccessFocusTarget = KeysAccessFocusTarget.SERVER
+                        section = SettingsSection.KEYS_AND_ACCESS
                     }
                 )
                 section == SettingsSection.SECURITY -> SecuritySettingsSection(
@@ -369,7 +387,15 @@ fun SettingsScreen(
                                 SecureSession.endHandoff()
                                 saveKeyFallback(content, fileName)
                             }
+                    },
+                    onOpenKeysAndAccess = {
+                        keysAndAccessReturnSection = SettingsSection.SECURITY
+                        keysAndAccessFocusTarget = null
+                        section = SettingsSection.KEYS_AND_ACCESS
                     }
+                )
+                section == SettingsSection.KEYS_AND_ACCESS -> KeysAndAccessSection(
+                    focusTarget = keysAndAccessFocusTarget
                 )
                 section == SettingsSection.BACKUPS -> BackupsSettingsSection(
                     crypto = crypto,

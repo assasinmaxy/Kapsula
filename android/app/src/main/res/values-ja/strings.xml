@@ -530,4 +530,39 @@
     <string name="delete_selected_cd">選択した項目を削除</string>
     <string name="moved_items_count">%1$d 件の項目を移動しました</string>
     <string name="deleted_items_count">%1$d 件の項目を削除しました</string>
+
+    <!-- v1.18.0 -->
+    <string name="pin_short_warning">6 桁未満も使用できます（最小 4 桁）が、安全のため 8 桁以上をおすすめします。</string>
+    <string name="allow_checklist_toggle_in_preview_title">閲覧モードでチェックボックスを切り替え</string>
+    <string name="allow_checklist_toggle_in_preview_desc">編集モードに入らずにチェックリスト項目のオン・オフを切り替えられます</string>
+    <string name="about_github_server">GitHub のセルフホストサーバー</string>
+
+    <!-- 鍵とアクセス -->
+    <string name="keys_access_title">鍵とアクセス</string>
+    <string name="keys_access_menu_desc">PIN、ボールト鍵、パスワード、クラウド、サーバーの役割</string>
+    <string name="keys_access_cloud_hint">鍵とクラウドパスワードの仕組み</string>
+    <string name="keys_access_server_hint">鍵とサーバートークンの仕組み</string>
+    <string name="keys_access_intro">Kapsula の各シークレットにはそれぞれ別の役割があります。何が何を解除するかを把握しておくと、ノートへのアクセス喪失を防げます。</string>
+    <string name="keys_access_app_title">アプリ（この端末のみ）</string>
+    <string name="keys_access_app_subtitle">PIN コード / 生体認証</string>
+    <string name="keys_access_app_body">この端末上でアプリのロックを解除するだけです。データベースの暗号化には使われず、他の端末やバックアップでも使用されません。</string>
+    <string name="keys_access_app_forgot">忘れた場合：PIN 単体ではノートを復号できません。アプリを再インストールし、ボールト鍵とボールトパスワードを使って復元してください（バックアップや同期がある場合）。</string>
+    <string name="keys_access_db_title">データベース（あなたのノート）</string>
+    <string name="keys_access_db_subtitle">ボールト鍵 + ボールトパスワード</string>
+    <string name="keys_access_db_body">この端末上、バックアップ (.enc)、および保存・通信中のノートそのものを暗号化・復号します。</string>
+    <string name="keys_access_db_req_title">データベースの復号に必要なもの</string>
+    <string name="keys_access_db_req_archive">暗号化されたデータベースアーカイブ（.enc ファイル、またはサーバー／クラウドから同期されたデータ）。</string>
+    <string name="keys_access_db_req_key">ボールト鍵（パスワード保護されている場合は KAPSULA-ENC-1-...、未設定の場合は KAPSULA-1-...）。</string>
+    <string name="keys_access_db_req_password">ボールトパスワード（鍵が KAPSULA-ENC-1-... として保護されている場合。別のパスワードで暗号化された .enc をインポートする際は入力を求められます）。</string>
+    <string name="keys_access_db_not_needed_title">不要なもの</string>
+    <string name="keys_access_db_not_needed_body">アプリ PIN、生体認証、クラウドパスワード、サーバートークン。これらはデータベースを復号しません。</string>
+    <string name="keys_access_db_warning">警告：ボールト鍵またはそのパスワードを失うと、サーバーやクラウド経由であってもノートを復号することはできません。</string>
+    <string name="keys_access_sync_title">同期（どちらか一方または両方）</string>
+    <string name="keys_access_sync_subtitle">接続とアカウントへのアクセスのみ</string>
+    <string name="keys_access_cloud_title">クラウド</string>
+    <string name="keys_access_cloud_body">メールアドレス + パスワードはクラウドアカウントへのアクセス専用です。これはボールトパスワードとは別のパスワードです。</string>
+    <string name="keys_access_server_title">自分のサーバー</string>
+    <string name="keys_access_server_body">サーバートークンはセルフホストサーバーへの接続許可のみを与えます。</string>
+    <string name="keys_access_main_rule_title">基本ルール</string>
+    <string name="keys_access_main_rule_body">サーバーもクラウドも暗号化されたアーカイブしか見ることができません。ボールト鍵とそのパスワードがなければ、誰もノートを読むことはできません。</string>
 </resources>

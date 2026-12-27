@@ -157,6 +157,8 @@ class SettingsSectionsTest {
         composeRule.onNodeWithText("You can download Kapsula from GitHub").assertIsDisplayed()
         composeRule.onNodeWithText("Project on GitHub").assertIsDisplayed()
         composeRule.onNodeWithText("All releases").assertIsDisplayed()
+        composeRule.onNodeWithText("Self-hosted server on GitHub").assertIsDisplayed()
+        composeRule.onNodeWithText(KAPSULA_SERVER_GITHUB_URL).assertIsDisplayed()
 
         val shadowApp = shadowOf(context.applicationContext as Application)
 
@@ -171,6 +173,12 @@ class SettingsSectionsTest {
         assertNotNull(releasesIntent)
         assertEquals(Intent.ACTION_VIEW, releasesIntent.action)
         assertEquals(KAPSULA_RELEASES_URL, releasesIntent.dataString)
+
+        composeRule.onNodeWithText("Self-hosted server on GitHub").performClick()
+        val serverIntent = shadowApp.nextStartedActivity
+        assertNotNull(serverIntent)
+        assertEquals(Intent.ACTION_VIEW, serverIntent.action)
+        assertEquals(KAPSULA_SERVER_GITHUB_URL, serverIntent.dataString)
     }
 
     @Test
@@ -191,6 +199,7 @@ class SettingsSectionsTest {
         composeRule.onNodeWithText("Kapsula \u043c\u043e\u0436\u043d\u043e \u0441\u043a\u0430\u0447\u0430\u0442\u044c \u043d\u0430 GitHub").assertIsDisplayed()
         composeRule.onNodeWithText("\u041f\u0440\u043e\u0435\u043a\u0442 \u043d\u0430 GitHub").assertIsDisplayed()
         composeRule.onNodeWithText("\u0412\u0441\u0435 \u0440\u0435\u043b\u0438\u0437\u044b").assertIsDisplayed()
+        composeRule.onNodeWithText("\u0421\u0432\u043e\u0439 \u0441\u0435\u0440\u0432\u0435\u0440 \u043d\u0430 GitHub").assertIsDisplayed()
     }
 
     @Test

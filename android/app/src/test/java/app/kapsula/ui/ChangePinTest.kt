@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -237,5 +238,59 @@ class ChangePinTest {
         composeRule.onNodeWithText(context.getString(R.string.pin_required))
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun shortPinShowsNonBlockingWarningInChangePinAndStillAllowsFiveDigitPin() {
+        setSecuritySettingsContent()
+
+        composeRule.onNodeWithTag(SecuritySettingsTestTags.CHANGE_PIN_CURRENT_FIELD)
+            .performScrollTo()
+            .performTextInput("1234")
+        composeRule.onNodeWithTag(SecuritySettingsTestTags.CHANGE_PIN_NEW_FIELD)
+            .performScrollTo()
+            .performTextInput("5678")
+
+        // 4 digits -> soft warning visible
+        composeRule.onNodeWithTag(SecuritySettingsTestTags.CHANGE_PIN_LENGTH_WARNING)
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // 5 digits -> soft warning still visible
+        composeRule.onNodeWithTag(SecuritySettingsTestTags.CHANGE_PIN_NEW_FIELD)
+            .performTextInput("9")
+        composeRule.onNodeWithTag(SecuritySettingsTestTags.CHANGE_PIN_LENGTH_WARNING)
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // 6 digits -> warning hides
+        composeRule.onNodeWithTag(SecuritySettingsTestTags.CHANGE_PIN_NEW_FIELD)
+            .performTextInput("0")
+        assertTrue(
+            composeRule.onAllNodesWithTag(SecuritySettingsTestTags.CHANGE_PIN_LENGTH_WARNING)
+                .fetchSemanticsNodes().isEmpty()
+        )
+
+        // Back to 5 digits -> warning returns, and saving 5-digit PIN succeeds (non-blocking)
+        composeRule.onNodeWithTag(SecuritySettingsTestTags.CHANGE_PIN_NEW_FIELD)
+            .performTextClearance()
+        composeRule.onNodeWithTag(SecuritySettingsTestTags.CHANGE_PIN_NEW_FIELD)
+            .performTextInput("56789")
+        composeRule.onNodeWithTag(SecuritySettingsTestTags.CHANGE_PIN_LENGTH_WARNING)
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag(SecuritySettingsTestTags.CHANGE_PIN_REPEAT_FIELD)
+            .performScrollTo()
+            .performTextInput("56789")
+        composeRule.onNodeWithTag(SecuritySettingsTestTags.CHANGE_PIN_BUTTON)
+            .performScrollTo()
+            .performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag(SecuritySettingsTestTags.CHANGE_PIN_SUCCESS)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(crypto.verifyPin("56789"))
     }
 }

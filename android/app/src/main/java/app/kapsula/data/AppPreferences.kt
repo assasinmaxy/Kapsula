@@ -17,6 +17,7 @@ object AppPreferences {
     private const val KEY_LANGUAGE = "language_code"
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_LANGUAGE_INITIALIZED = "language_initialized"
+    private const val KEY_ALLOW_CHECKLIST_TOGGLE_IN_PREVIEW = "allow_checklist_toggle_in_preview"
 
     const val LANGUAGE_SYSTEM = ""
     const val LANGUAGE_ENGLISH = "en"
@@ -52,6 +53,10 @@ object AppPreferences {
     private val _languageFlow = MutableStateFlow(LANGUAGE_SYSTEM)
     val languageFlow: StateFlow<String> = _languageFlow.asStateFlow()
 
+    private val _allowChecklistToggleInPreviewFlow = MutableStateFlow(true)
+    val allowChecklistToggleInPreviewFlow: StateFlow<Boolean> =
+        _allowChecklistToggleInPreviewFlow.asStateFlow()
+
     private var initializedFor: Context? = null
 
     fun ensureInitialized(context: Context) {
@@ -60,6 +65,13 @@ object AppPreferences {
         initializedFor = appContext
         _themeModeFlow.value = getThemeMode(appContext)
         _languageFlow.value = getLanguage(appContext)
+        _allowChecklistToggleInPreviewFlow.value = getAllowChecklistToggleInPreview(appContext)
+    }
+
+    fun refreshAllowChecklistToggleInPreview(context: Context): Boolean {
+        val value = getAllowChecklistToggleInPreview(context)
+        _allowChecklistToggleInPreviewFlow.value = value
+        return value
     }
 
     /** Languages offered by the in-app picker (system + explicit locales). */
@@ -88,6 +100,14 @@ object AppPreferences {
         val normalized = normalizeThemeMode(mode)
         prefs(context).edit().putString(KEY_THEME_MODE, normalized).apply()
         _themeModeFlow.value = normalized
+    }
+
+    fun getAllowChecklistToggleInPreview(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ALLOW_CHECKLIST_TOGGLE_IN_PREVIEW, true)
+
+    fun setAllowChecklistToggleInPreview(context: Context, allowed: Boolean) {
+        prefs(context).edit().putBoolean(KEY_ALLOW_CHECKLIST_TOGGLE_IN_PREVIEW, allowed).apply()
+        _allowChecklistToggleInPreviewFlow.value = allowed
     }
 
     fun normalizeLanguage(code: String?): String {

@@ -15,20 +15,25 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import app.kapsula.R
 import app.kapsula.crypto.CryptoManager
 import app.kapsula.crypto.OpenSslCrypto
+import app.kapsula.data.AppPreferences
 import app.kapsula.export.ImportExportManager
 import app.kapsula.data.db.KapsulaDatabase
 import app.kapsula.data.repo.VaultRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -55,6 +60,9 @@ class PreviewCheckboxToggleTest {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("kapsula_secure_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
+        context.getSharedPreferences("kapsula_app_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        AppPreferences.refreshAllowChecklistToggleInPreview(context)
         db = Room.inMemoryDatabaseBuilder(context, KapsulaDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -258,5 +266,88 @@ class PreviewCheckboxToggleTest {
         checkboxes[1].assertIsOn()
         val persisted = runBlocking { repo.getNoteIncludingDeleted(note.id) }
         assertEquals(originalMarkdown, persisted?.content)
+    }
+
+    @Test
+    fun settingsBackupsTogglePersistsPreviewCheckboxPreference() {
+        assertTrue(AppPreferences.getAllowChecklistToggleInPreview(context))
+
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    importExport = importExport,
+                    onBack = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(R.string.settings_section_backups)).performClick()
+        val toggle = composeRule.onNodeWithTag(BACKUPS_PREVIEW_CHECKBOX_SWITCH_TAG)
+        toggle.performScrollTo().assertIsDisplayed().assertIsOn()
+
+        toggle.performClick()
+        composeRule.waitForIdle()
+        toggle.assertIsOff()
+        assertFalse(AppPreferences.getAllowChecklistToggleInPreview(context))
+
+        toggle.performClick()
+        composeRule.waitForIdle()
+        toggle.assertIsOn()
+        assertTrue(AppPreferences.getAllowChecklistToggleInPreview(context))
+    }
+
+    @Test
+    fun previewCheckboxesAreDisabledWhenPreferenceIsFalseAndEditModeStillAllowsToggling() {
+        AppPreferences.setAllowChecklistToggleInPreview(context, false)
+        val originalMarkdown = listOf(
+            "- [ ] Task A",
+            "- [x] Task B"
+        ).joinToString("\n")
+        val noteId = runBlocking {
+            repo.createNote(null, "Checklist Pref", originalMarkdown).id
+        }
+        val editDesc = context.getString(R.string.edit_note)
+
+        composeRule.setContent {
+            MaterialTheme {
+                EditorScreen(
+                    repo = repo,
+                    importExport = importExport,
+                    noteId = noteId,
+                    onBack = {},
+                    startInEdit = false
+                )
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithText("Task A").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val previewCheckboxes = composeRule.onAllNodes(isToggleable())
+        previewCheckboxes.assertCountEquals(2)
+        previewCheckboxes[0].assertIsNotEnabled().assertIsOff()
+        previewCheckboxes[1].assertIsNotEnabled().assertIsOn()
+
+        // Tapping disabled preview checkboxes must not change state or persist changes.
+        previewCheckboxes[0].performClick()
+        previewCheckboxes[1].performClick()
+        composeRule.waitForIdle()
+        previewCheckboxes[0].assertIsOff()
+        previewCheckboxes[1].assertIsOn()
+        assertEquals(originalMarkdown, runBlocking { repo.getNote(noteId)?.content })
+
+        // Edit mode still allows toggling checkboxes.
+        composeRule.onNodeWithContentDescription(editDesc).performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetText))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithContentDescription("Unchecked")[0].performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            runBlocking { repo.getNote(noteId)?.content } == "- [x] Task A\n- [x] Task B"
+        }
     }
 }

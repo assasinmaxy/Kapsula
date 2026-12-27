@@ -32,10 +32,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
@@ -66,6 +68,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -73,6 +76,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.kapsula.R
 import app.kapsula.crypto.CryptoManager
+import app.kapsula.data.AppPreferences
 import app.kapsula.data.ServerUrlPolicy
 import app.kapsula.data.repo.VaultRepository
 import app.kapsula.security.SecureSession
@@ -86,8 +90,10 @@ import java.util.Base64
 
 const val KAPSULA_GITHUB_URL = "https://github.com/assasinmaxy/Kapsula"
 const val KAPSULA_RELEASES_URL = "https://github.com/assasinmaxy/Kapsula/releases"
+const val KAPSULA_SERVER_GITHUB_URL = "https://github.com/assasinmaxy/Kapsula-server"
 
 internal const val BIOMETRY_ONLY_SWITCH_TAG = "biometry_only_switch"
+internal const val BACKUPS_PREVIEW_CHECKBOX_SWITCH_TAG = "backups_preview_checkbox_switch"
 internal const val SERVER_HOST_FIELD_TAG = "server_host_field"
 internal const val SERVER_PORT_FIELD_TAG = "server_port_field"
 internal const val SERVER_TOKEN_FIELD_TAG = "server_token_field"
@@ -194,6 +200,7 @@ internal object SecuritySettingsTestTags {
     const val CHANGE_PIN_CURRENT_FIELD = "change_pin_current_field"
     const val CHANGE_PIN_NEW_FIELD = "change_pin_new_field"
     const val CHANGE_PIN_REPEAT_FIELD = "change_pin_repeat_field"
+    const val CHANGE_PIN_LENGTH_WARNING = "change_pin_length_warning"
     const val CHANGE_PIN_BUTTON = "change_pin_button"
     const val CHANGE_PIN_ERROR = "change_pin_error"
     const val CHANGE_PIN_SUCCESS = "change_pin_success"
@@ -233,6 +240,7 @@ enum class SettingsSection {
     SYNC_CLOUD,
     SYNC_SELF_HOSTED,
     SECURITY,
+    KEYS_AND_ACCESS,
     BACKUPS,
     APPEARANCE
 }
@@ -509,6 +517,7 @@ internal fun CloudSyncSettingsScreen(
     onConnectionStatusChange: (String?) -> Unit,
     busy: Boolean,
     onBusyChange: (Boolean) -> Unit,
+    onOpenKeysAndAccess: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -532,6 +541,12 @@ internal fun CloudSyncSettingsScreen(
                     repo.scheduleSync()
                 }
             }
+        )
+        Spacer(Modifier.height(KapsulaDimens.space2))
+        KeysAccessHintRow(
+            text = stringResource(R.string.keys_access_cloud_hint),
+            testTag = KeysAndAccessTestTags.CLOUD_HINT_LINK,
+            onClick = onOpenKeysAndAccess
         )
         Spacer(Modifier.height(KapsulaDimens.space2))
         CloudSyncPanel(
@@ -570,6 +585,7 @@ internal fun SelfHostedSyncSettingsScreen(
     busy: Boolean,
     onBusyChange: (Boolean) -> Unit,
     onLaunchSaveEncryptedDb: (ByteArray) -> Unit,
+    onOpenKeysAndAccess: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -627,6 +643,12 @@ internal fun SelfHostedSyncSettingsScreen(
                     repo.scheduleSync()
                 }
             }
+        )
+        Spacer(Modifier.height(KapsulaDimens.space2))
+        KeysAccessHintRow(
+            text = stringResource(R.string.keys_access_server_hint),
+            testTag = KeysAndAccessTestTags.SERVER_HINT_LINK,
+            onClick = onOpenKeysAndAccess
         )
         Spacer(Modifier.height(KapsulaDimens.space2))
         KapsulaCard(modifier = Modifier.fillMaxWidth()) {
@@ -851,6 +873,48 @@ internal fun SelfHostedSyncSettingsScreen(
 }
 
 @Composable
+internal fun KeysAccessHintRow(
+    text: String,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    KapsulaCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(testTag),
+        onClick = onClick
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = KapsulaDimens.touchTarget)
+                .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
 internal fun SecuritySettingsSection(
     crypto: CryptoManager,
     repo: VaultRepository,
@@ -875,6 +939,7 @@ internal fun SecuritySettingsSection(
     onToggleShowExportedKey: () -> Unit,
     displayedKey: String,
     onLaunchSaveKey: (content: String, fileName: String) -> Unit,
+    onOpenKeysAndAccess: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -885,6 +950,26 @@ internal fun SecuritySettingsSection(
             .padding(horizontal = KapsulaDimens.space3)
     ) {
         Spacer(Modifier.height(KapsulaDimens.space2))
+
+        KapsulaCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(KeysAndAccessTestTags.SECURITY_ENTRY)
+        ) {
+            SettingsRow(
+                icon = Icons.Default.Key,
+                title = stringResource(R.string.keys_access_title),
+                description = stringResource(R.string.keys_access_menu_desc),
+                onClick = onOpenKeysAndAccess,
+                trailing = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            )
+        }
 
         SettingsSectionBlock(stringResource(R.string.vault_password_section)) {
             KapsulaCard(modifier = Modifier.fillMaxWidth()) {
@@ -1000,6 +1085,12 @@ internal fun SecuritySettingsSection(
                             .fillMaxWidth()
                             .testTag(SecuritySettingsTestTags.CHANGE_PIN_NEW_FIELD)
                     )
+                    if (shouldShowShortPinWarning(newPin)) {
+                        Spacer(Modifier.height(KapsulaDimens.space1))
+                        PinLengthWarningText(
+                            modifier = Modifier.testTag(SecuritySettingsTestTags.CHANGE_PIN_LENGTH_WARNING)
+                        )
+                    }
                     Spacer(Modifier.height(KapsulaDimens.space2))
                     PasswordTextField(
                         value = repeatPin,
@@ -1323,6 +1414,11 @@ internal fun BackupsSettingsSection(
     onBackupLimitChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var allowChecklistToggleInPreview by remember {
+        mutableStateOf(AppPreferences.getAllowChecklistToggleInPreview(context))
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -1349,6 +1445,36 @@ internal fun BackupsSettingsSection(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(KapsulaDimens.space2))
+                    HairlineDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .padding(vertical = KapsulaDimens.space1),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.allow_checklist_toggle_in_preview_title),
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                text = stringResource(R.string.allow_checklist_toggle_in_preview_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(KapsulaDimens.space2))
+                        Switch(
+                            checked = allowChecklistToggleInPreview,
+                            modifier = Modifier.testTag(BACKUPS_PREVIEW_CHECKBOX_SWITCH_TAG),
+                            onCheckedChange = { allowed ->
+                                allowChecklistToggleInPreview = allowed
+                                AppPreferences.setAllowChecklistToggleInPreview(context, allowed)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -1527,6 +1653,13 @@ internal fun AboutSettingsSection(
                     title = stringResource(R.string.about_github_releases),
                     description = KAPSULA_RELEASES_URL,
                     onClick = { openUrl(KAPSULA_RELEASES_URL) }
+                )
+                HairlineDivider()
+                SettingsRow(
+                    icon = Icons.AutoMirrored.Filled.OpenInNew,
+                    title = stringResource(R.string.about_github_server),
+                    description = KAPSULA_SERVER_GITHUB_URL,
+                    onClick = { openUrl(KAPSULA_SERVER_GITHUB_URL) }
                 )
             }
         }

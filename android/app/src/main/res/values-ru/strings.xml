@@ -532,4 +532,39 @@
     <string name="delete_selected_cd">Удалить выбранные</string>
     <string name="moved_items_count">Перемещено: %1$d</string>
     <string name="deleted_items_count">Удалено: %1$d</string>
+
+    <!-- v1.18.0 -->
+    <string name="pin_short_warning">Меньше 6 цифр допускается (минимум 4), но для лучшей защиты рекомендуется 8+ цифр.</string>
+    <string name="allow_checklist_toggle_in_preview_title">Отмечать чекбоксы в режиме просмотра</string>
+    <string name="allow_checklist_toggle_in_preview_desc">Позволяет ставить и снимать галочки в списках задач без перехода в режим редактирования</string>
+    <string name="about_github_server">Свой сервер на GitHub</string>
+
+    <!-- Ключи и доступ -->
+    <string name="keys_access_title">Ключи и доступ</string>
+    <string name="keys_access_menu_desc">Как устроены PIN, ключ, пароль хранилища, облако и сервер</string>
+    <string name="keys_access_cloud_hint">Как работают ключи и пароль облака</string>
+    <string name="keys_access_server_hint">Как работают ключи и токен сервера</string>
+    <string name="keys_access_intro">У каждого секрета в Kapsula своя роль. Понимание того, что и что открывает, защищает от потери доступа к заметкам.</string>
+    <string name="keys_access_app_title">Приложение (только этот телефон)</string>
+    <string name="keys_access_app_subtitle">PIN-код / биометрия</string>
+    <string name="keys_access_app_body">Только разблокирует приложение на этом устройстве. НЕ шифрует базу данных и не используется на других устройствах или в бэкапах.</string>
+    <string name="keys_access_app_forgot">Если забыли: сам по себе PIN не может расшифровать заметки. Переустановите приложение и восстановите хранилище с помощью ключа и пароля хранилища (если заметки сохранены в бэкапе или синхронизированы).</string>
+    <string name="keys_access_db_title">База данных (ваши заметки)</string>
+    <string name="keys_access_db_subtitle">Ключ хранилища + пароль хранилища</string>
+    <string name="keys_access_db_body">Шифруют и расшифровывают сами заметки на устройстве, в бэкапах (.enc) и при передаче или хранении.</string>
+    <string name="keys_access_db_req_title">Что нужно для расшифровки базы данных</string>
+    <string name="keys_access_db_req_archive">Зашифрованный архив базы (.enc-файл или данные из синхронизации с сервером или облаком).</string>
+    <string name="keys_access_db_req_key">Ключ хранилища (KAPSULA-ENC-1-... с защитой паролем, или KAPSULA-1-..., если пароль не задавался).</string>
+    <string name="keys_access_db_req_password">Пароль хранилища (если ключ защищён как KAPSULA-ENC-1-...; при импорте .enc, зашифрованного другим паролем, приложение запросит его).</string>
+    <string name="keys_access_db_not_needed_title">НЕ нужны</string>
+    <string name="keys_access_db_not_needed_body">PIN приложения, биометрия, пароль облака и токен сервера. Они НЕ расшифровывают базу данных.</string>
+    <string name="keys_access_db_warning">Важно: при потере ключа хранилища или его пароля расшифровать заметки невозможно даже через сервер или облако.</string>
+    <string name="keys_access_sync_title">Синхронизация (выберите один или оба варианта)</string>
+    <string name="keys_access_sync_subtitle">Только доступ к подключению и аккаунту</string>
+    <string name="keys_access_cloud_title">Облако</string>
+    <string name="keys_access_cloud_body">Email + пароль дают только доступ к облачному аккаунту. Это ДРУГОЙ пароль, не совпадающий с паролем хранилища.</string>
+    <string name="keys_access_server_title">Мой сервер</string>
+    <string name="keys_access_server_body">Токен сервера даёт только разрешение на подключение к вашему личному серверу.</string>
+    <string name="keys_access_main_rule_title">Главное правило</string>
+    <string name="keys_access_main_rule_body">Сервер и облако видят только зашифрованный архив. Без ключа хранилища и его пароля никто не сможет прочитать ваши заметки.</string>
 </resources>

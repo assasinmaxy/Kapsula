@@ -530,4 +530,39 @@
     <string name="delete_selected_cd">Excluir selecionados</string>
     <string name="moved_items_count">%1$d itens movidos</string>
     <string name="deleted_items_count">%1$d itens excluídos</string>
+
+    <!-- v1.18.0 -->
+    <string name="pin_short_warning">Menos de 6 dígitos é permitido (mínimo 4), embora 8+ dígitos sejam recomendados para maior segurança.</string>
+    <string name="allow_checklist_toggle_in_preview_title">Alternar caixas no modo de visualização</string>
+    <string name="allow_checklist_toggle_in_preview_desc">Permite marcar e desmarcar itens da lista sem entrar no modo de edição</string>
+    <string name="about_github_server">Servidor próprio no GitHub</string>
+
+    <!-- Chaves e acesso -->
+    <string name="keys_access_title">Chaves e acesso</string>
+    <string name="keys_access_menu_desc">Como funcionam PIN, chave do cofre, senha, nuvem e servidor</string>
+    <string name="keys_access_cloud_hint">Como funcionam as chaves e a senha da nuvem</string>
+    <string name="keys_access_server_hint">Como funcionam as chaves e o token do servidor</string>
+    <string name="keys_access_intro">Cada segredo no Kapsula tem um papel separado. Saber o que desbloqueia o quê evita perder acesso às suas notas.</string>
+    <string name="keys_access_app_title">App (somente este telefone)</string>
+    <string name="keys_access_app_subtitle">Código PIN / biometria</string>
+    <string name="keys_access_app_body">Apenas desbloqueia o app neste dispositivo. NÃO criptografa o banco de dados e não é usado em outros dispositivos ou backups.</string>
+    <string name="keys_access_app_forgot">Se esquecer: o PIN não consegue descriptografar notas sozinho. Reinstale o app e restaure seu cofre usando a chave do cofre e a senha do cofre (se houver backup ou sincronização).</string>
+    <string name="keys_access_db_title">Banco de dados (suas notas)</string>
+    <string name="keys_access_db_subtitle">Chave do cofre + senha do cofre</string>
+    <string name="keys_access_db_body">Criptografam e descriptografam as próprias notas neste dispositivo, em backups (.enc) e durante o armazenamento ou transmissão.</string>
+    <string name="keys_access_db_req_title">O que é necessário para descriptografar o banco de dados</string>
+    <string name="keys_access_db_req_archive">O arquivo criptografado do banco de dados (arquivo .enc ou dados sincronizados do servidor ou da nuvem).</string>
+    <string name="keys_access_db_req_key">A chave do cofre (KAPSULA-ENC-1-... protegida por senha, ou KAPSULA-1-... se nenhuma senha foi definida).</string>
+    <string name="keys_access_db_req_password">A senha do cofre (se a chave estiver protegida como KAPSULA-ENC-1-...; ao importar um .enc criptografado com outra senha, o app a solicitará).</string>
+    <string name="keys_access_db_not_needed_title">NÃO são necessários</string>
+    <string name="keys_access_db_not_needed_body">PIN do app, biometria, senha da nuvem e token do servidor. Eles NÃO descriptografam o banco de dados.</string>
+    <string name="keys_access_db_warning">Aviso: se a chave do cofre ou a senha dela for perdida, é impossível descriptografar suas notas, mesmo por um servidor ou pela nuvem.</string>
+    <string name="keys_access_sync_title">Sincronização (escolha um ou ambos)</string>
+    <string name="keys_access_sync_subtitle">Apenas acesso de conexão e conta</string>
+    <string name="keys_access_cloud_title">Nuvem</string>
+    <string name="keys_access_cloud_body">E-mail + senha dão acesso apenas à sua conta na nuvem. Esta é uma senha DIFERENTE da senha do cofre.</string>
+    <string name="keys_access_server_title">Meu servidor</string>
+    <string name="keys_access_server_body">O token do servidor concede apenas permissão para conectar ao seu servidor próprio.</string>
+    <string name="keys_access_main_rule_title">Regra principal</string>
+    <string name="keys_access_main_rule_body">Servidor e nuvem sempre veem apenas um arquivo criptografado. Sem a chave do cofre e sua senha, ninguém pode ler suas notas.</string>
 </resources>

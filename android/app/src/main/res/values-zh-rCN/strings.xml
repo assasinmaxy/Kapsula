@@ -530,4 +530,39 @@
     <string name="delete_selected_cd">删除所选</string>
     <string name="moved_items_count">已移动 %1$d 项</string>
     <string name="deleted_items_count">已删除 %1$d 项</string>
+
+    <!-- v1.18.0 -->
+    <string name="pin_short_warning">允许少于 6 位数字（最少 4 位），但为了更高的安全性，建议使用 8 位及以上数字。</string>
+    <string name="allow_checklist_toggle_in_preview_title">在阅读模式中切换复选框</string>
+    <string name="allow_checklist_toggle_in_preview_desc">允许在不进入编辑模式的情况下勾选或取消清单项</string>
+    <string name="about_github_server">GitHub 上的自建服务器</string>
+
+    <!-- 密钥与访问权限 -->
+    <string name="keys_access_title">密钥与访问权限</string>
+    <string name="keys_access_menu_desc">PIN 码、保险库密钥、密码、云端和服务器的工作方式</string>
+    <string name="keys_access_cloud_hint">密钥与云端密码的工作方式</string>
+    <string name="keys_access_server_hint">密钥与服务器令牌的工作方式</string>
+    <string name="keys_access_intro">Kapsula 中的每项凭据都有各自独立的作用。了解各自解锁的内容可避免丢失笔记访问权限。</string>
+    <string name="keys_access_app_title">应用（仅限本机）</string>
+    <string name="keys_access_app_subtitle">PIN 码 / 生物识别</string>
+    <string name="keys_access_app_body">仅用于在本设备上解锁应用。不会加密数据库，也不会用于其他设备或备份。</string>
+    <string name="keys_access_app_forgot">如果忘记：PIN 码本身无法解密笔记。请重新安装应用，并使用保险库密钥和保险库密码恢复（前提是有备份或同步）。</string>
+    <string name="keys_access_db_title">数据库（您的笔记）</string>
+    <string name="keys_access_db_subtitle">保险库密钥 + 保险库密码</string>
+    <string name="keys_access_db_body">用于在本设备、备份文件 (.enc) 以及存储和传输过程中加密和解密笔记内容本身。</string>
+    <string name="keys_access_db_req_title">解密数据库所需内容</string>
+    <string name="keys_access_db_req_archive">加密的数据库归档（.enc 文件，或从服务器或云端同步的数据）。</string>
+    <string name="keys_access_db_req_key">保险库密钥（如受密码保护则为 KAPSULA-ENC-1-...，如未设置密码则为 KAPSULA-1-...）。</string>
+    <string name="keys_access_db_req_password">保险库密码（如果密钥受保护为 KAPSULA-ENC-1-...；导入使用其他密码加密的 .enc 文件时，应用会要求输入）。</string>
+    <string name="keys_access_db_not_needed_title">不需要</string>
+    <string name="keys_access_db_not_needed_body">应用 PIN 码、生物识别、云端密码和服务器令牌。它们都不会用于解密数据库。</string>
+    <string name="keys_access_db_warning">警告：如果丢失保险库密钥或其密码，即使通过服务器或云端也无法解密您的笔记。</string>
+    <string name="keys_access_sync_title">同步（可选择其中之一或两者）</string>
+    <string name="keys_access_sync_subtitle">仅用于连接与账号访问</string>
+    <string name="keys_access_cloud_title">云端</string>
+    <string name="keys_access_cloud_body">邮箱 + 密码仅用于访问您的云端账号。这与保险库密码是不同的密码。</string>
+    <string name="keys_access_server_title">我的服务器</string>
+    <string name="keys_access_server_body">服务器令牌仅用于授予连接至您自建服务器的权限。</string>
+    <string name="keys_access_main_rule_title">核心原则</string>
+    <string name="keys_access_main_rule_body">服务器和云端看到的始终只是加密后的归档。没有保险库密钥及其密码，任何人都无法阅读您的笔记。</string>
 </resources>

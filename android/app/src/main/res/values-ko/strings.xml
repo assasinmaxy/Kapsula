@@ -530,4 +530,39 @@
     <string name="delete_selected_cd">선택 항목 삭제</string>
     <string name="moved_items_count">%1$d개 항목 이동됨</string>
     <string name="deleted_items_count">%1$d개 항목 삭제됨</string>
+
+    <!-- v1.18.0 -->
+    <string name="pin_short_warning">6자리 미만도 허용되지만(최소 4자리), 더 높은 보안을 위해 8자리 이상을 권장합니다.</string>
+    <string name="allow_checklist_toggle_in_preview_title">보기 모드에서 체크박스 전환</string>
+    <string name="allow_checklist_toggle_in_preview_desc">편집 모드로 들어가지 않고 체크리스트 항목을 체크하거나 해제할 수 있습니다</string>
+    <string name="about_github_server">GitHub의 셀프 호스팅 서버</string>
+
+    <!-- 키 및 액세스 -->
+    <string name="keys_access_title">키 및 액세스</string>
+    <string name="keys_access_menu_desc">PIN, 저장소 키, 비밀번호, 클라우드 및 서버 작동 방식</string>
+    <string name="keys_access_cloud_hint">키와 클라우드 비밀번호 작동 방식</string>
+    <string name="keys_access_server_hint">키와 서버 토큰 작동 방식</string>
+    <string name="keys_access_intro">Kapsula의 각 비밀 정보는 서로 다른 역할을 합니다. 무엇이 무엇을 잠금 해제하는지 알면 노트에 대한 액세스를 잃지 않을 수 있습니다.</string>
+    <string name="keys_access_app_title">앱 (이 휴대폰 전용)</string>
+    <string name="keys_access_app_subtitle">PIN 코드 / 생체 인증</string>
+    <string name="keys_access_app_body">이 기기에서 앱 잠금만 해제합니다. 데이터베이스를 암호화하지 않으며 다른 기기나 백업에서는 사용되지 않습니다.</string>
+    <string name="keys_access_app_forgot">잊어버린 경우: PIN만으로는 노트를 복호화할 수 없습니다. 앱을 다시 설치한 뒤 저장소 키와 저장소 비밀번호를 사용하여 복원하세요(백업 또는 동기화된 경우).</string>
+    <string name="keys_access_db_title">데이터베이스 (내 노트)</string>
+    <string name="keys_access_db_subtitle">저장소 키 + 저장소 비밀번호</string>
+    <string name="keys_access_db_body">이 기기, 백업(.enc) 및 저장·전송 중에 노트 자체를 암호화하고 복호화합니다.</string>
+    <string name="keys_access_db_req_title">데이터베이스 복호화에 필요한 항목</string>
+    <string name="keys_access_db_req_archive">암호화된 데이터베이스 아카이브(.enc 파일 또는 서버/클라우드에서 동기화된 데이터).</string>
+    <string name="keys_access_db_req_key">저장소 키(비밀번호로 보호된 경우 KAPSULA-ENC-1-..., 비밀번호를 설정하지 않은 경우 KAPSULA-1-...).</string>
+    <string name="keys_access_db_req_password">저장소 비밀번호(키가 KAPSULA-ENC-1-...로 보호된 경우. 다른 비밀번호로 암호화된 .enc 파일을 가져올 때는 앱이 비밀번호를 요청합니다).</string>
+    <string name="keys_access_db_not_needed_title">필요하지 않은 항목</string>
+    <string name="keys_access_db_not_needed_body">앱 PIN, 생체 인증, 클라우드 비밀번호 및 서버 토큰. 이들은 데이터베이스를 복호화하지 않습니다.</string>
+    <string name="keys_access_db_warning">경고: 저장소 키 또는 비밀번호를 분실하면 서버나 클라우드를 통해서도 노트를 복호화할 수 없습니다.</string>
+    <string name="keys_access_sync_title">동기화 (하나 또는 둘 다 선택)</string>
+    <string name="keys_access_sync_subtitle">연결 및 계정 액세스 전용</string>
+    <string name="keys_access_cloud_title">클라우드</string>
+    <string name="keys_access_cloud_body">이메일 + 비밀번호는 클라우드 계정에 대한 액세스만 제공합니다. 저장소 비밀번호와는 다른 별도의 비밀번호입니다.</string>
+    <string name="keys_access_server_title">내 서버</string>
+    <string name="keys_access_server_body">서버 토큰은 셀프 호스팅 서버에 연결할 권한만 부여합니다.</string>
+    <string name="keys_access_main_rule_title">핵심 규칙</string>
+    <string name="keys_access_main_rule_body">서버와 클라우드는 항상 암호화된 아카이브만 볼 수 있습니다. 저장소 키와 비밀번호 없이는 아무도 노트를 읽을 수 없습니다.</string>
 </resources>

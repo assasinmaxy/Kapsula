@@ -58,6 +58,7 @@
     <string name="pin_label">PIN code (at least 4 digits)</string>
     <string name="pin_repeat_label">Repeat PIN code</string>
     <string name="pin_too_short">PIN must be at least 4 characters</string>
+    <string name="pin_short_warning">Fewer than 6 digits is allowed (minimum 4), though 8+ digits is recommended for better security.</string>
     <string name="pin_mismatch">PIN codes do not match</string>
     <string name="finish">Finish</string>
     <string name="unlock_subtitle">Enter your PIN code or use fingerprint</string>
@@ -197,6 +198,8 @@
     <string name="biometry_only_confirm_title">Confirm biometry-only unlock</string>
     <string name="biometry_only_confirm_subtitle">Verify your biometrics to disable PIN unlock</string>
     <string name="backup_limit_label">Max hidden backups per note (1–50)</string>
+    <string name="allow_checklist_toggle_in_preview_title">Toggle checkboxes in view mode</string>
+    <string name="allow_checklist_toggle_in_preview_desc">Allow checking and unchecking checklist items without entering edit mode</string>
     <string name="vault_password_section">Vault &amp; backup password (OpenSSL)</string>
     <string name="vault_password_status_set">Password is set. Both your key and this password are required to decrypt the database archive (two-layer OpenSSL AES-256-CBC + PBKDF2-SHA256).</string>
     <string name="vault_password_status_unset">Password is not set. Set a password so the archive cannot be decrypted without it.</string>
@@ -474,6 +477,7 @@
     <string name="about_hint">You can download Kapsula from GitHub</string>
     <string name="about_github_project">Project on GitHub</string>
     <string name="about_github_releases">All releases</string>
+    <string name="about_github_server">Self-hosted server on GitHub</string>
     <string name="about_open_link_failed">Could not open link</string>
     <string name="show_password">Show password</string>
     <string name="hide_password">Hide password</string>
@@ -530,4 +534,33 @@
     <string name="delete_selected_cd">Delete selected</string>
     <string name="moved_items_count">Moved %1$d items</string>
     <string name="deleted_items_count">Deleted %1$d items</string>
+
+    <!-- Keys & Access -->
+    <string name="keys_access_title">Keys &amp; access</string>
+    <string name="keys_access_menu_desc">How PIN, vault key, password, cloud, and server work</string>
+    <string name="keys_access_cloud_hint">How keys and cloud password work</string>
+    <string name="keys_access_server_hint">How keys and server token work</string>
+    <string name="keys_access_intro">Each secret in Kapsula has a separate role. Knowing what unlocks what prevents losing access to your notes.</string>
+    <string name="keys_access_app_title">App (this phone only)</string>
+    <string name="keys_access_app_subtitle">PIN code / biometrics</string>
+    <string name="keys_access_app_body">Only unlocks the app on this device. It does NOT encrypt the database and is not used on other devices or in backups.</string>
+    <string name="keys_access_app_forgot">If forgotten: the PIN cannot decrypt notes on its own. Reinstall the app and restore your vault using your vault key and vault password (if your notes are backed up or synced).</string>
+    <string name="keys_access_db_title">Database (your notes)</string>
+    <string name="keys_access_db_subtitle">Vault key + vault password</string>
+    <string name="keys_access_db_body">Encrypt and decrypt the notes themselves on this device, in backups (.enc), and in storage or transit.</string>
+    <string name="keys_access_db_req_title">What is required to decrypt the database</string>
+    <string name="keys_access_db_req_archive">The encrypted database archive (.enc file, or synced data from server or cloud).</string>
+    <string name="keys_access_db_req_key">The vault key (KAPSULA-ENC-1-... if password-protected, or KAPSULA-1-... if no password was set).</string>
+    <string name="keys_access_db_req_password">The vault password (if the key is protected as KAPSULA-ENC-1-...; when importing a .enc archive encrypted with a different password, the app asks for it).</string>
+    <string name="keys_access_db_not_needed_title">NOT needed</string>
+    <string name="keys_access_db_not_needed_body">App PIN, biometrics, cloud password, and server token. They do NOT decrypt the database.</string>
+    <string name="keys_access_db_warning">Warning: if the vault key or its password is lost, decrypting your notes is impossible, even through a server or cloud.</string>
+    <string name="keys_access_sync_title">Sync (choose one or both)</string>
+    <string name="keys_access_sync_subtitle">Connection and account access only</string>
+    <string name="keys_access_cloud_title">Cloud</string>
+    <string name="keys_access_cloud_body">Email + password only grant access to your cloud account. This is a DIFFERENT password from the vault password.</string>
+    <string name="keys_access_server_title">My server</string>
+    <string name="keys_access_server_body">Server token only grants permission to connect to your self-hosted server.</string>
+    <string name="keys_access_main_rule_title">Main rule</string>
+    <string name="keys_access_main_rule_body">Server and cloud only ever see an encrypted archive. Without the vault key and its password, nobody can read your notes.</string>
 </resources>

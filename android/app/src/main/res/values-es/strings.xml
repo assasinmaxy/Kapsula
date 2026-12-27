@@ -530,4 +530,39 @@
     <string name="delete_selected_cd">Eliminar seleccionados</string>
     <string name="moved_items_count">%1$d elementos movidos</string>
     <string name="deleted_items_count">%1$d elementos eliminados</string>
+
+    <!-- v1.18.0 -->
+    <string name="pin_short_warning">Se permiten menos de 6 dígitos (mínimo 4), aunque se recomiendan 8+ dígitos para mayor seguridad.</string>
+    <string name="allow_checklist_toggle_in_preview_title">Marcar casillas en modo de vista</string>
+    <string name="allow_checklist_toggle_in_preview_desc">Permite marcar y desmarcar elementos de la lista sin entrar al modo de edición</string>
+    <string name="about_github_server">Servidor propio en GitHub</string>
+
+    <!-- Claves y acceso -->
+    <string name="keys_access_title">Claves y acceso</string>
+    <string name="keys_access_menu_desc">Cómo funcionan el PIN, la clave, la contraseña, la nube y el servidor</string>
+    <string name="keys_access_cloud_hint">Cómo funcionan las claves y la contraseña de la nube</string>
+    <string name="keys_access_server_hint">Cómo funcionan las claves y el token del servidor</string>
+    <string name="keys_access_intro">Cada secreto en Kapsula cumple una función distinta. Saber qué desbloquea cada cosa evita perder el acceso a tus notas.</string>
+    <string name="keys_access_app_title">App (solo este teléfono)</string>
+    <string name="keys_access_app_subtitle">Código PIN / biometría</string>
+    <string name="keys_access_app_body">Solo desbloquea la app en este dispositivo. NO cifra la base de datos y no se usa en otros dispositivos ni en copias de seguridad.</string>
+    <string name="keys_access_app_forgot">Si lo olvidas: el PIN no puede descifrar notas por sí solo. Reinstala la app y restaura tu bóveda con la clave de la bóveda y su contraseña (si tienes copia o sincronización).</string>
+    <string name="keys_access_db_title">Base de datos (tus notas)</string>
+    <string name="keys_access_db_subtitle">Clave de bóveda + contraseña de bóveda</string>
+    <string name="keys_access_db_body">Cifran y descifran las notas en este dispositivo, en copias de seguridad (.enc) y durante el almacenamiento o transferencia.</string>
+    <string name="keys_access_db_req_title">Qué se necesita para descifrar la base de datos</string>
+    <string name="keys_access_db_req_archive">El archivo cifrado de la base de datos (archivo .enc o datos sincronizados desde el servidor o la nube).</string>
+    <string name="keys_access_db_req_key">La clave de la bóveda (KAPSULA-ENC-1-... si está protegida con contraseña, o KAPSULA-1-... si no se definió contraseña).</string>
+    <string name="keys_access_db_req_password">La contraseña de la bóveda (si la clave está protegida como KAPSULA-ENC-1-...; al importar un .enc cifrado con otra contraseña, la app la solicitará).</string>
+    <string name="keys_access_db_not_needed_title">NO es necesario</string>
+    <string name="keys_access_db_not_needed_body">El PIN de la app, la biometría, la contraseña de la nube y el token del servidor. Ninguno descifra la base de datos.</string>
+    <string name="keys_access_db_warning">Advertencia: si pierdes la clave de la bóveda o su contraseña, es imposible descifrar tus notas, incluso mediante un servidor o la nube.</string>
+    <string name="keys_access_sync_title">Sincronización (elige una o ambas)</string>
+    <string name="keys_access_sync_subtitle">Solo acceso de conexión y cuenta</string>
+    <string name="keys_access_cloud_title">Nube</string>
+    <string name="keys_access_cloud_body">Correo + contraseña solo dan acceso a tu cuenta en la nube. Es una contraseña DISTINTA de la contraseña de la bóveda.</string>
+    <string name="keys_access_server_title">Mi servidor</string>
+    <string name="keys_access_server_body">El token del servidor solo da permiso para conectarse a tu servidor propio.</string>
+    <string name="keys_access_main_rule_title">Regla principal</string>
+    <string name="keys_access_main_rule_body">Tanto el servidor como la nube solo ven un archivo cifrado. Sin la clave de la bóveda y su contraseña, nadie puede leer tus notas.</string>
 </resources>

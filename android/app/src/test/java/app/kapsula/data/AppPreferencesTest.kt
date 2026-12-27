@@ -117,4 +117,19 @@ class AppPreferencesTest {
         // Reset default locale for other tests
         Locale.setDefault(Locale.ENGLISH)
     }
+
+    @Test
+    fun allowChecklistToggleInPreviewDefaultsTrueAndPersists() {
+        assertTrue(AppPreferences.getAllowChecklistToggleInPreview(context))
+        assertTrue(AppPreferences.refreshAllowChecklistToggleInPreview(context))
+        assertTrue(AppPreferences.allowChecklistToggleInPreviewFlow.value)
+
+        AppPreferences.setAllowChecklistToggleInPreview(context, false)
+        assertFalse(AppPreferences.getAllowChecklistToggleInPreview(context))
+        assertFalse(AppPreferences.allowChecklistToggleInPreviewFlow.value)
+
+        AppPreferences.setAllowChecklistToggleInPreview(context, true)
+        assertTrue(AppPreferences.getAllowChecklistToggleInPreview(context))
+        assertTrue(AppPreferences.allowChecklistToggleInPreviewFlow.value)
+    }
 }

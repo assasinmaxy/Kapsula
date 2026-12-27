@@ -248,4 +248,21 @@ class LockScreenLogicTest {
             )
         )
     }
+
+    @Test
+    fun shouldShowShortPinWarningWarnsOnlyForLengthsFourAndFive() {
+        assertFalse(shouldShowShortPinWarning(""))
+        assertFalse(shouldShowShortPinWarning("1"))
+        assertFalse(shouldShowShortPinWarning("12"))
+        assertFalse(shouldShowShortPinWarning("123"))
+        assertTrue(shouldShowShortPinWarning("1234"))
+        assertTrue(shouldShowShortPinWarning("12345"))
+        assertFalse(shouldShowShortPinWarning("123456"))
+        assertFalse(shouldShowShortPinWarning("12345678"))
+    }
+
+    @Test
+    fun pinVerifyDelayIsAtLeast1000Ms() {
+        assertTrue(PIN_VERIFY_DELAY_MS >= 1_000L)
+    }
 }
