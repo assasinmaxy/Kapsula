@@ -563,4 +563,11 @@
     <string name="keys_access_server_body">Server token only grants permission to connect to your self-hosted server.</string>
     <string name="keys_access_main_rule_title">Main rule</string>
     <string name="keys_access_main_rule_body">Server and cloud only ever see an encrypted archive. Without the vault key and its password, nobody can read your notes.</string>
+    <string name="keys_access_pill_pin">PIN / Biometrics</string>
+    <string name="keys_access_pill_unlock">App unlock</string>
+    <string name="keys_access_pill_vault_key">Vault key</string>
+    <string name="keys_access_pill_vault_password">Vault password</string>
+    <string name="keys_access_pill_notes">Notes</string>
+    <string name="keys_access_pill_cloud_auth">Email + Password</string>
+    <string name="keys_access_pill_server_token">Server token</string>
 </resources>

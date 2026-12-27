@@ -565,4 +565,11 @@
     <string name="keys_access_server_body">Le jeton serveur donne uniquement l’autorisation de se connecter à votre serveur auto-hébergé.</string>
     <string name="keys_access_main_rule_title">Règle principale</string>
     <string name="keys_access_main_rule_body">Le serveur et le cloud ne voient jamais qu’une archive chiffrée. Sans la clé du coffre et son mot de passe, personne ne peut lire vos notes.</string>
+    <string name="keys_access_pill_pin">PIN / Biométrie</string>
+    <string name="keys_access_pill_unlock">Déverrouillage</string>
+    <string name="keys_access_pill_vault_key">Clé du coffre</string>
+    <string name="keys_access_pill_vault_password">Mot de passe du coffre</string>
+    <string name="keys_access_pill_notes">Notes</string>
+    <string name="keys_access_pill_cloud_auth">E-mail + Mot de passe</string>
+    <string name="keys_access_pill_server_token">Jeton serveur</string>
 </resources>

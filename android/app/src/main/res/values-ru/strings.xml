@@ -567,4 +567,11 @@
     <string name="keys_access_server_body">Токен сервера даёт только разрешение на подключение к вашему личному серверу.</string>
     <string name="keys_access_main_rule_title">Главное правило</string>
     <string name="keys_access_main_rule_body">Сервер и облако видят только зашифрованный архив. Без ключа хранилища и его пароля никто не сможет прочитать ваши заметки.</string>
+    <string name="keys_access_pill_pin">PIN / Биометрия</string>
+    <string name="keys_access_pill_unlock">Вход в приложение</string>
+    <string name="keys_access_pill_vault_key">Ключ хранилища</string>
+    <string name="keys_access_pill_vault_password">Пароль хранилища</string>
+    <string name="keys_access_pill_notes">Заметки</string>
+    <string name="keys_access_pill_cloud_auth">Email + Пароль</string>
+    <string name="keys_access_pill_server_token">Токен сервера</string>
 </resources>

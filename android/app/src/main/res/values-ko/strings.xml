@@ -565,4 +565,11 @@
     <string name="keys_access_server_body">서버 토큰은 셀프 호스팅 서버에 연결할 권한만 부여합니다.</string>
     <string name="keys_access_main_rule_title">핵심 규칙</string>
     <string name="keys_access_main_rule_body">서버와 클라우드는 항상 암호화된 아카이브만 볼 수 있습니다. 저장소 키와 비밀번호 없이는 아무도 노트를 읽을 수 없습니다.</string>
+    <string name="keys_access_pill_pin">PIN / 생체 인증</string>
+    <string name="keys_access_pill_unlock">앱 잠금 해제</string>
+    <string name="keys_access_pill_vault_key">저장소 키</string>
+    <string name="keys_access_pill_vault_password">저장소 비밀번호</string>
+    <string name="keys_access_pill_notes">노트</string>
+    <string name="keys_access_pill_cloud_auth">이메일 + 비밀번호</string>
+    <string name="keys_access_pill_server_token">서버 토큰</string>
 </resources>

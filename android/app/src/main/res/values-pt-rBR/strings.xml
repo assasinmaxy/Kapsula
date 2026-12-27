@@ -565,4 +565,11 @@
     <string name="keys_access_server_body">O token do servidor concede apenas permissão para conectar ao seu servidor próprio.</string>
     <string name="keys_access_main_rule_title">Regra principal</string>
     <string name="keys_access_main_rule_body">Servidor e nuvem sempre veem apenas um arquivo criptografado. Sem a chave do cofre e sua senha, ninguém pode ler suas notas.</string>
+    <string name="keys_access_pill_pin">PIN / Biometria</string>
+    <string name="keys_access_pill_unlock">Desbloqueio do app</string>
+    <string name="keys_access_pill_vault_key">Chave do cofre</string>
+    <string name="keys_access_pill_vault_password">Senha do cofre</string>
+    <string name="keys_access_pill_notes">Notas</string>
+    <string name="keys_access_pill_cloud_auth">E-mail + Senha</string>
+    <string name="keys_access_pill_server_token">Token do servidor</string>
 </resources>

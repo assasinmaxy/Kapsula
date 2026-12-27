@@ -565,4 +565,11 @@
     <string name="keys_access_server_body">El token del servidor solo da permiso para conectarse a tu servidor propio.</string>
     <string name="keys_access_main_rule_title">Regla principal</string>
     <string name="keys_access_main_rule_body">Tanto el servidor como la nube solo ven un archivo cifrado. Sin la clave de la bóveda y su contraseña, nadie puede leer tus notas.</string>
+    <string name="keys_access_pill_pin">PIN / Biometría</string>
+    <string name="keys_access_pill_unlock">Desbloqueo de app</string>
+    <string name="keys_access_pill_vault_key">Clave de bóveda</string>
+    <string name="keys_access_pill_vault_password">Contraseña de bóveda</string>
+    <string name="keys_access_pill_notes">Notas</string>
+    <string name="keys_access_pill_cloud_auth">Correo + Contraseña</string>
+    <string name="keys_access_pill_server_token">Token del servidor</string>
 </resources>

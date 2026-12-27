@@ -565,4 +565,11 @@
     <string name="keys_access_server_body">サーバートークンはセルフホストサーバーへの接続許可のみを与えます。</string>
     <string name="keys_access_main_rule_title">基本ルール</string>
     <string name="keys_access_main_rule_body">サーバーもクラウドも暗号化されたアーカイブしか見ることができません。ボールト鍵とそのパスワードがなければ、誰もノートを読むことはできません。</string>
+    <string name="keys_access_pill_pin">PIN / 生体認証</string>
+    <string name="keys_access_pill_unlock">アプリロック解除</string>
+    <string name="keys_access_pill_vault_key">ボールト鍵</string>
+    <string name="keys_access_pill_vault_password">ボールトパスワード</string>
+    <string name="keys_access_pill_notes">ノート</string>
+    <string name="keys_access_pill_cloud_auth">メール + パスワード</string>
+    <string name="keys_access_pill_server_token">サーバートークン</string>
 </resources>

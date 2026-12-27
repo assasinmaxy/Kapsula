@@ -565,4 +565,11 @@
     <string name="keys_access_server_body">Das Server-Token erteilt nur die Berechtigung zur Verbindung mit deinem selbstgehosteten Server.</string>
     <string name="keys_access_main_rule_title">Grundregel</string>
     <string name="keys_access_main_rule_body">Server und Cloud sehen immer nur ein verschlüsseltes Archiv. Ohne Tresor-Schlüssel und sein Passwort kann niemand deine Notizen lesen.</string>
+    <string name="keys_access_pill_pin">PIN / Biometrie</string>
+    <string name="keys_access_pill_unlock">App-Entsperrung</string>
+    <string name="keys_access_pill_vault_key">Tresor-Schlüssel</string>
+    <string name="keys_access_pill_vault_password">Tresor-Passwort</string>
+    <string name="keys_access_pill_notes">Notizen</string>
+    <string name="keys_access_pill_cloud_auth">E-Mail + Passwort</string>
+    <string name="keys_access_pill_server_token">Server-Token</string>
 </resources>
