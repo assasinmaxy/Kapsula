@@ -94,6 +94,10 @@ const val KAPSULA_SERVER_GITHUB_URL = "https://github.com/assasinmaxy/Kapsula-se
 
 internal const val BIOMETRY_ONLY_SWITCH_TAG = "biometry_only_switch"
 internal const val BACKUPS_PREVIEW_CHECKBOX_SWITCH_TAG = "backups_preview_checkbox_switch"
+internal const val BACKUPS_LIMIT_CARD_TAG = "backups_limit_card"
+internal const val BACKUPS_CHECKLIST_CARD_TAG = "backups_checklist_card"
+internal const val SYNC_NOW_BUTTON_TAG = "sync_now_button"
+internal const val SYNC_STATUS_BANNER_TAG = "sync_status_banner"
 internal const val SERVER_HOST_FIELD_TAG = "server_host_field"
 internal const val SERVER_PORT_FIELD_TAG = "server_port_field"
 internal const val SERVER_TOKEN_FIELD_TAG = "server_token_field"
@@ -384,6 +388,45 @@ internal fun SyncSettingsSection(
     ) {
         Spacer(Modifier.height(KapsulaDimens.space2))
         SettingsSectionBlock(stringResource(R.string.sync_section_title)) {
+            OutlinedButton(
+                enabled = !busy && crypto.isSyncConfigured(),
+                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                contentPadding = KapsulaButtonContentPadding,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = KapsulaDimens.touchTarget)
+                    .testTag(SYNC_NOW_BUTTON_TAG),
+                onClick = {
+                    onBusyChange(true)
+                    onConnectionStatusChange(null)
+                    scope.launch {
+                        repo.syncNow()
+                            .onSuccess {
+                                onConnectionStatusChange(context.getString(R.string.sync_completed))
+                            }
+                            .onFailure {
+                                onConnectionStatusChange(context.getString(R.string.error_prefix, it.message ?: ""))
+                            }
+                        onBusyChange(false)
+                    }
+                }
+            ) {
+                ButtonLabel(stringResource(R.string.sync_now_button))
+            }
+            if (connectionStatus != null) {
+                Spacer(Modifier.height(KapsulaDimens.space2))
+                StatusBanner(
+                    text = connectionStatus,
+                    modifier = Modifier.testTag(SYNC_STATUS_BANNER_TAG)
+                )
+            }
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            SyncStatusSummary(
+                syncStatus = syncStatus,
+                unsyncedCount = unsyncedCount,
+                modifier = Modifier.padding(horizontal = KapsulaDimens.space1)
+            )
+            Spacer(Modifier.height(KapsulaDimens.space2))
             Text(
                 stringResource(R.string.sync_section_desc),
                 style = MaterialTheme.typography.bodySmall,
@@ -425,16 +468,6 @@ internal fun SyncSettingsSection(
                     }
                 }
             )
-            Spacer(Modifier.height(KapsulaDimens.space2))
-            SyncStatusSummary(
-                syncStatus = syncStatus,
-                unsyncedCount = unsyncedCount,
-                modifier = Modifier.padding(horizontal = KapsulaDimens.space1)
-            )
-            if (connectionStatus != null) {
-                Spacer(Modifier.height(KapsulaDimens.space2))
-                StatusBanner(text = connectionStatus)
-            }
             if (crypto.isSyncConfigured() && !ignoringBatteryOpt) {
                 Spacer(Modifier.height(KapsulaDimens.space2))
                 BatteryOptimizationCard(
@@ -445,31 +478,10 @@ internal fun SyncSettingsSection(
             }
             Spacer(Modifier.height(KapsulaDimens.space2))
             OutlinedButton(
-                enabled = !busy && crypto.isSyncConfigured(),
-                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
-                onClick = {
-                    onBusyChange(true)
-                    onConnectionStatusChange(null)
-                    scope.launch {
-                        repo.syncNow()
-                            .onSuccess {
-                                onConnectionStatusChange(context.getString(R.string.sync_completed))
-                            }
-                            .onFailure {
-                                onConnectionStatusChange(context.getString(R.string.error_prefix, it.message ?: ""))
-                            }
-                        onBusyChange(false)
-                    }
-                }
-            ) {
-                Text(stringResource(R.string.sync_now_button))
-            }
-            Spacer(Modifier.height(KapsulaDimens.space2))
-            OutlinedButton(
                 enabled = !busy,
                 shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                contentPadding = KapsulaButtonContentPadding,
+                modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget),
                 onClick = {
                     onBusyChange(true)
                     onConnectionStatusChange(context.getString(R.string.exporting_db))
@@ -486,19 +498,20 @@ internal fun SyncSettingsSection(
                     }
                 }
             ) {
-                Text(stringResource(R.string.export_encrypted_db_local))
+                ButtonLabel(stringResource(R.string.export_encrypted_db_local))
             }
             Spacer(Modifier.height(KapsulaDimens.space2))
             OutlinedButton(
                 enabled = !busy,
                 shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                contentPadding = KapsulaButtonContentPadding,
+                modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget),
                 onClick = {
                     SecureSession.beginHandoff()
                     onLaunchImportEncryptedDb()
                 }
             ) {
-                Text(stringResource(R.string.import_encrypted_db_local))
+                ButtonLabel(stringResource(R.string.import_encrypted_db_local))
             }
             Spacer(Modifier.height(KapsulaDimens.space2))
             DecryptWithoutAppNote()
@@ -549,17 +562,22 @@ internal fun CloudSyncSettingsScreen(
             onClick = onOpenKeysAndAccess
         )
         Spacer(Modifier.height(KapsulaDimens.space2))
+        val isCloudSignedIn = crypto.cloudDeviceToken.isNotBlank()
         CloudSyncPanel(
             crypto = crypto,
             repo = repo,
             busy = busy,
             onBusyChange = onBusyChange,
             onStatusMessage = onConnectionStatusChange,
-            embedded = false
+            embedded = false,
+            connectionStatus = if (isCloudSignedIn) connectionStatus else null
         )
-        if (connectionStatus != null) {
+        if (!isCloudSignedIn && connectionStatus != null) {
             Spacer(Modifier.height(KapsulaDimens.space2))
-            StatusBanner(text = connectionStatus)
+            StatusBanner(
+                text = connectionStatus,
+                modifier = Modifier.testTag(SYNC_STATUS_BANNER_TAG)
+            )
         }
         Spacer(Modifier.height(KapsulaDimens.space4))
     }
@@ -651,6 +669,56 @@ internal fun SelfHostedSyncSettingsScreen(
             onClick = onOpenKeysAndAccess
         )
         Spacer(Modifier.height(KapsulaDimens.space2))
+        OutlinedButton(
+            enabled = !busy && resolvedServerUrl.isNotBlank(),
+            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+            contentPadding = KapsulaButtonContentPadding,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = KapsulaDimens.touchTarget)
+                .testTag(SYNC_NOW_BUTTON_TAG),
+            onClick = {
+                val builtUrl = resolveAndNormalizeServerUrl() ?: return@OutlinedButton
+                val policyError = repo.serverUrlPolicyError(builtUrl)
+                if (policyError != null) {
+                    onConnectionStatusChange(context.getString(R.string.error_prefix, policyError))
+                    return@OutlinedButton
+                }
+                onBusyChange(true)
+                crypto.selfHostedSyncEnabled = true
+                onSelfHostedSyncEnabledChange(true)
+                crypto.syncEnabled = true
+                onSyncEnabledChange(true)
+                crypto.serverUrl = builtUrl
+                crypto.serverToken = serverToken
+                scope.launch {
+                    repo.syncNow()
+                        .onSuccess {
+                            onConnectionStatusChange(context.getString(R.string.sync_completed))
+                        }
+                        .onFailure {
+                            onConnectionStatusChange(context.getString(R.string.error_prefix, it.message ?: ""))
+                        }
+                    onBusyChange(false)
+                }
+            }
+        ) {
+            ButtonLabel(stringResource(R.string.sync_now_button))
+        }
+        if (connectionStatus != null) {
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            StatusBanner(
+                text = connectionStatus,
+                modifier = Modifier.testTag(SYNC_STATUS_BANNER_TAG)
+            )
+        }
+        Spacer(Modifier.height(KapsulaDimens.space2))
+        SyncStatusSummary(
+            syncStatus = syncStatus,
+            unsyncedCount = unsyncedCount,
+            modifier = Modifier.padding(horizontal = KapsulaDimens.space1)
+        )
+        Spacer(Modifier.height(KapsulaDimens.space2))
         KapsulaCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
@@ -706,20 +774,22 @@ internal fun SelfHostedSyncSettingsScreen(
                     OutlinedButton(
                         enabled = !busy,
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        contentPadding = KapsulaButtonContentPadding,
                         modifier = Modifier
                             .weight(1f)
-                            .height(KapsulaDimens.touchTarget)
+                            .heightIn(min = KapsulaDimens.touchTarget)
                             .testTag(GENERATE_SERVER_TOKEN_BUTTON_TAG),
                         onClick = { onServerTokenChange(generateSecureServerToken()) }
                     ) {
-                        Text(stringResource(R.string.server_token_generate))
+                        ButtonLabel(stringResource(R.string.server_token_generate))
                     }
                     if (serverToken.isNotEmpty()) {
                         OutlinedButton(
                             shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            contentPadding = KapsulaButtonContentPadding,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(KapsulaDimens.touchTarget)
+                                .heightIn(min = KapsulaDimens.touchTarget)
                                 .testTag(COPY_SERVER_TOKEN_BUTTON_TAG),
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -731,7 +801,7 @@ internal fun SelfHostedSyncSettingsScreen(
                                 ).show()
                             }
                         ) {
-                            Text(stringResource(R.string.server_token_copy))
+                            ButtonLabel(stringResource(R.string.server_token_copy))
                         }
                     }
                 }
@@ -743,7 +813,8 @@ internal fun SelfHostedSyncSettingsScreen(
                     OutlinedButton(
                         enabled = !busy,
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        modifier = Modifier.weight(1f).height(KapsulaDimens.touchTarget),
+                        contentPadding = KapsulaButtonContentPadding,
+                        modifier = Modifier.weight(1f).heightIn(min = KapsulaDimens.touchTarget),
                         onClick = {
                             val builtUrl = resolveAndNormalizeServerUrl() ?: return@OutlinedButton
                             scope.launch {
@@ -756,12 +827,13 @@ internal fun SelfHostedSyncSettingsScreen(
                             }
                         }
                     ) {
-                        Text(stringResource(R.string.test_connection))
+                        ButtonLabel(stringResource(R.string.test_connection))
                     }
                     Button(
                         enabled = !busy,
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        modifier = Modifier.weight(1f).height(KapsulaDimens.touchTarget),
+                        contentPadding = KapsulaButtonContentPadding,
+                        modifier = Modifier.weight(1f).heightIn(min = KapsulaDimens.touchTarget),
                         onClick = {
                             val builtUrl = resolveAndNormalizeServerUrl() ?: return@Button
                             val policyError = repo.serverUrlPolicyError(builtUrl)
@@ -785,47 +857,9 @@ internal fun SelfHostedSyncSettingsScreen(
                             ).show()
                         }
                     ) {
-                        Text(stringResource(R.string.save))
+                        ButtonLabel(stringResource(R.string.save))
                     }
                 }
-                Spacer(Modifier.height(KapsulaDimens.space2))
-                OutlinedButton(
-                    enabled = !busy && resolvedServerUrl.isNotBlank(),
-                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                    modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
-                    onClick = {
-                        val builtUrl = resolveAndNormalizeServerUrl() ?: return@OutlinedButton
-                        val policyError = repo.serverUrlPolicyError(builtUrl)
-                        if (policyError != null) {
-                            onConnectionStatusChange(context.getString(R.string.error_prefix, policyError))
-                            return@OutlinedButton
-                        }
-                        onBusyChange(true)
-                        crypto.selfHostedSyncEnabled = true
-                        onSelfHostedSyncEnabledChange(true)
-                        crypto.syncEnabled = true
-                        onSyncEnabledChange(true)
-                        crypto.serverUrl = builtUrl
-                        crypto.serverToken = serverToken
-                        scope.launch {
-                            repo.syncNow()
-                                .onSuccess {
-                                    onConnectionStatusChange(context.getString(R.string.sync_completed))
-                                }
-                                .onFailure {
-                                    onConnectionStatusChange(context.getString(R.string.error_prefix, it.message ?: ""))
-                                }
-                            onBusyChange(false)
-                        }
-                    }
-                ) {
-                    Text(stringResource(R.string.sync_now_button))
-                }
-                SyncStatusSummary(
-                    syncStatus = syncStatus,
-                    unsyncedCount = unsyncedCount,
-                    modifier = Modifier.padding(horizontal = KapsulaDimens.space1)
-                )
                 Spacer(Modifier.height(KapsulaDimens.space2))
                 CollapsibleNote(
                     title = stringResource(R.string.sync_technical_server_title),
@@ -840,7 +874,8 @@ internal fun SelfHostedSyncSettingsScreen(
                     OutlinedButton(
                         enabled = !busy && resolvedServerUrl.isNotBlank(),
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                        contentPadding = KapsulaButtonContentPadding,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget),
                         onClick = {
                             val builtUrl = resolveAndNormalizeServerUrl() ?: return@OutlinedButton
                             onBusyChange(true)
@@ -858,15 +893,11 @@ internal fun SelfHostedSyncSettingsScreen(
                             }
                         }
                     ) {
-                        Text(stringResource(R.string.download_encrypted_db_server))
+                        ButtonLabel(stringResource(R.string.download_encrypted_db_server))
                     }
                     SelfHostedSetupGuideCard()
                 }
             }
-        }
-        if (connectionStatus != null) {
-            Spacer(Modifier.height(KapsulaDimens.space2))
-            StatusBanner(text = connectionStatus)
         }
         Spacer(Modifier.height(KapsulaDimens.space4))
     }
@@ -1009,7 +1040,8 @@ internal fun SecuritySettingsSection(
                     OutlinedButton(
                         enabled = !busy,
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                        contentPadding = KapsulaButtonContentPadding,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget),
                         onClick = {
                             val trimmed = newVaultPassword.trim()
                             when {
@@ -1033,7 +1065,7 @@ internal fun SecuritySettingsSection(
                             }
                         }
                     ) {
-                        Text(stringResource(R.string.save_vault_password))
+                        ButtonLabel(stringResource(R.string.save_vault_password))
                     }
                 }
             }
@@ -1129,9 +1161,10 @@ internal fun SecuritySettingsSection(
                     OutlinedButton(
                         enabled = !busy,
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        contentPadding = KapsulaButtonContentPadding,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(KapsulaDimens.touchTarget)
+                            .heightIn(min = KapsulaDimens.touchTarget)
                             .testTag(SecuritySettingsTestTags.CHANGE_PIN_BUTTON),
                         onClick = {
                             changePinSuccess = false
@@ -1299,9 +1332,10 @@ internal fun SecuritySettingsSection(
                     OutlinedButton(
                         onClick = onToggleShowExportedKey,
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget)
+                        contentPadding = KapsulaButtonContentPadding,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget)
                     ) {
-                        Text(
+                        ButtonLabel(
                             if (showExportedKey) stringResource(R.string.hide_key)
                             else stringResource(R.string.show_key)
                         )
@@ -1320,7 +1354,8 @@ internal fun SecuritySettingsSection(
                         OutlinedButton(
                             enabled = displayedKey.isNotEmpty(),
                             shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                            modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                            contentPadding = KapsulaButtonContentPadding,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget),
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 clipboard?.setPrimaryClip(sensitiveClipData("Kapsula key", displayedKey))
@@ -1331,14 +1366,15 @@ internal fun SecuritySettingsSection(
                                 ).show()
                             }
                         ) {
-                            Text(stringResource(R.string.copy_key))
+                            ButtonLabel(stringResource(R.string.copy_key))
                         }
                     }
                     Spacer(Modifier.height(KapsulaDimens.space2))
                     OutlinedButton(
                         enabled = !busy,
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                        contentPadding = KapsulaButtonContentPadding,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget),
                         onClick = {
                             onBusyChange(true)
                             scope.launch {
@@ -1360,13 +1396,14 @@ internal fun SecuritySettingsSection(
                             }
                         }
                     ) {
-                        Text(stringResource(R.string.export_key_to_file))
+                        ButtonLabel(stringResource(R.string.export_key_to_file))
                     }
                     Spacer(Modifier.height(KapsulaDimens.space2))
                     OutlinedButton(
                         enabled = !busy,
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                        contentPadding = KapsulaButtonContentPadding,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget),
                         onClick = {
                             onBusyChange(true)
                             scope.launch {
@@ -1428,7 +1465,11 @@ internal fun BackupsSettingsSection(
         Spacer(Modifier.height(KapsulaDimens.space2))
 
         SettingsSectionBlock(stringResource(R.string.security_backups_section)) {
-            KapsulaCard(modifier = Modifier.fillMaxWidth()) {
+            KapsulaCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(BACKUPS_LIMIT_CARD_TAG)
+            ) {
                 Column(modifier = Modifier.padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2)) {
                     Spacer(Modifier.height(KapsulaDimens.space1))
                     OutlinedTextField(
@@ -1444,37 +1485,43 @@ internal fun BackupsSettingsSection(
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.height(KapsulaDimens.space2))
-                    HairlineDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .padding(vertical = KapsulaDimens.space1),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.allow_checklist_toggle_in_preview_title),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                            Text(
-                                text = stringResource(R.string.allow_checklist_toggle_in_preview_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(KapsulaDimens.space2))
-                        Switch(
-                            checked = allowChecklistToggleInPreview,
-                            modifier = Modifier.testTag(BACKUPS_PREVIEW_CHECKBOX_SWITCH_TAG),
-                            onCheckedChange = { allowed ->
-                                allowChecklistToggleInPreview = allowed
-                                AppPreferences.setAllowChecklistToggleInPreview(context, allowed)
-                            }
+                    Spacer(Modifier.height(KapsulaDimens.space1))
+                }
+            }
+            Spacer(Modifier.height(KapsulaDimens.space3))
+            KapsulaCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(BACKUPS_CHECKLIST_CARD_TAG)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = KapsulaDimens.space3, vertical = KapsulaDimens.space2),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.allow_checklist_toggle_in_preview_title),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        Text(
+                            text = stringResource(R.string.allow_checklist_toggle_in_preview_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Spacer(Modifier.width(KapsulaDimens.space2))
+                    Switch(
+                        checked = allowChecklistToggleInPreview,
+                        modifier = Modifier.testTag(BACKUPS_PREVIEW_CHECKBOX_SWITCH_TAG),
+                        onCheckedChange = { allowed ->
+                            allowChecklistToggleInPreview = allowed
+                            AppPreferences.setAllowChecklistToggleInPreview(context, allowed)
+                        }
+                    )
                 }
             }
         }

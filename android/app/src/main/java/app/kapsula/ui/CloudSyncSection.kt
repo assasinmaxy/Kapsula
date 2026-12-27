@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -64,7 +65,8 @@ fun CloudSyncPanel(
     busy: Boolean,
     onBusyChange: (Boolean) -> Unit,
     onStatusMessage: (String?) -> Unit,
-    embedded: Boolean = false
+    embedded: Boolean = false,
+    connectionStatus: String? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -105,6 +107,7 @@ fun CloudSyncPanel(
             lastSyncAt = lastSyncAt,
             syncStatus = syncStatus,
             unsyncedCount = unsyncedCount,
+            connectionStatus = connectionStatus,
             busy = busy,
             onSyncNow = {
                 onBusyChange(true)
@@ -190,7 +193,8 @@ fun CloudSyncPanel(
                         Button(
                             enabled = !busy,
                             shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                            modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                            contentPadding = KapsulaButtonContentPadding,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget),
                             onClick = {
                                 if (email.isBlank()) {
                                     onStatusMessage(context.getString(R.string.cloud_enter_email))
@@ -217,7 +221,7 @@ fun CloudSyncPanel(
                                 }
                             }
                         ) {
-                            Text(stringResource(R.string.cloud_sign_in))
+                            ButtonLabel(stringResource(R.string.cloud_sign_in))
                         }
                         Spacer(Modifier.height(KapsulaDimens.space1))
                         Row(
@@ -275,7 +279,8 @@ fun CloudSyncPanel(
                         Button(
                             enabled = !busy,
                             shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                            modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                            contentPadding = KapsulaButtonContentPadding,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget),
                             onClick = {
                                 when {
                                     email.isBlank() -> onStatusMessage(context.getString(R.string.cloud_enter_email))
@@ -328,7 +333,8 @@ fun CloudSyncPanel(
                         Button(
                             enabled = !busy,
                             shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                            modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                            contentPadding = KapsulaButtonContentPadding,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget),
                             onClick = {
                                 if (code.length < 6) {
                                     onStatusMessage(context.getString(R.string.cloud_enter_code))
@@ -355,13 +361,14 @@ fun CloudSyncPanel(
                                 }
                             }
                         ) {
-                            Text(stringResource(R.string.cloud_verify_code))
+                            ButtonLabel(stringResource(R.string.cloud_verify_code))
                         }
                         Spacer(Modifier.height(KapsulaDimens.space2))
                         OutlinedButton(
                             enabled = !busy,
                             shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                            modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                            contentPadding = KapsulaButtonContentPadding,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget),
                             onClick = {
                                 onBusyChange(true)
                                 scope.launch {
@@ -376,7 +383,7 @@ fun CloudSyncPanel(
                                 }
                             }
                         ) {
-                            Text(stringResource(R.string.cloud_resend_code))
+                            ButtonLabel(stringResource(R.string.cloud_resend_code))
                         }
                         TextButton(onClick = {
                             onStatusMessage(null)
@@ -405,7 +412,8 @@ fun CloudSyncPanel(
                         Button(
                             enabled = !busy,
                             shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                            modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                            contentPadding = KapsulaButtonContentPadding,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget),
                             onClick = {
                                 if (email.isBlank()) {
                                     onStatusMessage(context.getString(R.string.cloud_enter_email))
@@ -427,7 +435,7 @@ fun CloudSyncPanel(
                                 }
                             }
                         ) {
-                            Text(stringResource(R.string.cloud_send_code))
+                            ButtonLabel(stringResource(R.string.cloud_send_code))
                         }
                         TextButton(onClick = {
                             onStatusMessage(null)
@@ -463,7 +471,8 @@ fun CloudSyncPanel(
                         Button(
                             enabled = !busy,
                             shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                            modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                            contentPadding = KapsulaButtonContentPadding,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget),
                             onClick = {
                                 when {
                                     code.length < 6 -> onStatusMessage(context.getString(R.string.cloud_enter_code))
@@ -485,7 +494,7 @@ fun CloudSyncPanel(
                                 }
                             }
                         ) {
-                            Text(stringResource(R.string.cloud_reset_password))
+                            ButtonLabel(stringResource(R.string.cloud_reset_password))
                         }
                         TextButton(onClick = {
                             onStatusMessage(null)
@@ -510,7 +519,8 @@ fun CloudAccountCard(
     onSyncNow: () -> Unit,
     onRevokeDevice: (String) -> Unit,
     onLogout: () -> Unit,
-    embedded: Boolean = false
+    embedded: Boolean = false,
+    connectionStatus: String? = null
 ) {
     val displayEmail = account?.email?.ifBlank { emailFallback } ?: emailFallback
     val expiresAt = account?.subscriptionExpiresAt
@@ -556,27 +566,40 @@ fun CloudAccountCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            Button(
+                enabled = !busy,
+                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                contentPadding = KapsulaButtonContentPadding,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = KapsulaDimens.touchTarget)
+                    .testTag(SYNC_NOW_BUTTON_TAG),
+                onClick = onSyncNow
+            ) {
+                ButtonLabel(stringResource(R.string.sync_now_button))
+            }
+            if (connectionStatus != null) {
+                Spacer(Modifier.height(KapsulaDimens.space2))
+                StatusBanner(
+                    text = connectionStatus,
+                    modifier = Modifier.testTag(SYNC_STATUS_BANNER_TAG)
+                )
+            }
+            Spacer(Modifier.height(KapsulaDimens.space2))
             SyncStatusSummary(
                 syncStatus = syncStatus,
                 unsyncedCount = unsyncedCount
             )
             Spacer(Modifier.height(KapsulaDimens.space2))
-            Button(
-                enabled = !busy,
-                shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
-                onClick = onSyncNow
-            ) {
-                Text(stringResource(R.string.sync_now_button))
-            }
-            Spacer(Modifier.height(KapsulaDimens.space2))
             OutlinedButton(
                 enabled = !busy,
                 shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget),
+                contentPadding = KapsulaButtonContentPadding,
+                modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget),
                 onClick = onLogout
             ) {
-                Text(stringResource(R.string.cloud_logout))
+                ButtonLabel(stringResource(R.string.cloud_logout))
             }
             Spacer(Modifier.height(KapsulaDimens.space2))
             CollapsibleNote(
@@ -714,9 +737,10 @@ fun BatteryOptimizationCard(
             OutlinedButton(
                 onClick = onOpenSettings,
                 shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                modifier = Modifier.fillMaxWidth().height(KapsulaDimens.touchTarget)
+                contentPadding = KapsulaButtonContentPadding,
+                modifier = Modifier.fillMaxWidth().heightIn(min = KapsulaDimens.touchTarget)
             ) {
-                Text(stringResource(R.string.battery_opt_action))
+                ButtonLabel(stringResource(R.string.battery_opt_action))
             }
         }
     }

@@ -36,7 +36,7 @@
     <string name="create_key_continue">Generate protected key</string>
     <string name="legacy_key_set_password_hint">This key is not password-protected yet. Set a password to protect your archive.</string>
     <string name="key_password_unlock_label">Password for encrypted key</string>
-    <string name="key_password_hint">Protects your exported key and encrypted database backups (OpenSSL AES-256-CBC + PBKDF2).</string>
+    <string name="key_password_hint">Protects your exported key and encrypted database backups.</string>
     <string name="restore_by_key">Restore by key</string>
     <string name="load_key_from_file">Load key from file</string>
     <string name="invalid_key_or_password">Invalid key format or wrong password</string>
@@ -50,7 +50,7 @@
     <string name="key_save_failed">Could not save key: %1$s</string>
     <string name="key_loaded_from_file">Key loaded from file</string>
     <string name="key_backup_email_subject">Kapsula Access Key</string>
-    <string name="key_backup_email_body">Kapsula Access Key\n\nYour key (password-protected):\n%1$s\n\nHow to use:\n1. Copy the entire key line above (starts with KAPSULA-ENC-1-).\n2. In Kapsula, paste this key and enter your password.\n3. Your password is not included here, keep it separately.\n\n---\nFor advanced users (open the database without the app):\n\nSave the key line above to kapsula-key.txt and run:\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
+    <string name="key_backup_email_body">Kapsula Access Key\n\nYour key (password-protected):\n%1$s\n\nHow to use:\n1. Copy the entire key line above (starts with KAPSULA-ENC-1-).\n2. In Kapsula, paste this key and enter your password.\n3. Your password is not included here, keep it separately.\n\n---\nFor advanced users (open the database without the app):\n\nSave the key line above to kapsula-key.enc.txt. Step 1 decrypts KEY using your vault password (PASSWORD). Step 2 decrypts kapsula-vault.enc using the same PASSWORD (outer layer) and KEY (inner layer):\nPASSWORD=\"your_vault_password\"\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\")\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="key_backup_email_body_plain">Kapsula Access Key\n\nYour key:\n%1$s\n\n---\nFor advanced users (open the database without the app):\n\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"%1$s\" -in kapsula-vault.enc -out kapsula-vault.json</string>
     <string name="email_client_not_found">No email app found</string>
     <string name="key_saved_continue">I saved the key, continue</string>
@@ -107,7 +107,7 @@
     <string name="export_note_picker_empty">No notes to export</string>
     <string name="import_file_menu">Import file (.md / .txt)</string>
     <string name="import_folder_menu">Import folder</string>
-    <string name="import_encrypted_db_menu">Import encrypted DB (.enc)</string>
+    <string name="import_encrypted_db_menu">Import encrypted database (.enc)</string>
     <string name="exported_notes_count">Exported notes: %1$d</string>
     <string name="imported_note">Imported: %1$s</string>
     <string name="imported_files_count">Imported files: %1$d</string>
@@ -177,12 +177,12 @@
     <string name="testing_connection">Testing...</string>
     <string name="connection_ok">Connection successful</string>
     <string name="server_settings_saved">Server settings saved</string>
-    <string name="download_encrypted_db_server">Download encrypted DB from server</string>
-    <string name="export_encrypted_db_local">Export encrypted DB (.enc)</string>
-    <string name="import_encrypted_db_local">Import encrypted DB (.enc)</string>
-    <string name="importing_db">Importing encrypted DB...</string>
+    <string name="download_encrypted_db_server">Download encrypted database from server</string>
+    <string name="export_encrypted_db_local">Export encrypted database (.enc)</string>
+    <string name="import_encrypted_db_local">Import encrypted database (.enc)</string>
+    <string name="importing_db">Importing encrypted database...</string>
     <string name="encrypted_db_imported">Database imported: %1$d folders, %2$d notes</string>
-    <string name="import_db_password_dialog_title">Password for encrypted DB</string>
+    <string name="import_db_password_dialog_title">Password for encrypted database</string>
     <string name="import_db_password_dialog_desc">Enter the password used to encrypt this .enc database file (it will be decrypted together with your current key).</string>
     <string name="import_db_password_label">Database password</string>
     <string name="import_action">Import</string>
@@ -200,8 +200,8 @@
     <string name="backup_limit_label">Max hidden backups per note (1–50)</string>
     <string name="allow_checklist_toggle_in_preview_title">Toggle checkboxes in view mode</string>
     <string name="allow_checklist_toggle_in_preview_desc">Allow checking and unchecking checklist items without entering edit mode</string>
-    <string name="vault_password_section">Vault &amp; backup password (OpenSSL)</string>
-    <string name="vault_password_status_set">Password is set. Both your key and this password are required to decrypt the database archive (two-layer OpenSSL AES-256-CBC + PBKDF2-SHA256).</string>
+    <string name="vault_password_section">Vault &amp; backup password</string>
+    <string name="vault_password_status_set">Password is set. Both your key and this password are required to decrypt the database archive.</string>
     <string name="vault_password_status_unset">Password is not set. Set a password so the archive cannot be decrypted without it.</string>
     <string name="new_vault_password_label">New vault password (min. 6 characters)</string>
     <string name="repeat_new_vault_password_label">Repeat new password</string>
@@ -257,12 +257,12 @@
     <string name="err_read_file">Failed to read file</string>
     <string name="imported_note_default">Imported note</string>
     <string name="folder_default_name">Folder</string>
-    <string name="downloading_db">Downloading encrypted DB...</string>
-    <string name="exporting_db">Preparing encrypted DB...</string>
-    <string name="openssl_decrypt_hint">Two-factor decrypt without app (requires BOTH password and key): first decrypt key from kapsula-key.enc.txt, then: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</string>
+    <string name="downloading_db">Downloading encrypted database...</string>
+    <string name="exporting_db">Preparing encrypted database...</string>
+    <string name="openssl_decrypt_hint">Two-factor decrypt without app (requires BOTH vault password and kapsula-key.enc.txt). Step 1 decrypts KEY from kapsula-key.enc.txt with PASSWORD; step 2 decrypts kapsula-vault.enc with PASSWORD (outer layer) and KEY (inner layer): PASSWORD=\"your_vault_password\"; KEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\"); openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="openssl_decrypt_title">Two-factor decrypt without app</string>
-    <string name="openssl_decrypt_desc">Requires BOTH password and key. First decrypt the key from kapsula-key.enc.txt, then run in shell:</string>
-    <string name="openssl_decrypt_command">openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</string>
+    <string name="openssl_decrypt_desc">Requires BOTH your vault password and kapsula-key.enc.txt. Step 1 decrypts the key from kapsula-key.enc.txt using PASSWORD to produce KEY. Step 2 decrypts kapsula-vault.enc using the same PASSWORD (outer layer) and KEY (inner layer) to produce kapsula-vault.json:</string>
+    <string name="openssl_decrypt_command">PASSWORD=\"your_vault_password\"\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\")\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="decrypt_command_copy">Copy command</string>
     <string name="decrypt_command_copied">Command copied to clipboard</string>
     <string name="err_vault_password_required">Vault password is required to encrypt the archive</string>
@@ -450,7 +450,7 @@
 
     <!-- Settings sections & About -->
     <string name="settings_section_sync">Sync</string>
-    <string name="settings_section_sync_desc">Sync mode, cloud, server, encrypted DB</string>
+    <string name="settings_section_sync_desc">Sync mode, cloud, server, encrypted database</string>
     <string name="settings_section_security">Security</string>
     <string name="settings_section_security_desc">Vault password, biometrics, encryption key</string>
     <string name="settings_section_backups">Backups &amp; notes</string>

@@ -8,6 +8,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,8 +51,32 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.kapsula.R
+
+/** Comfortable padding for buttons that may wrap to 2 lines on long locales. */
+val KapsulaButtonContentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+
+/** Reusable button label with safe 2-line wrapping and comfortable line height. */
+@Composable
+fun ButtonLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 2
+) {
+    Text(
+        text = text,
+        modifier = modifier,
+        maxLines = maxLines,
+        softWrap = true,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.labelLarge.copy(lineHeight = 18.sp)
+    )
+}
 
 /** Flat, tonal card with a hairline border. No elevation, no blur. */
 @OptIn(ExperimentalFoundationApi::class)

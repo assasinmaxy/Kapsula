@@ -36,7 +36,7 @@
     <string name="create_key_continue">保護された鍵を生成</string>
     <string name="legacy_key_set_password_hint">この鍵はまだパスワードで保護されていません。アーカイブを保護するためにパスワードを設定してください。</string>
     <string name="key_password_unlock_label">暗号化された鍵のパスワード</string>
-    <string name="key_password_hint">エクスポートした鍵と暗号化されたデータベースのバックアップを保護します（OpenSSL AES-256-CBC + PBKDF2）。</string>
+    <string name="key_password_hint">エクスポートした鍵と暗号化されたデータベースのバックアップを保護します。</string>
     <string name="restore_by_key">鍵で復元</string>
     <string name="load_key_from_file">ファイルから鍵を読み込む</string>
     <string name="invalid_key_or_password">鍵の形式が無効か、パスワードが間違っています</string>
@@ -50,7 +50,7 @@
     <string name="key_save_failed">鍵を保存できませんでした: %1$s</string>
     <string name="key_loaded_from_file">ファイルから鍵を読み込みました</string>
     <string name="key_backup_email_subject">Kapsula アクセスキー</string>
-    <string name="key_backup_email_body">Kapsula アクセスキー\n\nあなたの鍵（パスワードで保護）:\n%1$s\n\n使い方:\n1. 上記の鍵の行全体をコピーします（KAPSULA-ENC-1- で始まります）。\n2. Kapsula でこの鍵を貼り付け、パスワードを入力します。\n3. パスワードはここには含まれていません。別に保管してください。\n\n---\n上級者向け（アプリなしでデータベースを開く）:\n\n上記の鍵の行を kapsula-key.txt に保存して、次のコマンドを実行します:\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</string>
+    <string name="key_backup_email_body">Kapsula アクセスキー\n\nあなたの鍵（パスワードで保護）:\n%1$s\n\n使い方:\n1. 上記の鍵の行全体をコピーします（KAPSULA-ENC-1- で始まります）。\n2. Kapsula でこの鍵を貼り付け、パスワードを入力します。\n3. パスワードはここには含まれていません。別に保管してください。\n\n---\n上級者向け（アプリなしでデータベースを開く）:\n\n上記の鍵の行を kapsula-key.enc.txt に保存します。手順1でボールトのパスワード（PASSWORD）を使って KEY を復号し、手順2で同じ PASSWORD（外側）と KEY（内側）を使って kapsula-vault.enc を復号します:\nPASSWORD=\"your_vault_password\"\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\")\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="key_backup_email_body_plain">Kapsula アクセスキー\n\nあなたの鍵:\n%1$s\n\n---\n上級者向け（アプリなしでデータベースを開く）:\n\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"%1$s" -in kapsula-vault.enc -out kapsula-vault.json</string>
     <string name="email_client_not_found">メールアプリが見つかりません</string>
     <string name="key_saved_continue">鍵を保存しました。続行</string>
@@ -197,8 +197,8 @@
     <string name="biometry_only_confirm_title">生体認証のみのロック解除を確認</string>
     <string name="biometry_only_confirm_subtitle">PIN ロック解除を無効にするには生体認証を確認してください</string>
     <string name="backup_limit_label">ノートごとの非表示バックアップの最大数（1〜50）</string>
-    <string name="vault_password_section">ボールト &amp; バックアップのパスワード（OpenSSL）</string>
-    <string name="vault_password_status_set">パスワードが設定されています。データベースアーカイブを復号するには鍵とこのパスワードの両方が必要です（二層の OpenSSL AES-256-CBC + PBKDF2-SHA256）。</string>
+    <string name="vault_password_section">ボールト &amp; バックアップのパスワード</string>
+    <string name="vault_password_status_set">パスワードが設定されています。データベースアーカイブを復号するには鍵とこのパスワードの両方が必要です。</string>
     <string name="vault_password_status_unset">パスワードが設定されていません。パスワードなしではアーカイブを復号できないように、パスワードを設定してください。</string>
     <string name="new_vault_password_label">新しいボールトのパスワード（6 文字以上）</string>
     <string name="repeat_new_vault_password_label">新しいパスワードをもう一度入力</string>
@@ -256,10 +256,10 @@
     <string name="folder_default_name">フォルダ</string>
     <string name="downloading_db">暗号化データベースをダウンロード中...</string>
     <string name="exporting_db">暗号化データベースを準備中...</string>
-    <string name="openssl_decrypt_hint">アプリなしの二要素復号（パスワードと鍵の両方が必要）: まず kapsula-key.enc.txt から鍵を復号し、次に: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</string>
+    <string name="openssl_decrypt_hint">アプリなしの二要素復号（ボールトのパスワードと kapsula-key.enc.txt の両方が必要）。手順1で PASSWORD を使って kapsula-key.enc.txt から KEY を復号し、手順2で PASSWORD（外側）と KEY（内側）を使って kapsula-vault.enc を復号します: PASSWORD=\"your_vault_password\"; KEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\"); openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="openssl_decrypt_title">アプリなしの二要素復号</string>
-    <string name="openssl_decrypt_desc">パスワードと鍵の両方が必要です。まず kapsula-key.enc.txt から鍵を復号し、次にシェルで次を実行します:</string>
-    <string name="openssl_decrypt_command">openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</string>
+    <string name="openssl_decrypt_desc">ボールトのパスワードと kapsula-key.enc.txt の両方が必要です。手順1では PASSWORD を使って kapsula-key.enc.txt から鍵を復号し KEY を生成します。手順2では同じ PASSWORD（外側の層）と KEY（内側の層）を使って kapsula-vault.enc を復号し kapsula-vault.json を生成します:</string>
+    <string name="openssl_decrypt_command">PASSWORD=\"your_vault_password\"\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\")\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="decrypt_command_copy">コマンドをコピー</string>
     <string name="decrypt_command_copied">コマンドをクリップボードにコピーしました</string>
     <string name="err_vault_password_required">アーカイブを暗号化するにはボールトのパスワードが必要です</string>

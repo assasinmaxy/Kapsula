@@ -130,7 +130,7 @@ class SettingsSectionsTest {
         }
 
         composeRule.onNodeWithText("Security").performClick()
-        composeRule.onNodeWithText("Vault & backup password (OpenSSL)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Vault & backup password").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Unlock with fingerprint").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Show key").performScrollTo().assertIsDisplayed()
 
@@ -479,5 +479,109 @@ class SettingsSectionsTest {
         assertNotNull(primaryClip)
         assertTrue(primaryClip!!.itemCount > 0)
         assertEquals(expectedCommand, primaryClip.getItemAt(0).text.toString())
+    }
+
+    @Test
+    fun syncSettingsScreenPlacesSyncNowButtonAboveStatusBanner() {
+        composeRule.setContent {
+            MaterialTheme {
+                SyncSettingsSection(
+                    crypto = crypto,
+                    repo = repo,
+                    scope = androidx.compose.runtime.rememberCoroutineScope(),
+                    cloudSyncEnabled = false,
+                    onCloudSyncEnabledChange = {},
+                    selfHostedSyncEnabled = false,
+                    onSelfHostedSyncEnabledChange = {},
+                    syncEnabled = false,
+                    onSyncEnabledChange = {},
+                    serverHost = "",
+                    onServerHostChange = {},
+                    serverPort = "",
+                    onServerPortChange = {},
+                    serverToken = "",
+                    onServerTokenChange = {},
+                    connectionStatus = "Sync completed",
+                    onConnectionStatusChange = {},
+                    busy = false,
+                    onBusyChange = {},
+                    onLaunchSaveEncryptedDb = {},
+                    onLaunchImportEncryptedDb = {}
+                )
+            }
+        }
+
+        val buttonBounds = composeRule.onNodeWithTag(SYNC_NOW_BUTTON_TAG)
+            .fetchSemanticsNode().boundsInRoot
+        val statusBounds = composeRule.onNodeWithTag(SYNC_STATUS_BANNER_TAG)
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Expected Sync now button (${buttonBounds.bottom}) above status banner (${statusBounds.top})",
+            buttonBounds.bottom <= statusBounds.top + 4f
+        )
+    }
+
+    @Test
+    fun selfHostedSyncScreenPlacesSyncNowButtonAboveStatusBanner() {
+        composeRule.setContent {
+            MaterialTheme {
+                SelfHostedSyncSettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    scope = androidx.compose.runtime.rememberCoroutineScope(),
+                    selfHostedSyncEnabled = true,
+                    onSelfHostedSyncEnabledChange = {},
+                    syncEnabled = true,
+                    onSyncEnabledChange = {},
+                    serverHost = "notes.example.com",
+                    onServerHostChange = {},
+                    serverPort = "8443",
+                    onServerPortChange = {},
+                    serverToken = "",
+                    onServerTokenChange = {},
+                    connectionStatus = "Sync completed",
+                    onConnectionStatusChange = {},
+                    busy = false,
+                    onBusyChange = {},
+                    onLaunchSaveEncryptedDb = {}
+                )
+            }
+        }
+
+        val buttonBounds = composeRule.onNodeWithTag(SYNC_NOW_BUTTON_TAG)
+            .fetchSemanticsNode().boundsInRoot
+        val statusBounds = composeRule.onNodeWithTag(SYNC_STATUS_BANNER_TAG)
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Expected Sync now button (${buttonBounds.bottom}) above status banner (${statusBounds.top})",
+            buttonBounds.bottom <= statusBounds.top + 4f
+        )
+    }
+
+    @Test
+    fun backupsSettingsSeparatesBackupLimitAndChecklistCards() {
+        composeRule.setContent {
+            MaterialTheme {
+                BackupsSettingsSection(
+                    crypto = crypto,
+                    backupLimit = "10",
+                    onBackupLimitChange = {}
+                )
+            }
+        }
+
+        val limitBounds = composeRule.onNodeWithTag(BACKUPS_LIMIT_CARD_TAG)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val checklistBounds = composeRule.onNodeWithTag(BACKUPS_CHECKLIST_CARD_TAG)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Expected backup limit card (${limitBounds.bottom}) separated above checklist card (${checklistBounds.top})",
+            limitBounds.bottom < checklistBounds.top
+        )
     }
 }

@@ -129,7 +129,7 @@ class ImportExportSubmenuUiTest {
         composeRule.onAllNodesWithText("Export note (.md)").assertCountEquals(0)
         composeRule.onAllNodesWithText("Import file (.md / .txt)").assertCountEquals(0)
         composeRule.onAllNodesWithText("Import folder").assertCountEquals(0)
-        composeRule.onAllNodesWithText("Import encrypted DB (.enc)").assertCountEquals(0)
+        composeRule.onAllNodesWithText("Import encrypted database (.enc)").assertCountEquals(0)
     }
 
     @Test
@@ -142,7 +142,7 @@ class ImportExportSubmenuUiTest {
         composeRule.onNodeWithText("Export note (.md)").assertIsDisplayed()
         composeRule.onNodeWithText("Import file (.md / .txt)").assertIsDisplayed()
         composeRule.onNodeWithText("Import folder").assertIsDisplayed()
-        composeRule.onNode(hasText("Import encrypted DB (.enc)") and hasAnyAncestor(isPopup())).assertIsDisplayed()
+        composeRule.onNode(hasText("Import encrypted database (.enc)") and hasAnyAncestor(isPopup())).assertIsDisplayed()
 
         // Clicking the submenu header returns to the top-level menu
         composeRule.onNodeWithText("Import and export").performClick()
@@ -208,7 +208,7 @@ class ImportExportSubmenuUiTest {
         setMainScreenContent()
 
         openImportExportSubmenu()
-        composeRule.onNode(hasText("Import encrypted DB (.enc)") and hasAnyAncestor(isPopup())).performClick()
+        composeRule.onNode(hasText("Import encrypted database (.enc)") and hasAnyAncestor(isPopup())).performClick()
 
         assertEquals(1, launchedContracts.size)
         val call = launchedContracts.single()

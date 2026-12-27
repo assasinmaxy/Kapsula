@@ -139,9 +139,10 @@ class CryptoManager(
             buildString {
                 appendLine(token)
                 appendLine()
-                appendLine("# Advanced: open the database without the app (requires your password):")
-                appendLine("# KEY=\$(grep -m1 '^KAPSULA-ENC-1-' kapsula-key.enc.txt | sed 's/^KAPSULA-ENC-1-//' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)")
-                appendLine("# openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"\$KEY\" -out kapsula-vault.json")
+                appendLine("# Advanced: open the database without the app (requires your vault password and this file):")
+                appendLine("# PASSWORD=\"your_vault_password\"")
+                appendLine("# KEY=\$(grep -m1 '^KAPSULA-ENC-1-' kapsula-key.enc.txt | sed 's/^KAPSULA-ENC-1-//' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"\$PASSWORD\")")
+                appendLine("# openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"\$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"\$KEY\" -out kapsula-vault.json")
             }
         } else {
             val plainKey = precomputedKey

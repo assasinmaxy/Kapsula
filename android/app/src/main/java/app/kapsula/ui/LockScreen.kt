@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -409,13 +410,14 @@ fun LockScreen(
                         launchBiometric(showUnavailableToast = true)
                     },
                     shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                    contentPadding = KapsulaButtonContentPadding,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(KapsulaDimens.touchTarget)
+                        .heightIn(min = KapsulaDimens.touchTarget)
                 ) {
                     Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(KapsulaDimens.space2))
-                    Text(stringResource(R.string.unlock_biometrics))
+                    ButtonLabel(stringResource(R.string.unlock_biometrics))
                 }
             }
             LockScreenUnlockMode.PIN_AND_OPTIONAL_BIOMETRIC,
@@ -453,11 +455,12 @@ fun LockScreen(
                     onClick = { submitPin() },
                     enabled = !verifying,
                     shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                    contentPadding = KapsulaButtonContentPadding,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(KapsulaDimens.touchTarget)
+                        .heightIn(min = KapsulaDimens.touchTarget)
                 ) {
-                    Text(stringResource(R.string.unlock_button))
+                    ButtonLabel(stringResource(R.string.unlock_button))
                 }
                 if (unlockMode == LockScreenUnlockMode.PIN_AND_OPTIONAL_BIOMETRIC &&
                     crypto.biometricEnabled &&
@@ -467,13 +470,14 @@ fun LockScreen(
                     OutlinedButton(
                         onClick = { launchBiometric(showUnavailableToast = true) },
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                        contentPadding = KapsulaButtonContentPadding,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(KapsulaDimens.touchTarget)
+                            .heightIn(min = KapsulaDimens.touchTarget)
                     ) {
                         Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(KapsulaDimens.space2))
-                        Text(stringResource(R.string.unlock_fingerprint))
+                        ButtonLabel(stringResource(R.string.unlock_fingerprint))
                     }
                 }
             }
@@ -624,11 +628,12 @@ private fun OnboardingFlow(
                         step = 1
                     },
                     shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                    contentPadding = KapsulaButtonContentPadding,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(KapsulaDimens.touchTarget)
+                        .heightIn(min = KapsulaDimens.touchTarget)
                 ) {
-                    Text(stringResource(R.string.create_new_vault))
+                    ButtonLabel(stringResource(R.string.create_new_vault))
                 }
                 Spacer(Modifier.height(KapsulaDimens.space4))
                 KapsulaCard(modifier = Modifier.fillMaxWidth()) {
@@ -773,7 +778,8 @@ private fun OnboardingFlow(
                     Button(
                         enabled = !busy,
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        modifier = Modifier.height(KapsulaDimens.touchTarget),
+                        contentPadding = KapsulaButtonContentPadding,
+                        modifier = Modifier.heightIn(min = KapsulaDimens.touchTarget),
                         onClick = {
                             val trimmed = vaultPassword1.trim()
                             when {
@@ -851,11 +857,12 @@ private fun OnboardingFlow(
                                 }
                         }
                     },
+                    contentPadding = KapsulaButtonContentPadding,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(KapsulaDimens.touchTarget)
+                        .heightIn(min = KapsulaDimens.touchTarget)
                 ) {
-                    Text(stringResource(R.string.send_key_email))
+                    ButtonLabel(stringResource(R.string.send_key_email))
                 }
                 Spacer(Modifier.height(KapsulaDimens.space2))
                 OutlinedButton(
@@ -880,11 +887,12 @@ private fun OnboardingFlow(
                                 }
                         }
                     },
+                    contentPadding = KapsulaButtonContentPadding,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(KapsulaDimens.touchTarget)
+                        .heightIn(min = KapsulaDimens.touchTarget)
                 ) {
-                    Text(stringResource(R.string.save_key_to_file))
+                    ButtonLabel(stringResource(R.string.save_key_to_file))
                 }
                 Spacer(Modifier.height(KapsulaDimens.space3))
                 Button(
@@ -894,11 +902,12 @@ private fun OnboardingFlow(
                         error = null
                         step = 3
                     },
+                    contentPadding = KapsulaButtonContentPadding,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(KapsulaDimens.touchTarget)
+                        .heightIn(min = KapsulaDimens.touchTarget)
                 ) {
-                    Text(stringResource(R.string.key_saved_continue))
+                    ButtonLabel(stringResource(R.string.key_saved_continue))
                 }
             }
             3 -> {
@@ -954,7 +963,8 @@ private fun OnboardingFlow(
                     Button(
                         enabled = !busy,
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        modifier = Modifier.height(KapsulaDimens.touchTarget),
+                        contentPadding = KapsulaButtonContentPadding,
+                        modifier = Modifier.heightIn(min = KapsulaDimens.touchTarget),
                         onClick = {
                             when {
                                 pin1.length < 4 -> error = context.getString(R.string.pin_too_short)

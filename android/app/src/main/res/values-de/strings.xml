@@ -36,7 +36,7 @@
     <string name="create_key_continue">Geschützten Schlüssel erzeugen</string>
     <string name="legacy_key_set_password_hint">Dieser Schlüssel ist noch nicht passwortgeschützt. Lege ein Passwort fest, um dein Archiv zu schützen.</string>
     <string name="key_password_unlock_label">Passwort für verschlüsselten Schlüssel</string>
-    <string name="key_password_hint">Schützt deinen exportierten Schlüssel und verschlüsselte Datenbank-Backups (OpenSSL AES-256-CBC + PBKDF2).</string>
+    <string name="key_password_hint">Schützt deinen exportierten Schlüssel und verschlüsselte Datenbank-Backups.</string>
     <string name="restore_by_key">Mit Schlüssel wiederherstellen</string>
     <string name="load_key_from_file">Schlüssel aus Datei laden</string>
     <string name="invalid_key_or_password">Ungültiges Schlüsselformat oder falsches Passwort</string>
@@ -50,7 +50,7 @@
     <string name="key_save_failed">Schlüssel konnte nicht gespeichert werden: %1$s</string>
     <string name="key_loaded_from_file">Schlüssel aus Datei geladen</string>
     <string name="key_backup_email_subject">Kapsula Zugriffsschlüssel</string>
-    <string name="key_backup_email_body">Kapsula Zugriffsschlüssel\n\nDein Schlüssel (passwortgeschützt):\n%1$s\n\nVerwendung:\n1. Kopiere die gesamte Schlüsselzeile oben (beginnt mit KAPSULA-ENC-1-).\n2. Füge diesen Schlüssel in Kapsula ein und gib dein Passwort ein.\n3. Dein Passwort ist hier nicht enthalten, bewahre es getrennt auf.\n\n---\nFür fortgeschrittene Nutzer (Datenbank ohne App öffnen):\n\nSpeichere die Schlüsselzeile oben in kapsula-key.txt und führe aus:\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
+    <string name="key_backup_email_body">Kapsula Zugriffsschlüssel\n\nDein Schlüssel (passwortgeschützt):\n%1$s\n\nVerwendung:\n1. Kopiere die gesamte Schlüsselzeile oben (beginnt mit KAPSULA-ENC-1-).\n2. Füge diesen Schlüssel in Kapsula ein und gib dein Passwort ein.\n3. Dein Passwort ist hier nicht enthalten, bewahre es getrennt auf.\n\n---\nFür fortgeschrittene Nutzer (Datenbank ohne App öffnen):\n\nSpeichere die Schlüsselzeile oben in kapsula-key.enc.txt. Schritt 1 entschlüsselt KEY mit deinem Tresor-Passwort (PASSWORD). Schritt 2 entschlüsselt kapsula-vault.enc mit demselben PASSWORD (äußere Schicht) und KEY (innere Schicht):\nPASSWORD=\"your_vault_password\"\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\")\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="key_backup_email_body_plain">Kapsula Zugriffsschlüssel\n\nDein Schlüssel:\n%1$s\n\n---\nFür fortgeschrittene Nutzer (Datenbank ohne App öffnen):\n\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"%1$s\" -in kapsula-vault.enc -out kapsula-vault.json</string>
     <string name="email_client_not_found">Keine E-Mail-App gefunden</string>
     <string name="key_saved_continue">Ich habe den Schlüssel gespeichert, weiter</string>
@@ -106,7 +106,7 @@
     <string name="export_note_picker_empty">Keine Notizen zum Exportieren</string>
     <string name="import_file_menu">Datei importieren (.md / .txt)</string>
     <string name="import_folder_menu">Ordner importieren</string>
-    <string name="import_encrypted_db_menu">Verschlüsselte DB importieren (.enc)</string>
+    <string name="import_encrypted_db_menu">Verschlüsselte Datenbank importieren (.enc)</string>
     <string name="exported_notes_count">Exportierte Notizen: %1$d</string>
     <string name="imported_note">Importiert: %1$s</string>
     <string name="imported_files_count">Importierte Dateien: %1$d</string>
@@ -176,12 +176,12 @@
     <string name="testing_connection">Wird getestet...</string>
     <string name="connection_ok">Verbindung erfolgreich</string>
     <string name="server_settings_saved">Servereinstellungen gespeichert</string>
-    <string name="download_encrypted_db_server">Verschlüsselte DB vom Server laden</string>
-    <string name="export_encrypted_db_local">Verschlüsselte DB exportieren (.enc)</string>
-    <string name="import_encrypted_db_local">Verschlüsselte DB importieren (.enc)</string>
-    <string name="importing_db">Verschlüsselte DB wird importiert...</string>
+    <string name="download_encrypted_db_server">Verschlüsselte Datenbank vom Server laden</string>
+    <string name="export_encrypted_db_local">Verschlüsselte Datenbank exportieren (.enc)</string>
+    <string name="import_encrypted_db_local">Verschlüsselte Datenbank importieren (.enc)</string>
+    <string name="importing_db">Verschlüsselte Datenbank wird importiert...</string>
     <string name="encrypted_db_imported">Datenbank importiert: %1$d Ordner, %2$d Notizen</string>
-    <string name="import_db_password_dialog_title">Passwort für verschlüsselte DB</string>
+    <string name="import_db_password_dialog_title">Passwort für verschlüsselte Datenbank</string>
     <string name="import_db_password_dialog_desc">Gib das Passwort ein, mit dem diese .enc-Datenbankdatei verschlüsselt wurde (sie wird zusammen mit deinem aktuellen Schlüssel entschlüsselt).</string>
     <string name="import_db_password_label">Datenbank-Passwort</string>
     <string name="import_action">Importieren</string>
@@ -197,8 +197,8 @@
     <string name="biometry_only_confirm_title">Entsperren nur per Biometrie bestätigen</string>
     <string name="biometry_only_confirm_subtitle">Bestätige deine Biometrie, um die PIN-Entsperrung zu deaktivieren</string>
     <string name="backup_limit_label">Max. versteckte Backups pro Notiz (1–50)</string>
-    <string name="vault_password_section">Tresor- &amp; Backup-Passwort (OpenSSL)</string>
-    <string name="vault_password_status_set">Passwort ist gesetzt. Sowohl dein Schlüssel als auch dieses Passwort sind zum Entschlüsseln des Datenbank-Archivs erforderlich (zweistufig: OpenSSL AES-256-CBC + PBKDF2-SHA256).</string>
+    <string name="vault_password_section">Tresor- &amp; Backup-Passwort</string>
+    <string name="vault_password_status_set">Passwort ist gesetzt. Sowohl dein Schlüssel als auch dieses Passwort sind zum Entschlüsseln des Datenbank-Archivs erforderlich.</string>
     <string name="vault_password_status_unset">Kein Passwort gesetzt. Lege ein Passwort fest, damit das Archiv nicht ohne dieses entschlüsselt werden kann.</string>
     <string name="new_vault_password_label">Neues Tresor-Passwort (mind. 6 Zeichen)</string>
     <string name="repeat_new_vault_password_label">Neues Passwort wiederholen</string>
@@ -254,12 +254,12 @@
     <string name="err_read_file">Datei konnte nicht gelesen werden</string>
     <string name="imported_note_default">Importierte Notiz</string>
     <string name="folder_default_name">Ordner</string>
-    <string name="downloading_db">Verschlüsselte DB wird geladen...</string>
-    <string name="exporting_db">Verschlüsselte DB wird vorbereitet...</string>
-    <string name="openssl_decrypt_hint">Zweifaktor-Entschlüsselung ohne App (erfordert SOWOHL Passwort ALS AUCH Schlüssel): entschlüssele zuerst den Schlüssel aus kapsula-key.enc.txt und führe dann aus: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</string>
+    <string name="downloading_db">Verschlüsselte Datenbank wird geladen...</string>
+    <string name="exporting_db">Verschlüsselte Datenbank wird vorbereitet...</string>
+    <string name="openssl_decrypt_hint">Zweifaktor-Entschlüsselung ohne App (erfordert SOWOHL Tresor-Passwort ALS AUCH kapsula-key.enc.txt). Schritt 1 entschlüsselt KEY aus kapsula-key.enc.txt mit PASSWORD; Schritt 2 entschlüsselt kapsula-vault.enc mit PASSWORD (äußere Schicht) und KEY (innere Schicht): PASSWORD=\"your_vault_password\"; KEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\"); openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="openssl_decrypt_title">Zweifaktor-Entschlüsselung ohne App</string>
-    <string name="openssl_decrypt_desc">Erfordert SOWOHL Passwort ALS AUCH Schlüssel. Entschlüssele zuerst den Schlüssel aus kapsula-key.enc.txt und führe dann in der Shell aus:</string>
-    <string name="openssl_decrypt_command">openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</string>
+    <string name="openssl_decrypt_desc">Erfordert SOWOHL dein Tresor-Passwort ALS AUCH kapsula-key.enc.txt. Schritt 1 entschlüsselt den Schlüssel aus kapsula-key.enc.txt mit PASSWORD zu KEY. Schritt 2 entschlüsselt kapsula-vault.enc mit demselben PASSWORD (äußere Schicht) und KEY (innere Schicht) zu kapsula-vault.json:</string>
+    <string name="openssl_decrypt_command">PASSWORD=\"your_vault_password\"\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\")\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="decrypt_command_copy">Befehl kopieren</string>
     <string name="decrypt_command_copied">Befehl in die Zwischenablage kopiert</string>
     <string name="err_vault_password_required">Ein Tresor-Passwort ist zum Verschlüsseln des Archivs erforderlich</string>
@@ -447,7 +447,7 @@
 
     <!-- Settings sections & About -->
     <string name="settings_section_sync">Synchronisierung</string>
-    <string name="settings_section_sync_desc">Sync-Modus, Cloud, Server, verschlüsselte DB</string>
+    <string name="settings_section_sync_desc">Sync-Modus, Cloud, Server, verschlüsselte Datenbank</string>
     <string name="settings_section_security">Sicherheit</string>
     <string name="settings_section_security_desc">Tresor-Passwort, Biometrie, Verschlüsselungsschlüssel</string>
     <string name="settings_section_backups">Backups &amp; Notizen</string>

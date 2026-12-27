@@ -36,7 +36,7 @@
     <string name="create_key_continue">Generar clave protegida</string>
     <string name="legacy_key_set_password_hint">Esta clave aún no está protegida con contraseña. Establece una contraseña para proteger tu archivo.</string>
     <string name="key_password_unlock_label">Contraseña de la clave cifrada</string>
-    <string name="key_password_hint">Protege tu clave exportada y las copias de seguridad cifradas de la base de datos (OpenSSL AES-256-CBC + PBKDF2).</string>
+    <string name="key_password_hint">Protege tu clave exportada y las copias de seguridad cifradas de la base de datos.</string>
     <string name="restore_by_key">Restaurar con clave</string>
     <string name="load_key_from_file">Cargar clave desde archivo</string>
     <string name="invalid_key_or_password">Formato de clave no válido o contraseña incorrecta</string>
@@ -50,7 +50,7 @@
     <string name="key_save_failed">No se pudo guardar la clave: %1$s</string>
     <string name="key_loaded_from_file">Clave cargada desde archivo</string>
     <string name="key_backup_email_subject">Clave de acceso de Kapsula</string>
-    <string name="key_backup_email_body">Clave de acceso de Kapsula\n\nTu clave (protegida con contraseña):\n%1$s\n\nCómo usarla:\n1. Copia toda la línea de la clave de arriba (empieza por KAPSULA-ENC-1-).\n2. En Kapsula, pega esta clave e introduce tu contraseña.\n3. Tu contraseña no se incluye aquí; guárdala por separado.\n\n---\nPara usuarios avanzados (abrir la base de datos sin la app):\n\nGuarda la línea de la clave de arriba en kapsula-key.txt y ejecuta:\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
+    <string name="key_backup_email_body">Clave de acceso de Kapsula\n\nTu clave (protegida con contraseña):\n%1$s\n\nCómo usarla:\n1. Copia toda la línea de la clave de arriba (empieza por KAPSULA-ENC-1-).\n2. En Kapsula, pega esta clave e introduce tu contraseña.\n3. Tu contraseña no se incluye aquí; guárdala por separado.\n\n---\nPara usuarios avanzados (abrir la base de datos sin la app):\n\nGuarda la línea de la clave de arriba en kapsula-key.enc.txt. El paso 1 descifra KEY con tu contraseña de bóveda (PASSWORD). El paso 2 descifra kapsula-vault.enc con la misma PASSWORD (capa exterior) y KEY (capa interior):\nPASSWORD=\"your_vault_password\"\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\")\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="key_backup_email_body_plain">Clave de acceso de Kapsula\n\nTu clave:\n%1$s\n\n---\nPara usuarios avanzados (abrir la base de datos sin la app):\n\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"%1$s\" -in kapsula-vault.enc -out kapsula-vault.json</string>
     <string name="email_client_not_found">No se encontró ninguna app de correo</string>
     <string name="key_saved_continue">He guardado la clave, continuar</string>
@@ -197,8 +197,8 @@
     <string name="biometry_only_confirm_title">Confirmar desbloqueo solo con biometría</string>
     <string name="biometry_only_confirm_subtitle">Verifica tu biometría para desactivar el desbloqueo con PIN</string>
     <string name="backup_limit_label">Máximo de copias de seguridad ocultas por nota (1–50)</string>
-    <string name="vault_password_section">Contraseña de bóveda &amp; copia de seguridad (OpenSSL)</string>
-    <string name="vault_password_status_set">La contraseña está establecida. Tanto tu clave como esta contraseña son necesarias para descifrar el archivo de la base de datos (doble capa OpenSSL AES-256-CBC + PBKDF2-SHA256).</string>
+    <string name="vault_password_section">Contraseña de bóveda &amp; copia de seguridad</string>
+    <string name="vault_password_status_set">La contraseña está establecida. Tanto tu clave como esta contraseña son necesarias para descifrar el archivo de la base de datos.</string>
     <string name="vault_password_status_unset">La contraseña no está establecida. Establece una contraseña para que el archivo no se pueda descifrar sin ella.</string>
     <string name="new_vault_password_label">Nueva contraseña de la bóveda (mín. 6 caracteres)</string>
     <string name="repeat_new_vault_password_label">Repite la contraseña nueva</string>
@@ -256,10 +256,10 @@
     <string name="folder_default_name">Carpeta</string>
     <string name="downloading_db">Descargando base de datos cifrada...</string>
     <string name="exporting_db">Preparando base de datos cifrada...</string>
-    <string name="openssl_decrypt_hint">Descifrado de dos factores sin la app (requiere TANTO la contraseña COMO la clave): primero descifra la clave de kapsula-key.enc.txt y después: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</string>
+    <string name="openssl_decrypt_hint">Descifrado de dos factores sin la app (requiere TANTO la contraseña de tu bóveda COMO kapsula-key.enc.txt). El paso 1 descifra KEY de kapsula-key.enc.txt con PASSWORD; el paso 2 descifra kapsula-vault.enc con PASSWORD (capa exterior) y KEY (capa interior): PASSWORD=\"your_vault_password\"; KEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\"); openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="openssl_decrypt_title">Descifrado de dos factores sin la app</string>
-    <string name="openssl_decrypt_desc">Requiere TANTO la contraseña COMO la clave. Primero descifra la clave de kapsula-key.enc.txt y después ejecuta en la terminal:</string>
-    <string name="openssl_decrypt_command">openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</string>
+    <string name="openssl_decrypt_desc">Requiere TANTO la contraseña de tu bóveda COMO kapsula-key.enc.txt. El paso 1 descifra la clave de kapsula-key.enc.txt usando PASSWORD para obtener KEY. El paso 2 descifra kapsula-vault.enc usando la misma PASSWORD (capa exterior) y KEY (capa interior) para obtener kapsula-vault.json:</string>
+    <string name="openssl_decrypt_command">PASSWORD=\"your_vault_password\"\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\")\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="decrypt_command_copy">Copiar comando</string>
     <string name="decrypt_command_copied">Comando copiado al portapapeles</string>
     <string name="err_vault_password_required">Se requiere la contraseña de la bóveda para cifrar el archivo</string>

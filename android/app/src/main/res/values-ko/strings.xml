@@ -36,7 +36,7 @@
     <string name="create_key_continue">보호된 키 생성</string>
     <string name="legacy_key_set_password_hint">이 키는 아직 비밀번호로 보호되지 않았습니다. 아카이브를 보호할 비밀번호를 설정하십시오.</string>
     <string name="key_password_unlock_label">암호화된 키의 비밀번호</string>
-    <string name="key_password_hint">내보낸 키와 암호화된 데이터베이스 백업을 보호합니다 (OpenSSL AES-256-CBC + PBKDF2).</string>
+    <string name="key_password_hint">내보낸 키와 암호화된 데이터베이스 백업을 보호합니다.</string>
     <string name="restore_by_key">키로 복원</string>
     <string name="load_key_from_file">파일에서 키 불러오기</string>
     <string name="invalid_key_or_password">키 형식이 잘못되었거나 비밀번호가 틀렸습니다</string>
@@ -50,7 +50,7 @@
     <string name="key_save_failed">키를 저장할 수 없습니다: %1$s</string>
     <string name="key_loaded_from_file">파일에서 키를 불러왔습니다</string>
     <string name="key_backup_email_subject">Kapsula 액세스 키</string>
-    <string name="key_backup_email_body">Kapsula 액세스 키\n\n키(비밀번호 보호됨):\n%1$s\n\n사용 방법:\n1. 위의 키 줄 전체를 복사하십시오 (KAPSULA-ENC-1-로 시작).\n2. Kapsula에서 이 키를 붙여넣고 비밀번호를 입력하십시오.\n3. 비밀번호는 여기에 포함되지 않으니 따로 보관하십시오.\n\n---\n고급 사용자용 (앱 없이 데이터베이스 열기):\n\n위의 키 줄을 kapsula-key.txt에 저장하고 실행하십시오:\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256)\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
+    <string name="key_backup_email_body">Kapsula 액세스 키\n\n키(비밀번호 보호됨):\n%1$s\n\n사용 방법:\n1. 위의 키 줄 전체를 복사하십시오 (KAPSULA-ENC-1-로 시작).\n2. Kapsula에서 이 키를 붙여넣고 비밀번호를 입력하십시오.\n3. 비밀번호는 여기에 포함되지 않으니 따로 보관하십시오.\n\n---\n고급 사용자용 (앱 없이 데이터베이스 열기):\n\n위의 키 줄을 kapsula-key.enc.txt에 저장하십시오. 1단계는 저장소 비밀번호(PASSWORD)로 KEY를 복호화합니다. 2단계는 동일한 PASSWORD(바깥쪽)와 KEY(안쪽)로 kapsula-vault.enc를 복호화합니다:\nPASSWORD=\"your_vault_password\"\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\")\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="key_backup_email_body_plain">Kapsula 액세스 키\n\n키:\n%1$s\n\n---\n고급 사용자용 (앱 없이 데이터베이스 열기):\n\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"%1$s\" -in kapsula-vault.enc -out kapsula-vault.json</string>
     <string name="email_client_not_found">이메일 앱을 찾을 수 없습니다</string>
     <string name="key_saved_continue">키를 저장했습니다, 계속하기</string>
@@ -106,7 +106,7 @@
     <string name="export_note_picker_empty">내보낼 노트가 없습니다</string>
     <string name="import_file_menu">파일 가져오기 (.md / .txt)</string>
     <string name="import_folder_menu">폴더 가져오기</string>
-    <string name="import_encrypted_db_menu">암호화된 DB 가져오기 (.enc)</string>
+    <string name="import_encrypted_db_menu">암호화된 데이터베이스 가져오기 (.enc)</string>
     <string name="exported_notes_count">내보낸 노트: %1$d</string>
     <string name="imported_note">가져옴: %1$s</string>
     <string name="imported_files_count">가져온 파일: %1$d</string>
@@ -176,9 +176,9 @@
     <string name="testing_connection">테스트 중...</string>
     <string name="connection_ok">연결에 성공했습니다</string>
     <string name="server_settings_saved">서버 설정이 저장되었습니다</string>
-    <string name="download_encrypted_db_server">서버에서 암호화된 DB 다운로드</string>
-    <string name="export_encrypted_db_local">암호화된 DB 내보내기 (.enc)</string>
-    <string name="import_encrypted_db_local">암호화된 DB 가져오기 (.enc)</string>
+    <string name="download_encrypted_db_server">서버에서 암호화된 데이터베이스 다운로드</string>
+    <string name="export_encrypted_db_local">암호화된 데이터베이스 내보내기 (.enc)</string>
+    <string name="import_encrypted_db_local">암호화된 데이터베이스 가져오기 (.enc)</string>
     <string name="importing_db">암호화된 DB를 가져오는 중...</string>
     <string name="encrypted_db_imported">데이터베이스를 가져왔습니다: 폴더 %1$d개, 노트 %2$d개</string>
     <string name="import_db_password_dialog_title">암호화된 DB의 비밀번호</string>
@@ -197,8 +197,8 @@
     <string name="biometry_only_confirm_title">생체 인증 전용 잠금 해제 확인</string>
     <string name="biometry_only_confirm_subtitle">PIN 잠금 해제를 비활성화하려면 생체 인증을 확인하십시오</string>
     <string name="backup_limit_label">노트당 최대 숨겨진 백업 수 (1–50)</string>
-    <string name="vault_password_section">저장소 &amp; 백업 비밀번호 (OpenSSL)</string>
-    <string name="vault_password_status_set">비밀번호가 설정되어 있습니다. 데이터베이스 아카이브를 복호화하려면 키와 이 비밀번호가 모두 필요합니다 (2단계 OpenSSL AES-256-CBC + PBKDF2-SHA256).</string>
+    <string name="vault_password_section">저장소 &amp; 백업 비밀번호</string>
+    <string name="vault_password_status_set">비밀번호가 설정되어 있습니다. 데이터베이스 아카이브를 복호화하려면 키와 이 비밀번호가 모두 필요합니다.</string>
     <string name="vault_password_status_unset">비밀번호가 설정되지 않았습니다. 이 비밀번호 없이는 아카이브를 복호화할 수 없도록 비밀번호를 설정하십시오.</string>
     <string name="new_vault_password_label">새 저장소 비밀번호 (최소 6자)</string>
     <string name="repeat_new_vault_password_label">새 비밀번호 다시 입력</string>
@@ -256,10 +256,10 @@
     <string name="folder_default_name">폴더</string>
     <string name="downloading_db">암호화된 DB를 다운로드하는 중...</string>
     <string name="exporting_db">암호화된 DB를 준비하는 중...</string>
-    <string name="openssl_decrypt_hint">앱 없이 2단계 복호화 (비밀번호와 키가 모두 필요): 먼저 kapsula-key.enc.txt에서 키를 복호화한 다음: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</string>
+    <string name="openssl_decrypt_hint">앱 없이 2단계 복호화 (저장소 비밀번호와 kapsula-key.enc.txt가 모두 필요). 1단계에서 PASSWORD로 kapsula-key.enc.txt에서 KEY를 복호화하고, 2단계에서 PASSWORD(바깥쪽)와 KEY(안쪽)로 kapsula-vault.enc를 복호화합니다: PASSWORD=\"your_vault_password\"; KEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\"); openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="openssl_decrypt_title">앱 없이 2단계 복호화</string>
-    <string name="openssl_decrypt_desc">비밀번호와 키가 모두 필요합니다. 먼저 kapsula-key.enc.txt에서 키를 복호화한 다음 셸에서 실행하십시오:</string>
-    <string name="openssl_decrypt_command">openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:"$KEY" -out kapsula-vault.json</string>
+    <string name="openssl_decrypt_desc">저장소 비밀번호와 kapsula-key.enc.txt가 모두 필요합니다. 1단계는 PASSWORD로 kapsula-key.enc.txt에서 키를 복호화해 KEY를 만듭니다. 2단계는 동일한 PASSWORD(바깥쪽 레이어)와 KEY(안쪽 레이어)로 kapsula-vault.enc를 복호화해 kapsula-vault.json을 만듭니다:</string>
+    <string name="openssl_decrypt_command">PASSWORD=\"your_vault_password\"\nKEY=$(grep -m1 \'^KAPSULA-ENC-1-\' kapsula-key.enc.txt | sed \'s/^KAPSULA-ENC-1-//\' | base64 -d | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\")\nopenssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$PASSWORD\" -in kapsula-vault.enc | openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass pass:\"$KEY\" -out kapsula-vault.json</string>
     <string name="decrypt_command_copy">명령 복사</string>
     <string name="decrypt_command_copied">명령이 클립보드에 복사되었습니다</string>
     <string name="err_vault_password_required">아카이브를 암호화하려면 저장소 비밀번호가 필요합니다</string>
@@ -447,7 +447,7 @@
 
     <!-- Settings sections & About -->
     <string name="settings_section_sync">동기화</string>
-    <string name="settings_section_sync_desc">동기화 모드, 클라우드, 서버, 암호화된 DB</string>
+    <string name="settings_section_sync_desc">동기화 모드, 클라우드, 서버, 암호화된 데이터베이스</string>
     <string name="settings_section_security">보안</string>
     <string name="settings_section_security_desc">저장소 비밀번호, 생체 인증, 암호화 키</string>
     <string name="settings_section_backups">백업 &amp; 노트</string>

@@ -270,14 +270,14 @@ class KapsulaUiTest {
             }
         }
 
-        // Empty root screen immediately offers local encrypted DB import
-        composeRule.onNodeWithText("Import encrypted DB (.enc)").assertIsDisplayed()
+        // Empty root screen immediately offers local encrypted database import
+        composeRule.onNodeWithText("Import encrypted database (.enc)").assertIsDisplayed()
 
-        // Overflow menu moves encrypted DB import into the "Import and export" submenu
+        // Overflow menu moves encrypted database import into the "Import and export" submenu
         composeRule.onNodeWithContentDescription("Menu").performClick()
-        composeRule.onAllNodesWithText("Import encrypted DB (.enc)").assertCountEquals(1)
+        composeRule.onAllNodesWithText("Import encrypted database (.enc)").assertCountEquals(1)
         composeRule.onNodeWithText("Import and export").performClick()
-        composeRule.onAllNodesWithText("Import encrypted DB (.enc)").assertCountEquals(2)
+        composeRule.onAllNodesWithText("Import encrypted database (.enc)").assertCountEquals(2)
     }
 
     @Test
@@ -918,8 +918,8 @@ class KapsulaUiTest {
         composeRule.onNodeWithText("Settings").assertIsDisplayed()
         composeRule.onNodeWithText("Sync").performClick()
         composeRule.onNodeWithText("Encrypted database sync").assertIsDisplayed()
-        composeRule.onNodeWithText("Export encrypted DB (.enc)").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Import encrypted DB (.enc)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Export encrypted database (.enc)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Import encrypted database (.enc)").performScrollTo().assertIsDisplayed()
 
         // Tap My server tile to enter the nested submenu
         composeRule.onNodeWithTag(SYNC_SELF_ROW_TAG).performScrollTo().performClick()
@@ -934,7 +934,7 @@ class KapsulaUiTest {
         composeRule.onNodeWithText("Encrypted database sync").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("Security").performClick()
-        composeRule.onNodeWithText("Vault & backup password (OpenSSL)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Vault & backup password").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Save key to file").performScrollTo().assertIsDisplayed()
 
         // Password validation: mismatch shows error; matching valid password updates crypto and schedules re-upload
