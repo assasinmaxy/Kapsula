@@ -408,6 +408,7 @@
     <string name="cloud_subscription_inactive">Assinatura inativa</string>
     <string name="cloud_subscription_never">Sem expiração</string>
     <string name="cloud_storage_usage">Usado %1$s MB de %2$s MB</string>
+    <string name="cloud_traffic_usage">Tráfego (%1$d dias): %2$s MB de %3$s MB</string>
     <string name="cloud_last_sync">Última sincronização: %1$s</string>
     <string name="cloud_never_synced">Nunca sincronizado</string>
     <string name="sync_status_syncing">Sincronizando…</string>
@@ -429,6 +430,7 @@
     <string name="cloud_err_email_not_verified">O e-mail não foi verificado</string>
     <string name="cloud_err_account_blocked">A conta está bloqueada</string>
     <string name="cloud_err_storage_limit">Limite de armazenamento na nuvem excedido</string>
+    <string name="cloud_err_traffic_limit">Limite de tráfego na nuvem dos últimos %1$d dias excedido</string>
     <string name="cloud_err_subscription_expired">A assinatura do Kapsula Cloud expirou</string>
     <string name="cloud_err_cannot_revoke_current">Não é possível revogar o dispositivo atual</string>
     <string name="cloud_err_weak_password">A senha é muito fraca (use pelo menos 8 caracteres)</string>

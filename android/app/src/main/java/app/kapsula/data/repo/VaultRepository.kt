@@ -2507,6 +2507,10 @@ class VaultRepository(
             CloudErrorCode.EMAIL_NOT_VERIFIED -> context.getString(R.string.cloud_err_email_not_verified)
             CloudErrorCode.ACCOUNT_BLOCKED -> context.getString(R.string.cloud_err_account_blocked)
             CloudErrorCode.STORAGE_LIMIT_EXCEEDED -> context.getString(R.string.cloud_err_storage_limit)
+            CloudErrorCode.TRAFFIC_LIMIT_EXCEEDED -> context.getString(
+                R.string.cloud_err_traffic_limit,
+                cloudErr.windowDays ?: app.kapsula.data.repo.DEFAULT_TRAFFIC_WINDOW_DAYS
+            )
             CloudErrorCode.SUBSCRIPTION_EXPIRED -> context.getString(R.string.cloud_err_subscription_expired)
             CloudErrorCode.CANNOT_REVOKE_CURRENT_DEVICE -> context.getString(R.string.cloud_err_cannot_revoke_current)
             CloudErrorCode.WEAK_PASSWORD -> context.getString(R.string.cloud_err_weak_password)

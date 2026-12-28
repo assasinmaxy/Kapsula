@@ -408,6 +408,7 @@
     <string name="cloud_subscription_inactive">Abonnement inactif</string>
     <string name="cloud_subscription_never">Sans expiration</string>
     <string name="cloud_storage_usage">%1$s Mo utilisés sur %2$s Mo</string>
+    <string name="cloud_traffic_usage">Trafic (%1$d jours) : %2$s Mo sur %3$s Mo</string>
     <string name="cloud_last_sync">Dernière synchronisation : %1$s</string>
     <string name="cloud_never_synced">Jamais synchronisé</string>
     <string name="sync_status_syncing">Synchronisation…</string>
@@ -429,6 +430,7 @@
     <string name="cloud_err_email_not_verified">L’e-mail n’est pas vérifié</string>
     <string name="cloud_err_account_blocked">Le compte est bloqué</string>
     <string name="cloud_err_storage_limit">Limite de stockage cloud dépassée</string>
+    <string name="cloud_err_traffic_limit">Limite de trafic cloud des %1$d derniers jours dépassée</string>
     <string name="cloud_err_subscription_expired">L’abonnement cloud a expiré</string>
     <string name="cloud_err_cannot_revoke_current">Impossible de révoquer l’appareil actuel</string>
     <string name="cloud_err_weak_password">Le mot de passe est trop faible (utilisez au moins 8 caractères)</string>

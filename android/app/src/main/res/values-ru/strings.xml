@@ -410,6 +410,7 @@
     <string name="cloud_subscription_inactive">Подписка не активна</string>
     <string name="cloud_subscription_never">Бессрочно</string>
     <string name="cloud_storage_usage">Использовано %1$s МБ из %2$s МБ</string>
+    <string name="cloud_traffic_usage">Трафик (%1$d дн.): %2$s МБ из %3$s МБ</string>
     <string name="cloud_last_sync">Последняя синхронизация: %1$s</string>
     <string name="cloud_never_synced">Ещё не синхронизировалось</string>
     <string name="sync_status_syncing">Синхронизация…</string>
@@ -431,6 +432,7 @@
     <string name="cloud_err_email_not_verified">E-mail не подтверждён</string>
     <string name="cloud_err_account_blocked">Аккаунт заблокирован</string>
     <string name="cloud_err_storage_limit">Превышен лимит облачного хранилища</string>
+    <string name="cloud_err_traffic_limit">Превышен лимит облачного трафика за последние %1$d дн.</string>
     <string name="cloud_err_subscription_expired">Срок действия подписки истёк</string>
     <string name="cloud_err_cannot_revoke_current">Нельзя отключить текущее устройство</string>
     <string name="cloud_err_weak_password">Слишком слабый пароль (минимум 8 символов)</string>

@@ -95,6 +95,9 @@ class CloudSyncUiTest {
             subscriptionExpiresAt = futureExpiry,
             storageUsedBytes = 10L * 1024L * 1024L,
             storageLimitBytes = 250L * 1024L * 1024L,
+            trafficUsedBytes = 12L * 1024L * 1024L,
+            trafficLimitBytes = 50L * 1024L * 1024L,
+            trafficWindowDays = 30,
             devices = listOf(
                 CloudDeviceInfo("d1", "Pixel 8", 1000L, 2000L, current = true),
                 CloudDeviceInfo("d2", "Galaxy Tab", 1000L, 2000L, current = false)
@@ -131,6 +134,7 @@ class CloudSyncUiTest {
         composeRule.onNodeWithTag(CLOUD_TECH_SPOILER_CONTENT_TAG).assertExists()
 
         composeRule.onNodeWithText("Used 10 MB of 250 MB").assertExists()
+        composeRule.onNodeWithText("Traffic (30 days): 12 MB of 50 MB").assertExists()
         composeRule.onNodeWithText("Pixel 8").assertExists()
         composeRule.onNodeWithText("This phone").assertExists()
         composeRule.onNodeWithText("Galaxy Tab").assertExists()

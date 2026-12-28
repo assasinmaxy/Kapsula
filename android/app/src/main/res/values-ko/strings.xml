@@ -408,6 +408,7 @@
     <string name="cloud_subscription_inactive">구독 비활성</string>
     <string name="cloud_subscription_never">만료 없음</string>
     <string name="cloud_storage_usage">사용량: %1$s MB / %2$s MB</string>
+    <string name="cloud_traffic_usage">트래픽 (%1$d일): %2$s MB / %3$s MB</string>
     <string name="cloud_last_sync">마지막 동기화: %1$s</string>
     <string name="cloud_never_synced">동기화한 적 없음</string>
     <string name="sync_status_syncing">동기화 중…</string>
@@ -429,6 +430,7 @@
     <string name="cloud_err_email_not_verified">이메일이 인증되지 않았습니다</string>
     <string name="cloud_err_account_blocked">계정이 차단되었습니다</string>
     <string name="cloud_err_storage_limit">클라우드 저장 공간 한도를 초과했습니다</string>
+    <string name="cloud_err_traffic_limit">최근 %1$d일간의 클라우드 트래픽 한도를 초과했습니다</string>
     <string name="cloud_err_subscription_expired">클라우드 구독이 만료되었습니다</string>
     <string name="cloud_err_cannot_revoke_current">현재 기기는 해제할 수 없습니다</string>
     <string name="cloud_err_weak_password">비밀번호가 너무 약합니다 (8자 이상 사용)</string>

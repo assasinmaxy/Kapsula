@@ -45,8 +45,8 @@ android {
         applicationId = "app.kapsula"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "1.18.2"
+        versionCode = 35
+        versionName = "1.18.3"
         buildConfigField("String", "CLOUD_SERVER_URL", "\"$escapedCloudServerUrl\"")
     }
 

@@ -411,6 +411,7 @@
     <string name="cloud_subscription_inactive">Subscription inactive</string>
     <string name="cloud_subscription_never">No expiration</string>
     <string name="cloud_storage_usage">Used %1$s MB of %2$s MB</string>
+    <string name="cloud_traffic_usage">Traffic (%1$d days): %2$s MB of %3$s MB</string>
     <string name="cloud_last_sync">Last sync: %1$s</string>
     <string name="cloud_never_synced">Never synced</string>
     <string name="sync_status_syncing">Syncing…</string>
@@ -432,6 +433,7 @@
     <string name="cloud_err_email_not_verified">Email is not verified</string>
     <string name="cloud_err_account_blocked">Account is blocked</string>
     <string name="cloud_err_storage_limit">Cloud storage limit exceeded</string>
+    <string name="cloud_err_traffic_limit">Cloud traffic limit for the last %1$d days exceeded</string>
     <string name="cloud_err_subscription_expired">Cloud subscription has expired</string>
     <string name="cloud_err_cannot_revoke_current">Cannot revoke the current device</string>
     <string name="cloud_err_weak_password">Password is too weak (use at least 8 characters)</string>

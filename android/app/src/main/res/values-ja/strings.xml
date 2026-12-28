@@ -408,6 +408,7 @@
     <string name="cloud_subscription_inactive">サブスクリプションは無効です</string>
     <string name="cloud_subscription_never">無期限</string>
     <string name="cloud_storage_usage">%1$s MB / %2$s MB を使用</string>
+    <string name="cloud_traffic_usage">トラフィック (%1$d日): %2$s MB / %3$s MB</string>
     <string name="cloud_last_sync">最終同期: %1$s</string>
     <string name="cloud_never_synced">同期されたことがありません</string>
     <string name="sync_status_syncing">同期中…</string>
@@ -429,6 +430,7 @@
     <string name="cloud_err_email_not_verified">メールアドレスが確認されていません</string>
     <string name="cloud_err_account_blocked">アカウントがブロックされています</string>
     <string name="cloud_err_storage_limit">クラウドのストレージ上限を超えました</string>
+    <string name="cloud_err_traffic_limit">過去 %1$d 日間のクラウド通信量上限を超えました</string>
     <string name="cloud_err_subscription_expired">クラウドのサブスクリプションの有効期限が切れています</string>
     <string name="cloud_err_cannot_revoke_current">現在のデバイスは無効にできません</string>
     <string name="cloud_err_weak_password">パスワードが弱すぎます（8 文字以上を使用してください）</string>

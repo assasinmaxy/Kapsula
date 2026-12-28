@@ -534,7 +534,10 @@ fun CloudAccountCard(
         else -> stringResource(R.string.cloud_subscription_inactive)
     }
     val usedMb = formatBytesToMb(account?.storageUsedBytes ?: 0L)
-    val limitMb = formatBytesToMb(account?.storageLimitBytes ?: (250L * 1024L * 1024L))
+    val limitMb = formatBytesToMb(account?.storageLimitBytes ?: app.kapsula.data.repo.DEFAULT_FREE_STORAGE_LIMIT_BYTES)
+    val trafficUsedMb = formatBytesToMb(account?.trafficUsedBytes ?: 0L)
+    val trafficLimitMb = formatBytesToMb(account?.trafficLimitBytes ?: app.kapsula.data.repo.DEFAULT_FREE_TRAFFIC_LIMIT_BYTES)
+    val trafficWindowDays = account?.trafficWindowDays ?: app.kapsula.data.repo.DEFAULT_TRAFFIC_WINDOW_DAYS
     val lastSyncText = if (lastSyncAt > 0L) {
         val formatted = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(lastSyncAt))
         stringResource(R.string.cloud_last_sync, formatted)
@@ -609,6 +612,11 @@ fun CloudAccountCard(
             ) {
                 Text(
                     text = stringResource(R.string.cloud_storage_usage, usedMb, limitMb),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = stringResource(R.string.cloud_traffic_usage, trafficWindowDays, trafficUsedMb, trafficLimitMb),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

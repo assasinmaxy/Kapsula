@@ -408,6 +408,7 @@
     <string name="cloud_subscription_inactive">Abonnement inaktiv</string>
     <string name="cloud_subscription_never">Kein Ablaufdatum</string>
     <string name="cloud_storage_usage">%1$s MB von %2$s MB belegt</string>
+    <string name="cloud_traffic_usage">Datenverkehr (%1$d Tage): %2$s MB von %3$s MB</string>
     <string name="cloud_last_sync">Letzte Synchronisierung: %1$s</string>
     <string name="cloud_never_synced">Noch nie synchronisiert</string>
     <string name="sync_status_syncing">Synchronisierung…</string>
@@ -429,6 +430,7 @@
     <string name="cloud_err_email_not_verified">E-Mail ist nicht bestätigt</string>
     <string name="cloud_err_account_blocked">Konto ist gesperrt</string>
     <string name="cloud_err_storage_limit">Speicherlimit der Cloud überschritten</string>
+    <string name="cloud_err_traffic_limit">Cloud-Datenverkehrslimit für die letzten %1$d Tage überschritten</string>
     <string name="cloud_err_subscription_expired">Das Cloud-Abonnement ist abgelaufen</string>
     <string name="cloud_err_cannot_revoke_current">Das aktuelle Gerät kann nicht widerrufen werden</string>
     <string name="cloud_err_weak_password">Passwort ist zu schwach (mindestens 8 Zeichen verwenden)</string>

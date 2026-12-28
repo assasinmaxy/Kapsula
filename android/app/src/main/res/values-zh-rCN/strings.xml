@@ -408,6 +408,7 @@
     <string name="cloud_subscription_inactive">订阅未激活</string>
     <string name="cloud_subscription_never">永不过期</string>
     <string name="cloud_storage_usage">已使用 %1$s MB / %2$s MB</string>
+    <string name="cloud_traffic_usage">流量（%1$d天）：%2$s MB / %3$s MB</string>
     <string name="cloud_last_sync">上次同步：%1$s</string>
     <string name="cloud_never_synced">从未同步</string>
     <string name="sync_status_syncing">正在同步…</string>
@@ -429,6 +430,7 @@
     <string name="cloud_err_email_not_verified">电子邮箱尚未验证</string>
     <string name="cloud_err_account_blocked">账号已被封禁</string>
     <string name="cloud_err_storage_limit">已超出云端存储空间上限</string>
+    <string name="cloud_err_traffic_limit">已超出最近 %1$d 天的云端流量上限</string>
     <string name="cloud_err_subscription_expired">云端订阅已过期</string>
     <string name="cloud_err_cannot_revoke_current">无法移除当前设备</string>
     <string name="cloud_err_weak_password">密码强度不足（请至少使用 8 个字符）</string>

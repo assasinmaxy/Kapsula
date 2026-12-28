@@ -134,6 +134,42 @@ class CloudSyncErrorMappingTest {
         assertEquals(2, info.devices.size)
         assertTrue(info.devices[0].current)
         assertFalse(info.devices[1].current)
-        assertNull(parseAccountInfoJson(JSONObject("""{"email":"a@b.c","subscription_expires_at":null}""")).subscriptionExpiresAt)
+        val defaults = parseAccountInfoJson(JSONObject("""{"email":"a@b.c","subscription_expires_at":null}"""))
+        assertNull(defaults.subscriptionExpiresAt)
+        assertEquals(5L * 1024L * 1024L, defaults.storageLimitBytes)
+        assertEquals(50L * 1024L * 1024L, defaults.trafficLimitBytes)
+        assertEquals(30, defaults.trafficWindowDays)
+    }
+
+    @Test
+    fun maps429TrafficLimitExceededWithWindowDays() {
+        val body = """{"detail":{"code":"traffic_limit_exceeded","used_bytes":52428800,"limit_bytes":52428800,"window_days":30}}"""
+        val err = parseCloudError(429, body)
+        assertEquals(CloudErrorCode.TRAFFIC_LIMIT_EXCEEDED, err.code)
+        assertEquals(429, err.httpCode)
+        assertEquals(52428800L, err.usedBytes)
+        assertEquals(52428800L, err.limitBytes)
+        assertEquals(30, err.windowDays)
+    }
+
+    @Test
+    fun parsesTrafficFieldsFromAccountJson() {
+        val json = JSONObject(
+            """
+            {
+              "email": "user@example.com",
+              "plan": "basic",
+              "storage_used_bytes": 1048576,
+              "storage_limit_bytes": 104857600,
+              "traffic_used_bytes": 12582912,
+              "traffic_limit_bytes": 1073741824,
+              "traffic_window_days": 30
+            }
+            """.trimIndent()
+        )
+        val info = parseAccountInfoJson(json)
+        assertEquals(12582912L, info.trafficUsedBytes)
+        assertEquals(1073741824L, info.trafficLimitBytes)
+        assertEquals(30, info.trafficWindowDays)
     }
 }

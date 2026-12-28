@@ -8,6 +8,7 @@ enum class CloudErrorCode {
     EMAIL_NOT_VERIFIED,
     ACCOUNT_BLOCKED,
     STORAGE_LIMIT_EXCEEDED,
+    TRAFFIC_LIMIT_EXCEEDED,
     SUBSCRIPTION_EXPIRED,
     CANNOT_REVOKE_CURRENT_DEVICE,
     WEAK_PASSWORD,
@@ -27,6 +28,7 @@ class CloudSyncException(
     val httpCode: Int = 0,
     val usedBytes: Long? = null,
     val limitBytes: Long? = null,
+    val windowDays: Int? = null,
     val serverMessage: String? = null,
     message: String = serverMessage?.takeIf { it.isNotBlank() } ?: code.name,
     cause: Throwable? = null
@@ -46,8 +48,15 @@ data class CloudAccountInfo(
     val subscriptionExpiresAt: Long?,
     val storageUsedBytes: Long,
     val storageLimitBytes: Long,
+    val trafficUsedBytes: Long = 0L,
+    val trafficLimitBytes: Long = DEFAULT_FREE_TRAFFIC_LIMIT_BYTES,
+    val trafficWindowDays: Int = DEFAULT_TRAFFIC_WINDOW_DAYS,
     val devices: List<CloudDeviceInfo> = emptyList()
 )
+
+const val DEFAULT_FREE_STORAGE_LIMIT_BYTES = 5L * 1024L * 1024L
+const val DEFAULT_FREE_TRAFFIC_LIMIT_BYTES = 50L * 1024L * 1024L
+const val DEFAULT_TRAFFIC_WINDOW_DAYS = 30
 
 fun buildSyncV2Url(baseUrl: String, sinceCursor: String, limit: Int = 500): String {
     val cleanBase = baseUrl.trim().trimEnd('/')
@@ -75,6 +84,7 @@ fun parseCloudError(httpCode: Int, responseBody: String?): CloudSyncException {
     var serverMessage: String? = null
     var usedBytes: Long? = null
     var limitBytes: Long? = null
+    var windowDays: Int? = null
 
     if (!responseBody.isNullOrBlank()) {
         runCatching {
@@ -85,6 +95,7 @@ fun parseCloudError(httpCode: Int, responseBody: String?): CloudSyncException {
                 serverMessage = detailObj.optString("message", "").takeIf { it.isNotBlank() }
                 if (detailObj.has("used_bytes")) usedBytes = detailObj.optLong("used_bytes")
                 if (detailObj.has("limit_bytes")) limitBytes = detailObj.optLong("limit_bytes")
+                if (detailObj.has("window_days")) windowDays = detailObj.optInt("window_days")
             } else {
                 detailCode = root.optString("detail", root.optString("code", "")).lowercase()
             }
@@ -96,6 +107,7 @@ fun parseCloudError(httpCode: Int, responseBody: String?): CloudSyncException {
 
     val errorCode = when {
         httpCode == 413 || detailCode == "storage_limit_exceeded" -> CloudErrorCode.STORAGE_LIMIT_EXCEEDED
+        detailCode == "traffic_limit_exceeded" -> CloudErrorCode.TRAFFIC_LIMIT_EXCEEDED
         httpCode == 402 || detailCode == "subscription_expired" -> CloudErrorCode.SUBSCRIPTION_EXPIRED
         httpCode == 401 || detailCode == "invalid_credentials" -> CloudErrorCode.INVALID_CREDENTIALS
         detailCode == "email_not_verified" -> CloudErrorCode.EMAIL_NOT_VERIFIED
@@ -121,6 +133,7 @@ fun parseCloudError(httpCode: Int, responseBody: String?): CloudSyncException {
         httpCode = httpCode,
         usedBytes = usedBytes,
         limitBytes = limitBytes,
+        windowDays = windowDays,
         serverMessage = serverMessage,
         message = serverMessage ?: "HTTP $httpCode ($errorCode)"
     )
@@ -153,7 +166,10 @@ fun parseAccountInfoJson(accountJson: JSONObject, devicesRoot: JSONObject? = nul
         plan = accountJson.optString("plan", "free"),
         subscriptionExpiresAt = expiresAt,
         storageUsedBytes = accountJson.optLong("storage_used_bytes", 0L),
-        storageLimitBytes = accountJson.optLong("storage_limit_bytes", 250L * 1024L * 1024L),
+        storageLimitBytes = accountJson.optLong("storage_limit_bytes", DEFAULT_FREE_STORAGE_LIMIT_BYTES),
+        trafficUsedBytes = accountJson.optLong("traffic_used_bytes", 0L),
+        trafficLimitBytes = accountJson.optLong("traffic_limit_bytes", DEFAULT_FREE_TRAFFIC_LIMIT_BYTES),
+        trafficWindowDays = accountJson.optInt("traffic_window_days", DEFAULT_TRAFFIC_WINDOW_DAYS).coerceAtLeast(1),
         devices = devices
     )
 }
