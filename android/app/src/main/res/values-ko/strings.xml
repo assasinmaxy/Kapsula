@@ -445,7 +445,7 @@
     <string name="cloud_err_unknown">클라우드 동기화 오류</string>
     <string name="cloud_err_invalid_server_url">잘못된 서버 URL입니다</string>
     <string name="cloud_server_url_label">클라우드 서버 URL</string>
-    <string name="cloud_server_url_placeholder">https://example.com:9443</string>
+    <string name="cloud_server_url_placeholder">https://cloud.kapsula-notes.ru</string>
 
     <!-- Settings sections & About -->
     <string name="settings_section_sync">동기화</string>

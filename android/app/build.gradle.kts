@@ -32,7 +32,7 @@ val buildConfigProps = Properties().apply {
 val cloudServerUrl = buildConfigProps.getProperty("cloudServerUrl")
     ?.trim()
     ?.takeIf { it.isNotBlank() }
-    ?: "https://example.com:9443"
+    ?: "https://cloud.kapsula-notes.ru"
 val escapedCloudServerUrl = cloudServerUrl
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
@@ -45,8 +45,8 @@ android {
         applicationId = "app.kapsula"
         minSdk = 26
         targetSdk = 35
-        versionCode = 35
-        versionName = "1.18.3"
+        versionCode = 36
+        versionName = "1.18.4"
         buildConfigField("String", "CLOUD_SERVER_URL", "\"$escapedCloudServerUrl\"")
     }
 

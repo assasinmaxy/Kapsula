@@ -447,7 +447,7 @@
     <string name="cloud_err_unknown">Ошибка облачной синхронизации</string>
     <string name="cloud_err_invalid_server_url">Неверный адрес сервера</string>
     <string name="cloud_server_url_label">Адрес облака</string>
-    <string name="cloud_server_url_placeholder">https://example.com:9443</string>
+    <string name="cloud_server_url_placeholder">https://cloud.kapsula-notes.ru</string>
 
     <!-- Settings sections & About -->
     <string name="settings_section_sync">Синхронизация</string>
