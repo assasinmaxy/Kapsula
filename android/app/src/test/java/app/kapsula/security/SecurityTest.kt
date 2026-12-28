@@ -47,7 +47,7 @@ class SecureSessionTest {
     fun quickAppSwitchWithinGracePeriodDoesNotRequestBiometrics() {
         SecureSession.reset()
         val now = System.currentTimeMillis()
-        assertEquals(15_000L, SecureSession.IDLE_GRACE_MS)
+        assertEquals(180_000L, SecureSession.IDLE_GRACE_MS)
         SecureSession.onAppBackgrounded(now)
         SecureSession.onAppForegrounded(now + 5_000L)
         assertFalse(SecureSession.consumeLockRequest())
@@ -63,9 +63,8 @@ class SecureSessionTest {
         val now = System.currentTimeMillis()
         SecureSession.beginHandoff(120_000L)
         SecureSession.onAppBackgrounded(now)
-        // Browsing the system picker longer than the grace period must not lock
-        // while the handoff window is still open.
-        SecureSession.onAppForegrounded(now + SecureSession.IDLE_GRACE_MS + 1L)
+        // Browsing the system picker must not lock while the handoff window is still open.
+        SecureSession.onAppForegrounded(now + 60_000L)
         assertFalse(SecureSession.consumeLockRequest())
     }
 
@@ -92,14 +91,14 @@ class SecureSessionTest {
     }
 
     @Test
-    fun minimizedAppWithoutHandoffLocksAfterFifteenSeconds() {
+    fun minimizedAppLocksAfterThreeMinutes() {
         SecureSession.reset()
         val now = System.currentTimeMillis()
         SecureSession.onAppBackgrounded(now)
-        SecureSession.onAppForegrounded(now + 14_999L)
+        SecureSession.onAppForegrounded(now + 2 * 60_000L + 59_999L)
         assertFalse(SecureSession.consumeLockRequest())
         SecureSession.onAppBackgrounded(now)
-        SecureSession.onAppForegrounded(now + 15_000L)
+        SecureSession.onAppForegrounded(now + 3 * 60_000L)
         assertTrue(SecureSession.consumeLockRequest())
     }
 

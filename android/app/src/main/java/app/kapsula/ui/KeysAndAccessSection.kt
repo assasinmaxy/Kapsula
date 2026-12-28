@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -43,8 +41,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -186,21 +182,6 @@ internal fun KeysAndAccessSection(
     val palette = KeysAccessPalette()
     val scrollState = rememberScrollState()
 
-    val appRequester = remember { BringIntoViewRequester() }
-    val databaseRequester = remember { BringIntoViewRequester() }
-    val cloudRequester = remember { BringIntoViewRequester() }
-    val serverRequester = remember { BringIntoViewRequester() }
-
-    LaunchedEffect(focusTarget) {
-        when (focusTarget) {
-            KeysAccessFocusTarget.APP -> appRequester.bringIntoView()
-            KeysAccessFocusTarget.DATABASE -> databaseRequester.bringIntoView()
-            KeysAccessFocusTarget.CLOUD -> cloudRequester.bringIntoView()
-            KeysAccessFocusTarget.SERVER -> serverRequester.bringIntoView()
-            null -> Unit
-        }
-    }
-
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -235,7 +216,6 @@ internal fun KeysAndAccessSection(
                 palette = palette,
                 highlighted = focusTarget == KeysAccessFocusTarget.APP,
                 modifier = Modifier
-                    .bringIntoViewRequester(appRequester)
                     .testTag(KeysAndAccessTestTags.CARD_APP)
             ) {
                 FlowRow(
@@ -299,7 +279,6 @@ internal fun KeysAndAccessSection(
                 emphasizedBorderWidth = 2.dp,
                 highlighted = focusTarget == KeysAccessFocusTarget.DATABASE,
                 modifier = Modifier
-                    .bringIntoViewRequester(databaseRequester)
                     .testTag(KeysAndAccessTestTags.CARD_DATABASE)
             ) {
                 FlowRow(
@@ -478,7 +457,6 @@ internal fun KeysAndAccessSection(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .bringIntoViewRequester(cloudRequester)
                                 .testTag(KeysAndAccessTestTags.CLOUD_BLOCK)
                         )
                         SyncRoleSubCard(
@@ -495,7 +473,6 @@ internal fun KeysAndAccessSection(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .bringIntoViewRequester(serverRequester)
                                 .testTag(KeysAndAccessTestTags.SERVER_BLOCK)
                         )
                     }
@@ -517,7 +494,6 @@ internal fun KeysAndAccessSection(
                             highlighted = focusTarget == KeysAccessFocusTarget.CLOUD,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .bringIntoViewRequester(cloudRequester)
                                 .testTag(KeysAndAccessTestTags.CLOUD_BLOCK)
                         )
                         SyncRoleSubCard(
@@ -533,7 +509,6 @@ internal fun KeysAndAccessSection(
                             highlighted = focusTarget == KeysAccessFocusTarget.SERVER,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .bringIntoViewRequester(serverRequester)
                                 .testTag(KeysAndAccessTestTags.SERVER_BLOCK)
                         )
                     }

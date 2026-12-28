@@ -75,7 +75,7 @@ class MainActivity : FragmentActivity() {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 super.onStart(owner)
-                if (keyguardManager?.isKeyguardLocked == true) {
+                if (keyguardManager?.isKeyguardLocked == true || keyguardManager?.isDeviceLocked == true) {
                     SecureSession.onScreenLocked()
                 }
                 SecureSession.onAppForegrounded()
@@ -86,6 +86,9 @@ class MainActivity : FragmentActivity() {
 
             override fun onStop(owner: LifecycleOwner) {
                 super.onStop(owner)
+                if (keyguardManager?.isKeyguardLocked == true || keyguardManager?.isDeviceLocked == true) {
+                    SecureSession.onScreenLocked()
+                }
                 SecureSession.onAppBackgrounded()
             }
 

@@ -346,7 +346,8 @@ class KeysAndAccessUiTest {
             .assertIsDisplayed()
             .performClick()
 
-        composeRule.onNodeWithTag(KeysAndAccessTestTags.CLOUD_BLOCK).assertIsDisplayed()
+        composeRule.onNodeWithTag(KeysAndAccessTestTags.CARD_APP).assertIsDisplayed()
+        composeRule.onNodeWithTag(KeysAndAccessTestTags.CLOUD_BLOCK).performScrollTo().assertIsDisplayed()
         assertAllInfographicContentDisplayed()
 
         composeRule.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
@@ -376,12 +377,31 @@ class KeysAndAccessUiTest {
             .assertIsDisplayed()
             .performClick()
 
-        composeRule.onNodeWithTag(KeysAndAccessTestTags.SERVER_BLOCK).assertIsDisplayed()
+        composeRule.onNodeWithTag(KeysAndAccessTestTags.CARD_APP).assertIsDisplayed()
+        composeRule.onNodeWithTag(KeysAndAccessTestTags.SERVER_BLOCK).performScrollTo().assertIsDisplayed()
         assertAllInfographicContentDisplayed()
 
         composeRule.onNodeWithContentDescription(context.getString(R.string.back)).performClick()
         composeRule.onNodeWithTag(KeysAndAccessTestTags.SERVER_HINT_LINK)
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "en-w360dp-h640dp-xxhdpi")
+    fun doesNotAutoScrollWhenOpenedWithCloudOrServerFocusTarget() {
+        composeRule.setContent {
+            KapsulaTheme(darkTheme = false) {
+                KeysAndAccessSection(focusTarget = KeysAccessFocusTarget.SERVER)
+            }
+        }
+
+        val appTop = composeRule.onNodeWithTag(KeysAndAccessTestTags.CARD_APP)
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot.top
+        assertTrue(
+            "Expected top card to remain near the top without auto-scroll, got top=$appTop",
+            appTop >= 0f && appTop < 260f
+        )
     }
 }

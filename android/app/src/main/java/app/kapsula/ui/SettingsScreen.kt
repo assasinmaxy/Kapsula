@@ -96,7 +96,13 @@ fun SettingsScreen(
 
     val navigateBack: () -> Unit = {
         when {
-            showAbout -> showAbout = false
+            showAbout -> {
+                if (openAboutOnStart) {
+                    onBack()
+                } else {
+                    showAbout = false
+                }
+            }
             section == SettingsSection.KEYS_AND_ACCESS -> {
                 section = keysAndAccessReturnSection ?: SettingsSection.SECURITY
                 keysAndAccessReturnSection = null

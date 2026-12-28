@@ -584,4 +584,23 @@ class SettingsSectionsTest {
             limitBounds.bottom < checklistBounds.top
         )
     }
+
+    @Test
+    fun backFromStandaloneAboutCallsOnBackDirectly() {
+        var backCalls = 0
+        composeRule.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    crypto = crypto,
+                    repo = repo,
+                    importExport = importExport,
+                    openAboutOnStart = true,
+                    onBack = { backCalls += 1 }
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription(context.getString(app.kapsula.R.string.back)).performClick()
+        assertEquals(1, backCalls)
+    }
 }
