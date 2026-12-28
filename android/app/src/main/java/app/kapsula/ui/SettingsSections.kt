@@ -91,6 +91,9 @@ import java.util.Base64
 const val KAPSULA_GITHUB_URL = "https://github.com/assasinmaxy/Kapsula"
 const val KAPSULA_RELEASES_URL = "https://github.com/assasinmaxy/Kapsula/releases"
 const val KAPSULA_SERVER_GITHUB_URL = "https://github.com/assasinmaxy/Kapsula-server"
+const val KAPSULA_PRIVACY_POLICY_URL = "https://kapsula-notes.ru/privacy"
+const val KAPSULA_TERMS_URL = "https://kapsula-notes.ru/terms"
+const val KAPSULA_LEGAL_VERSION = "2026-12-28"
 
 internal const val BIOMETRY_ONLY_SWITCH_TAG = "biometry_only_switch"
 internal const val BACKUPS_PREVIEW_CHECKBOX_SWITCH_TAG = "backups_preview_checkbox_switch"
@@ -1707,6 +1710,20 @@ internal fun AboutSettingsSection(
                     title = stringResource(R.string.about_github_server),
                     description = KAPSULA_SERVER_GITHUB_URL,
                     onClick = { openUrl(KAPSULA_SERVER_GITHUB_URL) }
+                )
+                HairlineDivider()
+                SettingsRow(
+                    icon = Icons.AutoMirrored.Filled.OpenInNew,
+                    title = stringResource(R.string.about_privacy_policy),
+                    description = KAPSULA_PRIVACY_POLICY_URL,
+                    onClick = { openUrl(KAPSULA_PRIVACY_POLICY_URL) }
+                )
+                HairlineDivider()
+                SettingsRow(
+                    icon = Icons.AutoMirrored.Filled.OpenInNew,
+                    title = stringResource(R.string.about_terms_of_use),
+                    description = KAPSULA_TERMS_URL,
+                    onClick = { openUrl(KAPSULA_TERMS_URL) }
                 )
             }
         }

@@ -574,4 +574,13 @@
     <string name="keys_access_pill_notes">Notas</string>
     <string name="keys_access_pill_cloud_auth">Correo + Contraseña</string>
     <string name="keys_access_pill_server_token">Token del servidor</string>
+    <string name="about_privacy_policy">Política de privacidad</string>
+    <string name="about_terms_of_use">Términos de uso</string>
+    <string name="cloud_consent_checkbox">Acepto el tratamiento de datos personales, la Política de privacidad y los Términos</string>
+    <string name="cloud_err_consent_required">Acepte la Política de privacidad y los Términos para registrarse</string>
+    <string name="cloud_delete_account">Eliminar cuenta</string>
+    <string name="cloud_delete_account_title">¿Eliminar cuenta en la nube?</string>
+    <string name="cloud_delete_account_message">Su cuenta en la nube y todas las notas, copias de seguridad y archivos adjuntos sincronizados se eliminarán permanentemente. Las notas locales permanecerán.</string>
+    <string name="cloud_delete_account_confirm">Eliminar definitivamente</string>
+    <string name="cloud_account_deleted">Cuenta en la nube eliminada</string>
 </resources>

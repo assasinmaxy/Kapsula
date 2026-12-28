@@ -603,4 +603,26 @@ class SettingsSectionsTest {
         composeRule.onNodeWithContentDescription(context.getString(app.kapsula.R.string.back)).performClick()
         assertEquals(1, backCalls)
     }
+
+    @Test
+    fun aboutSectionShowsPrivacyPolicyAndTermsLinks() {
+        composeRule.setContent {
+            MaterialTheme {
+                AboutSettingsSection()
+            }
+        }
+
+        composeRule.onNodeWithText(context.getString(app.kapsula.R.string.about_privacy_policy))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(KAPSULA_PRIVACY_POLICY_URL)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(app.kapsula.R.string.about_terms_of_use))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(KAPSULA_TERMS_URL)
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
 }

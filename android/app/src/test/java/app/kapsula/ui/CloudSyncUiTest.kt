@@ -389,4 +389,31 @@ class CloudSyncUiTest {
             db.close()
         }
     }
+
+    @Test
+    fun cloudAccountCardRequiresConfirmationBeforeDeletingAccount() {
+        var deleteCalls = 0
+        composeRule.setContent {
+            MaterialTheme {
+                CloudAccountCard(
+                    account = null,
+                    emailFallback = "user@kapsula-notes.ru",
+                    busy = false,
+                    onSyncNow = {},
+                    onRevokeDevice = {},
+                    onLogout = {},
+                    onDeleteAccount = { deleteCalls += 1 }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(CLOUD_DELETE_ACCOUNT_BUTTON_TAG)
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(0, deleteCalls)
+
+        composeRule.onNodeWithText("Delete cloud account?").assertIsDisplayed()
+        composeRule.onNodeWithText("Delete permanently").performClick()
+        assertEquals(1, deleteCalls)
+    }
 }

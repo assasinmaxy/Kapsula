@@ -16,7 +16,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -50,6 +53,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+internal const val CLOUD_CONSENT_CHECKBOX_TAG = "cloud_consent_checkbox"
+internal const val CLOUD_DELETE_ACCOUNT_BUTTON_TAG = "cloud_delete_account_button"
+
 private enum class CloudAuthStep {
     SIGN_IN,
     REGISTER,
@@ -82,6 +88,7 @@ fun CloudSyncPanel(
     var password by remember { mutableStateOf("") }
     var repeatPassword by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
+    var consentAccepted by remember { mutableStateOf(false) }
 
     LaunchedEffect(isSignedIn) {
         if (isSignedIn) {
@@ -146,8 +153,31 @@ fun CloudSyncPanel(
                 password = ""
                 repeatPassword = ""
                 code = ""
+                consentAccepted = false
                 authStep = CloudAuthStep.SIGN_IN
                 onStatusMessage(null)
+            },
+            onDeleteAccount = {
+                onBusyChange(true)
+                onStatusMessage(null)
+                scope.launch {
+                    repo.cloudDeleteAccount()
+                        .onSuccess {
+                            isSignedIn = false
+                            accountInfo = null
+                            lastSyncAt = crypto.cloudLastSyncAt
+                            password = ""
+                            repeatPassword = ""
+                            code = ""
+                            consentAccepted = false
+                            authStep = CloudAuthStep.SIGN_IN
+                            onStatusMessage(context.getString(R.string.cloud_account_deleted))
+                        }
+                        .onFailure { err ->
+                            onStatusMessage(repo.formatCloudError(err))
+                        }
+                    onBusyChange(false)
+                }
             },
             embedded = embedded
         )
@@ -276,6 +306,43 @@ fun CloudSyncPanel(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(KapsulaDimens.space2))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { consentAccepted = !consentAccepted }
+                                .testTag(CLOUD_CONSENT_CHECKBOX_TAG)
+                        ) {
+                            Checkbox(
+                                checked = consentAccepted,
+                                onCheckedChange = { consentAccepted = it }
+                            )
+                            Text(
+                                text = stringResource(R.string.cloud_consent_checkbox),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                        ) {
+                            TextButton(onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KAPSULA_PRIVACY_POLICY_URL)))
+                                }
+                            }) {
+                                Text(stringResource(R.string.about_privacy_policy))
+                            }
+                            TextButton(onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KAPSULA_TERMS_URL)))
+                                }
+                            }) {
+                                Text(stringResource(R.string.about_terms_of_use))
+                            }
+                        }
+                        Spacer(Modifier.height(KapsulaDimens.space2))
                         Button(
                             enabled = !busy,
                             shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
@@ -286,11 +353,17 @@ fun CloudSyncPanel(
                                     email.isBlank() -> onStatusMessage(context.getString(R.string.cloud_enter_email))
                                     password.isEmpty() -> onStatusMessage(context.getString(R.string.cloud_enter_password))
                                     password != repeatPassword -> onStatusMessage(context.getString(R.string.cloud_password_mismatch))
+                                    !consentAccepted -> onStatusMessage(context.getString(R.string.cloud_err_consent_required))
                                     else -> {
                                         onBusyChange(true)
                                         onStatusMessage(null)
                                         scope.launch {
-                                            repo.cloudRegister(email, password)
+                                            repo.cloudRegister(
+                                                email = email,
+                                                password = password,
+                                                consentAccepted = consentAccepted,
+                                                consentVersion = KAPSULA_LEGAL_VERSION
+                                            )
                                                 .onSuccess {
                                                     authStep = CloudAuthStep.VERIFY_CODE
                                                     onStatusMessage(context.getString(R.string.cloud_verification_sent, email.trim()))
@@ -519,9 +592,11 @@ fun CloudAccountCard(
     onSyncNow: () -> Unit,
     onRevokeDevice: (String) -> Unit,
     onLogout: () -> Unit,
+    onDeleteAccount: (() -> Unit)? = null,
     embedded: Boolean = false,
     connectionStatus: String? = null
 ) {
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     val displayEmail = account?.email?.ifBlank { emailFallback } ?: emailFallback
     val expiresAt = account?.subscriptionExpiresAt
     val isActive = expiresAt == null || expiresAt > System.currentTimeMillis()
@@ -603,6 +678,49 @@ fun CloudAccountCard(
                 onClick = onLogout
             ) {
                 ButtonLabel(stringResource(R.string.cloud_logout))
+            }
+            if (onDeleteAccount != null) {
+                Spacer(Modifier.height(KapsulaDimens.space2))
+                OutlinedButton(
+                    enabled = !busy,
+                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                    contentPadding = KapsulaButtonContentPadding,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = KapsulaDimens.touchTarget)
+                        .testTag(CLOUD_DELETE_ACCOUNT_BUTTON_TAG),
+                    onClick = { showDeleteConfirm = true }
+                ) {
+                    ButtonLabel(stringResource(R.string.cloud_delete_account))
+                }
+            }
+            if (showDeleteConfirm && onDeleteAccount != null) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteConfirm = false },
+                    title = { Text(stringResource(R.string.cloud_delete_account_title)) },
+                    text = { Text(stringResource(R.string.cloud_delete_account_message)) },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showDeleteConfirm = false
+                                onDeleteAccount()
+                            },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            )
+                        ) {
+                            Text(stringResource(R.string.cloud_delete_account_confirm))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDeleteConfirm = false }) {
+                            Text(stringResource(R.string.cancel))
+                        }
+                    }
+                )
             }
             Spacer(Modifier.height(KapsulaDimens.space2))
             CollapsibleNote(

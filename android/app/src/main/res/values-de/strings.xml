@@ -574,4 +574,13 @@
     <string name="keys_access_pill_notes">Notizen</string>
     <string name="keys_access_pill_cloud_auth">E-Mail + Passwort</string>
     <string name="keys_access_pill_server_token">Server-Token</string>
+    <string name="about_privacy_policy">Datenschutzerklärung</string>
+    <string name="about_terms_of_use">Nutzungsbedingungen</string>
+    <string name="cloud_consent_checkbox">Ich stimme der Datenverarbeitung, dem Datenschutz und den Nutzungsbedingungen zu</string>
+    <string name="cloud_err_consent_required">Bitte akzeptieren Sie Datenschutz und Nutzungsbedingungen</string>
+    <string name="cloud_delete_account">Konto löschen</string>
+    <string name="cloud_delete_account_title">Cloud-Konto löschen?</string>
+    <string name="cloud_delete_account_message">Ihr Cloud-Konto und alle synchronisierten Notizen, Sicherungen und Anhänge werden dauerhaft gelöscht. Lokale Notizen bleiben erhalten.</string>
+    <string name="cloud_delete_account_confirm">Endgültig löschen</string>
+    <string name="cloud_account_deleted">Cloud-Konto gelöscht</string>
 </resources>

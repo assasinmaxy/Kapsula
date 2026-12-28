@@ -574,4 +574,13 @@
     <string name="keys_access_pill_notes">笔记</string>
     <string name="keys_access_pill_cloud_auth">邮箱 + 密码</string>
     <string name="keys_access_pill_server_token">服务器令牌</string>
+    <string name="about_privacy_policy">隐私政策</string>
+    <string name="about_terms_of_use">使用条款</string>
+    <string name="cloud_consent_checkbox">我同意个人数据处理、隐私政策及使用条款</string>
+    <string name="cloud_err_consent_required">请先同意隐私政策和使用条款再注册</string>
+    <string name="cloud_delete_account">删除账户</string>
+    <string name="cloud_delete_account_title">删除云端账户？</string>
+    <string name="cloud_delete_account_message">您的云端账户及所有同步的笔记、备份和附件将被永久删除。手机本地笔记将保留。</string>
+    <string name="cloud_delete_account_confirm">永久删除</string>
+    <string name="cloud_account_deleted">云端账户已删除</string>
 </resources>

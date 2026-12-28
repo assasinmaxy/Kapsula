@@ -2347,12 +2347,19 @@ class VaultRepository(
         }
     }
 
-    suspend fun cloudRegister(email: String, password: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun cloudRegister(
+        email: String,
+        password: String,
+        consentAccepted: Boolean = true,
+        consentVersion: String = "2026-12-28"
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val baseUrl = requireCloudBaseUrl()
             val body = JSONObject().apply {
                 put("email", email.trim())
                 put("password", password)
+                put("consent_accepted", consentAccepted)
+                put("consent_version", consentVersion)
             }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
             val req = Request.Builder()
                 .url("$baseUrl/api/v2/auth/register")
@@ -2499,6 +2506,22 @@ class VaultRepository(
         crypto.clearCloudAuth()
     }
 
+    suspend fun cloudDeleteAccount(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = requireCloudBaseUrl()
+            val token = crypto.cloudDeviceToken
+            require(token.isNotBlank()) { "Not signed in" }
+            val req = Request.Builder()
+                .url("$baseUrl/api/v2/account")
+                .cloudProtected(null, token)
+                .delete()
+                .build()
+            executeCloudJson(req)
+            crypto.clearCloudAuth()
+            Unit
+        }
+    }
+
     fun formatCloudError(error: Throwable): String {
         val cloudErr = error as? CloudSyncException
             ?: return error.message ?: context.getString(R.string.cloud_err_unknown)
@@ -2514,6 +2537,7 @@ class VaultRepository(
             CloudErrorCode.SUBSCRIPTION_EXPIRED -> context.getString(R.string.cloud_err_subscription_expired)
             CloudErrorCode.CANNOT_REVOKE_CURRENT_DEVICE -> context.getString(R.string.cloud_err_cannot_revoke_current)
             CloudErrorCode.WEAK_PASSWORD -> context.getString(R.string.cloud_err_weak_password)
+            CloudErrorCode.CONSENT_REQUIRED -> context.getString(R.string.cloud_err_consent_required)
             CloudErrorCode.INVALID_EMAIL -> context.getString(R.string.cloud_err_invalid_email)
             CloudErrorCode.INVALID_OR_EXPIRED_CODE -> context.getString(R.string.cloud_err_invalid_code)
             CloudErrorCode.ALREADY_VERIFIED -> context.getString(R.string.cloud_err_already_verified)

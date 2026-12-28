@@ -574,4 +574,13 @@
     <string name="keys_access_pill_notes">Notes</string>
     <string name="keys_access_pill_cloud_auth">E-mail + Mot de passe</string>
     <string name="keys_access_pill_server_token">Jeton serveur</string>
+    <string name="about_privacy_policy">Politique de confidentialité</string>
+    <string name="about_terms_of_use">Conditions d\'utilisation</string>
+    <string name="cloud_consent_checkbox">J\'accepte le traitement des données, la politique de confidentialité et les conditions</string>
+    <string name="cloud_err_consent_required">Veuillez accepter la politique de confidentialité et les conditions</string>
+    <string name="cloud_delete_account">Supprimer le compte</string>
+    <string name="cloud_delete_account_title">Supprimer le compte cloud ?</string>
+    <string name="cloud_delete_account_message">Votre compte cloud et toutes les notes, sauvegardes et pièces jointes synchronisées seront définitivement supprimés. Les notes locales restent sur l\'appareil.</string>
+    <string name="cloud_delete_account_confirm">Supprimer définitivement</string>
+    <string name="cloud_account_deleted">Compte cloud supprimé</string>
 </resources>

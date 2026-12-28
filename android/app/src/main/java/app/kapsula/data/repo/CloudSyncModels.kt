@@ -13,6 +13,7 @@ enum class CloudErrorCode {
     CANNOT_REVOKE_CURRENT_DEVICE,
     WEAK_PASSWORD,
     INVALID_EMAIL,
+    CONSENT_REQUIRED,
     INVALID_OR_EXPIRED_CODE,
     ALREADY_VERIFIED,
     EMAIL_ALREADY_REGISTERED,
@@ -114,6 +115,7 @@ fun parseCloudError(httpCode: Int, responseBody: String?): CloudSyncException {
         detailCode == "blocked" || detailCode == "account_blocked" -> CloudErrorCode.ACCOUNT_BLOCKED
         httpCode == 403 -> CloudErrorCode.ACCOUNT_BLOCKED
         detailCode == "weak_password" -> CloudErrorCode.WEAK_PASSWORD
+        detailCode == "consent_required" -> CloudErrorCode.CONSENT_REQUIRED
         detailCode == "invalid_email" -> CloudErrorCode.INVALID_EMAIL
         detailCode == "invalid_or_expired_code" -> CloudErrorCode.INVALID_OR_EXPIRED_CODE
         detailCode == "already_verified" -> CloudErrorCode.ALREADY_VERIFIED

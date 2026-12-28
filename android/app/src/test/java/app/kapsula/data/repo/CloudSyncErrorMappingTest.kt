@@ -172,4 +172,12 @@ class CloudSyncErrorMappingTest {
         assertEquals(1073741824L, info.trafficLimitBytes)
         assertEquals(30, info.trafficWindowDays)
     }
+
+    @Test
+    fun maps400ConsentRequired() {
+        val body = """{"detail":{"code":"consent_required","message":"You must accept the Privacy Policy and Terms of Use"}}"""
+        val err = parseCloudError(400, body)
+        assertEquals(CloudErrorCode.CONSENT_REQUIRED, err.code)
+        assertEquals(400, err.httpCode)
+    }
 }

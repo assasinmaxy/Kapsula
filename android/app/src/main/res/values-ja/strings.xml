@@ -574,4 +574,13 @@
     <string name="keys_access_pill_notes">ノート</string>
     <string name="keys_access_pill_cloud_auth">メール + パスワード</string>
     <string name="keys_access_pill_server_token">サーバートークン</string>
+    <string name="about_privacy_policy">プライバシーポリシー</string>
+    <string name="about_terms_of_use">利用規約</string>
+    <string name="cloud_consent_checkbox">個人情報の取り扱い、プライバシーポリシー、利用規約に同意します</string>
+    <string name="cloud_err_consent_required">登録するにはプライバシーポリシーと利用規約に同意してください</string>
+    <string name="cloud_delete_account">アカウントを削除</string>
+    <string name="cloud_delete_account_title">クラウドアカウントを削除しますか？</string>
+    <string name="cloud_delete_account_message">クラウドアカウントと同期されたすべてのメモ、バックアップ、添付ファイルが完全に削除されます。端末内のメモは保持されます。</string>
+    <string name="cloud_delete_account_confirm">完全に削除</string>
+    <string name="cloud_account_deleted">クラウドアカウントを削除しました</string>
 </resources>

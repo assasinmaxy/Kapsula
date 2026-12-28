@@ -576,4 +576,13 @@
     <string name="keys_access_pill_notes">Заметки</string>
     <string name="keys_access_pill_cloud_auth">Email + Пароль</string>
     <string name="keys_access_pill_server_token">Токен сервера</string>
+    <string name="about_privacy_policy">Политика конфиденциальности</string>
+    <string name="about_terms_of_use">Пользовательское соглашение</string>
+    <string name="cloud_consent_checkbox">Я согласен на обработку персональных данных и принимаю Политику и Соглашение</string>
+    <string name="cloud_err_consent_required">Для регистрации примите Политику конфиденциальности и Соглашение</string>
+    <string name="cloud_delete_account">Удалить аккаунт</string>
+    <string name="cloud_delete_account_title">Удалить облачный аккаунт?</string>
+    <string name="cloud_delete_account_message">Аккаунт и все облачные заметки, резервные копии и вложения будут удалены безвозвратно. Локальные заметки на телефоне сохранятся.</string>
+    <string name="cloud_delete_account_confirm">Удалить навсегда</string>
+    <string name="cloud_account_deleted">Облачный аккаунт удалён</string>
 </resources>

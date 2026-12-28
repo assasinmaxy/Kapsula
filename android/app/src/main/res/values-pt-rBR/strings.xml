@@ -574,4 +574,13 @@
     <string name="keys_access_pill_notes">Notas</string>
     <string name="keys_access_pill_cloud_auth">E-mail + Senha</string>
     <string name="keys_access_pill_server_token">Token do servidor</string>
+    <string name="about_privacy_policy">Política de privacidade</string>
+    <string name="about_terms_of_use">Termos de uso</string>
+    <string name="cloud_consent_checkbox">Concordo com o tratamento de dados pessoais, a Política e os Termos de uso</string>
+    <string name="cloud_err_consent_required">Aceite a Política de privacidade e os Termos para se registrar</string>
+    <string name="cloud_delete_account">Excluir conta</string>
+    <string name="cloud_delete_account_title">Excluir conta na nuvem?</string>
+    <string name="cloud_delete_account_message">Sua conta na nuvem e todas as notas, backups e anexos sincronizados serão excluídos permanentemente. As notas locais permanecem neste aparelho.</string>
+    <string name="cloud_delete_account_confirm">Excluir permanentemente</string>
+    <string name="cloud_account_deleted">Conta na nuvem excluída</string>
 </resources>

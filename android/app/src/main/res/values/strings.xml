@@ -572,4 +572,13 @@
     <string name="keys_access_pill_notes">Notes</string>
     <string name="keys_access_pill_cloud_auth">Email + Password</string>
     <string name="keys_access_pill_server_token">Server token</string>
+    <string name="about_privacy_policy">Privacy policy</string>
+    <string name="about_terms_of_use">Terms of use</string>
+    <string name="cloud_consent_checkbox">I agree to personal data processing, the Privacy Policy, and Terms of Use</string>
+    <string name="cloud_err_consent_required">Please accept the Privacy Policy and Terms of Use to register</string>
+    <string name="cloud_delete_account">Delete account</string>
+    <string name="cloud_delete_account_title">Delete cloud account?</string>
+    <string name="cloud_delete_account_message">Your cloud account and all cloud-synced notes, backups, and attachments will be permanently deleted. Local notes on this phone will stay.</string>
+    <string name="cloud_delete_account_confirm">Delete permanently</string>
+    <string name="cloud_account_deleted">Cloud account deleted</string>
 </resources>
