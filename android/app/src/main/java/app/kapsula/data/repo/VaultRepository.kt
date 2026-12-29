@@ -137,9 +137,17 @@ class VaultRepository(
     private val syncMutex = Mutex()
     private val _syncStatus = MutableStateFlow<SyncStatus>(SyncStatus.Idle)
     val syncStatus: StateFlow<SyncStatus> = _syncStatus.asStateFlow()
+    private val _selfHostedSyncStatus = MutableStateFlow<SyncStatus>(SyncStatus.Idle)
+    val selfHostedSyncStatus: StateFlow<SyncStatus> = _selfHostedSyncStatus.asStateFlow()
+    private val _cloudSyncStatus = MutableStateFlow<SyncStatus>(SyncStatus.Idle)
+    val cloudSyncStatus: StateFlow<SyncStatus> = _cloudSyncStatus.asStateFlow()
     private val _lastSyncError = MutableStateFlow<String?>(null)
     val lastSyncError: StateFlow<String?> = _lastSyncError.asStateFlow()
-    private val _lastSyncAt = MutableStateFlow(crypto.cloudLastSyncAt)
+    private val _selfHostedLastSyncError = MutableStateFlow<String?>(null)
+    val selfHostedLastSyncError: StateFlow<String?> = _selfHostedLastSyncError.asStateFlow()
+    private val _cloudLastSyncError = MutableStateFlow<String?>(null)
+    val cloudLastSyncError: StateFlow<String?> = _cloudLastSyncError.asStateFlow()
+    private val _lastSyncAt = MutableStateFlow(maxOf(crypto.cloudLastSyncAt, crypto.selfHostedLastSuccessAt))
     val lastSyncAt: StateFlow<Long> = _lastSyncAt.asStateFlow()
     private val http = createHttpClient()
 
@@ -1881,31 +1889,78 @@ class VaultRepository(
         return baseUrl
     }
 
-    suspend fun syncNow(): Result<Unit> = syncMutex.withLock {
+    internal data class SyncBatchResult(
+        val selfHostedResult: Result<Unit>? = null,
+        val cloudResult: Result<Unit>? = null
+    ) {
+        val anyAttempted: Boolean get() = selfHostedResult != null || cloudResult != null
+        val anySuccess: Boolean get() = selfHostedResult?.isSuccess == true || cloudResult?.isSuccess == true
+        val anyFailure: Boolean get() = selfHostedResult?.isFailure == true || cloudResult?.isFailure == true
+        val firstFailure: Throwable?
+            get() = selfHostedResult?.exceptionOrNull() ?: cloudResult?.exceptionOrNull()
+    }
+
+    suspend fun syncNow(): Result<Unit> {
+        val batch = syncNowForWorker()
+        val failure = batch.firstFailure
+        return if (failure != null) Result.failure(failure) else Result.success(Unit)
+    }
+
+    internal suspend fun syncNowForWorker(): SyncBatchResult = syncMutex.withLock {
         withContext(Dispatchers.IO) {
             val selfActive = crypto.isSelfHostedSyncConfigured()
             val cloudActive = crypto.isCloudSyncConfigured()
             if (!selfActive && !cloudActive) {
-                return@withContext Result.success(Unit)
+                refreshAggregateSyncStatus()
+                return@withContext SyncBatchResult()
             }
-            var firstFailure: Throwable? = null
-            var didAny = false
-            var anySuccess = false
+            var selfRes: Result<Unit>? = null
+            var cloudRes: Result<Unit>? = null
             if (selfActive && crypto.hasMasterKey()) {
-                didAny = true
-                val res = runTrackedSync(source = SyncSource.SELF_HOSTED) { syncSelfHostedV1() }
-                if (res.isSuccess) anySuccess = true
-                if (res.isFailure) firstFailure = res.exceptionOrNull()
+                selfRes = runTrackedSync(source = SyncSource.SELF_HOSTED) { syncSelfHostedV1() }
             }
             if (cloudActive && crypto.hasMasterKey()) {
-                didAny = true
-                val res = runTrackedSync(source = SyncSource.CLOUD) { syncCloudV2() }
-                if (res.isSuccess) anySuccess = true
-                if (res.isFailure && firstFailure == null) firstFailure = res.exceptionOrNull()
+                cloudRes = runTrackedSync(source = SyncSource.CLOUD) { syncCloudV2() }
             }
-            if (!didAny) return@withContext Result.success(Unit)
-            if (firstFailure != null) Result.failure(firstFailure) else Result.success(Unit)
+            refreshAggregateSyncStatus()
+            SyncBatchResult(selfHostedResult = selfRes, cloudResult = cloudRes)
         }
+    }
+
+    /** Runs only self-hosted v1 sync without touching or failing on cloud sync state. */
+    suspend fun syncSelfHostedNow(): Result<Unit> = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            if (!crypto.isSelfHostedSyncConfigured() || !crypto.hasMasterKey()) {
+                return@withContext Result.success(Unit)
+            }
+            val res = runTrackedSync(source = SyncSource.SELF_HOSTED) { syncSelfHostedV1() }
+            refreshAggregateSyncStatus()
+            res
+        }
+    }
+
+    /** Runs only Kapsula Cloud v2 sync without touching or failing on self-hosted sync state. */
+    suspend fun syncCloudNow(): Result<Unit> = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            if (!crypto.isCloudSyncConfigured() || !crypto.hasMasterKey()) {
+                return@withContext Result.success(Unit)
+            }
+            val res = runTrackedSync(source = SyncSource.CLOUD) { syncCloudV2() }
+            refreshAggregateSyncStatus()
+            res
+        }
+    }
+
+    fun clearCloudSyncStatus() {
+        _cloudLastSyncError.value = null
+        _cloudSyncStatus.value = SyncStatus.Idle
+        refreshAggregateSyncStatus()
+    }
+
+    fun clearSelfHostedSyncStatus() {
+        _selfHostedLastSyncError.value = null
+        _selfHostedSyncStatus.value = SyncStatus.Idle
+        refreshAggregateSyncStatus()
     }
 
     internal enum class SyncSource { SELF_HOSTED, CLOUD }
@@ -1914,6 +1969,11 @@ class VaultRepository(
         source: SyncSource? = null,
         action: suspend () -> Result<Unit>
     ): Result<Unit> {
+        when (source) {
+            SyncSource.SELF_HOSTED -> _selfHostedSyncStatus.value = SyncStatus.Syncing
+            SyncSource.CLOUD -> _cloudSyncStatus.value = SyncStatus.Syncing
+            null -> Unit
+        }
         _syncStatus.value = SyncStatus.Syncing
         val result = try {
             action()
@@ -1924,18 +1984,65 @@ class VaultRepository(
         result.fold(
             onSuccess = {
                 recordSyncSuccess(source, now)
+                when (source) {
+                    SyncSource.SELF_HOSTED -> {
+                        _selfHostedLastSyncError.value = null
+                        _selfHostedSyncStatus.value = SyncStatus.Idle
+                    }
+                    SyncSource.CLOUD -> {
+                        _cloudLastSyncError.value = null
+                        _cloudSyncStatus.value = SyncStatus.Idle
+                    }
+                    null -> Unit
+                }
                 _lastSyncError.value = null
-                _lastSyncAt.value = crypto.cloudLastSyncAt.takeIf { it > 0L } ?: now
+                _lastSyncAt.value = maxOf(crypto.cloudLastSyncAt, crypto.selfHostedLastSuccessAt, now)
                 _syncStatus.value = SyncStatus.Idle
             },
             onFailure = { err ->
                 val message = err.message?.takeIf { it.isNotBlank() } ?: "Sync failed"
                 recordSyncFailure(source, now)
+                when (source) {
+                    SyncSource.SELF_HOSTED -> {
+                        _selfHostedLastSyncError.value = message
+                        _selfHostedSyncStatus.value = SyncStatus.Error(message)
+                    }
+                    SyncSource.CLOUD -> {
+                        _cloudLastSyncError.value = message
+                        _cloudSyncStatus.value = SyncStatus.Error(message)
+                    }
+                    null -> Unit
+                }
                 _lastSyncError.value = message
                 _syncStatus.value = SyncStatus.Error(message)
             }
         )
         return result
+    }
+
+    private fun refreshAggregateSyncStatus() {
+        val selfErr = if (crypto.isSelfHostedSyncConfigured()) {
+            (_selfHostedSyncStatus.value as? SyncStatus.Error)
+        } else {
+            null
+        }
+        val cloudErr = if (crypto.isCloudSyncConfigured()) {
+            (_cloudSyncStatus.value as? SyncStatus.Error)
+        } else {
+            null
+        }
+        val activeErr = selfErr ?: cloudErr
+        if (activeErr != null) {
+            _lastSyncError.value = activeErr.message
+            _syncStatus.value = activeErr
+        } else {
+            _lastSyncError.value = null
+            _syncStatus.value = SyncStatus.Idle
+        }
+        val latest = maxOf(crypto.cloudLastSyncAt, crypto.selfHostedLastSuccessAt)
+        if (latest > 0L) {
+            _lastSyncAt.value = maxOf(_lastSyncAt.value, latest)
+        }
     }
 
     private fun recordSyncSuccess(source: SyncSource?, nowMs: Long) {
@@ -2504,6 +2611,7 @@ class VaultRepository(
 
     fun cloudLogout() {
         crypto.clearCloudAuth()
+        clearCloudSyncStatus()
     }
 
     suspend fun cloudDeleteAccount(): Result<Unit> = withContext(Dispatchers.IO) {
@@ -2518,6 +2626,7 @@ class VaultRepository(
                 .build()
             executeCloudJson(req)
             crypto.clearCloudAuth()
+            clearCloudSyncStatus()
             Unit
         }
     }

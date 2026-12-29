@@ -60,12 +60,12 @@ import app.kapsula.R
 /** Comfortable padding for buttons that may wrap to 2 lines on long locales. */
 val KapsulaButtonContentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
 
-/** Reusable button label with safe 2-line wrapping and comfortable line height. */
+/** Reusable button label with safe multi-line wrapping and comfortable line height. */
 @Composable
 fun ButtonLabel(
     text: String,
     modifier: Modifier = Modifier,
-    maxLines: Int = 2
+    maxLines: Int = 3
 ) {
     Text(
         text = text,

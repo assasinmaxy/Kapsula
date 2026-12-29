@@ -8,6 +8,9 @@ import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.kapsula.R
 import app.kapsula.crypto.CryptoManager
@@ -54,6 +58,8 @@ import java.util.Date
 import java.util.Locale
 
 internal const val CLOUD_CONSENT_CHECKBOX_TAG = "cloud_consent_checkbox"
+internal const val CLOUD_PRIVACY_POLICY_LINK_TAG = "cloud_privacy_policy_link"
+internal const val CLOUD_TERMS_LINK_TAG = "cloud_terms_link"
 internal const val CLOUD_DELETE_ACCOUNT_BUTTON_TAG = "cloud_delete_account_button"
 
 private enum class CloudAuthStep {
@@ -64,6 +70,7 @@ private enum class CloudAuthStep {
     RESET_PASSWORD
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CloudSyncPanel(
     crypto: CryptoManager,
@@ -80,7 +87,7 @@ fun CloudSyncPanel(
     var isSignedIn by remember { mutableStateOf(crypto.cloudDeviceToken.isNotBlank()) }
     var accountInfo by remember { mutableStateOf<CloudAccountInfo?>(null) }
     var lastSyncAt by remember { mutableStateOf(crypto.cloudLastSyncAt) }
-    val syncStatus by repo.syncStatus.collectAsState()
+    val syncStatus by repo.cloudSyncStatus.collectAsState()
     val unsyncedCount by repo.observeUnsyncedCount().collectAsState(initial = 0)
     var authStep by remember { mutableStateOf(CloudAuthStep.SIGN_IN) }
 
@@ -119,7 +126,7 @@ fun CloudSyncPanel(
             onSyncNow = {
                 onBusyChange(true)
                 scope.launch {
-                    repo.syncNow()
+                    repo.syncCloudNow()
                         .onSuccess {
                             lastSyncAt = crypto.cloudLastSyncAt
                             onStatusMessage(context.getString(R.string.sync_completed))
@@ -254,21 +261,28 @@ fun CloudSyncPanel(
                             ButtonLabel(stringResource(R.string.cloud_sign_in))
                         }
                         Spacer(Modifier.height(KapsulaDimens.space1))
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space1)
                         ) {
                             TextButton(onClick = {
                                 onStatusMessage(null)
                                 authStep = CloudAuthStep.REGISTER
                             }) {
-                                Text(stringResource(R.string.cloud_register))
+                                Text(
+                                    text = stringResource(R.string.cloud_register),
+                                    softWrap = true
+                                )
                             }
                             TextButton(onClick = {
                                 onStatusMessage(null)
                                 authStep = CloudAuthStep.FORGOT_PASSWORD
                             }) {
-                                Text(stringResource(R.string.cloud_forgot_password))
+                                Text(
+                                    text = stringResource(R.string.cloud_forgot_password),
+                                    softWrap = true
+                                )
                             }
                         }
                     }
@@ -320,26 +334,50 @@ fun CloudSyncPanel(
                             Text(
                                 text = stringResource(R.string.cloud_consent_checkbox),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
                             )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                        // Stack legal links vertically with full width so long localized
+                        // titles never wrap mid-word by 1-2 letters on narrow screens.
+                        Column(
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            TextButton(onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KAPSULA_PRIVACY_POLICY_URL)))
+                            TextButton(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag(CLOUD_PRIVACY_POLICY_LINK_TAG),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KAPSULA_PRIVACY_POLICY_URL)))
+                                    }
                                 }
-                            }) {
-                                Text(stringResource(R.string.about_privacy_policy))
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.about_privacy_policy),
+                                    softWrap = true,
+                                    textAlign = TextAlign.Start,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
-                            TextButton(onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KAPSULA_TERMS_URL)))
+                            TextButton(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag(CLOUD_TERMS_LINK_TAG),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KAPSULA_TERMS_URL)))
+                                    }
                                 }
-                            }) {
-                                Text(stringResource(R.string.about_terms_of_use))
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.about_terms_of_use),
+                                    softWrap = true,
+                                    textAlign = TextAlign.Start,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                         Spacer(Modifier.height(KapsulaDimens.space2))
@@ -377,7 +415,7 @@ fun CloudSyncPanel(
                                 }
                             }
                         ) {
-                            Text(stringResource(R.string.cloud_register))
+                            ButtonLabel(stringResource(R.string.cloud_register))
                         }
                         TextButton(onClick = {
                             onStatusMessage(null)
@@ -774,9 +812,10 @@ fun CloudAccountCard(
                                 OutlinedButton(
                                     enabled = !busy,
                                     onClick = { onRevokeDevice(device.id) },
-                                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall)
+                                    shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                                    contentPadding = KapsulaButtonContentPadding
                                 ) {
-                                    Text(stringResource(R.string.cloud_revoke_device))
+                                    ButtonLabel(stringResource(R.string.cloud_revoke_device))
                                 }
                             }
                         }

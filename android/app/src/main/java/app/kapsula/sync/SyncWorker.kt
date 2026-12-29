@@ -21,11 +21,13 @@ class SyncWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? KapsulaApp ?: return Result.failure()
-        val res = app.repository.syncNow()
+        val batch = app.repository.syncNowForWorker()
         runCatching {
             SyncNotifications.checkAndNotify(applicationContext, app.crypto)
         }
-        return if (res.isSuccess) Result.success() else Result.retry()
+        // Only ask WorkManager to backoff-retry when no configured source succeeded;
+        // otherwise a broken cloud source would put KEEP-enqueued self-hosted syncs into backoff.
+        return if (batch.anyFailure && !batch.anySuccess) Result.retry() else Result.success()
     }
 
     companion object {

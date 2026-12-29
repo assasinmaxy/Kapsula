@@ -14,7 +14,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -446,6 +449,9 @@ internal fun SyncSettingsSection(
                 onCheckedChange = { enabled ->
                     crypto.cloudSyncEnabled = enabled
                     onCloudSyncEnabledChange(enabled)
+                    if (!enabled) {
+                        repo.clearCloudSyncStatus()
+                    }
                     onConnectionStatusChange(null)
                     if (crypto.isSyncConfigured()) {
                         SyncWorker.schedulePeriodic(context)
@@ -464,6 +470,9 @@ internal fun SyncSettingsSection(
                 onCheckedChange = { enabled ->
                     crypto.selfHostedSyncEnabled = enabled
                     onSelfHostedSyncEnabledChange(enabled)
+                    if (!enabled) {
+                        repo.clearSelfHostedSyncStatus()
+                    }
                     onConnectionStatusChange(null)
                     if (crypto.isSyncConfigured()) {
                         SyncWorker.schedulePeriodic(context)
@@ -551,6 +560,9 @@ internal fun CloudSyncSettingsScreen(
             onCheckedChange = { enabled ->
                 crypto.cloudSyncEnabled = enabled
                 onCloudSyncEnabledChange(enabled)
+                if (!enabled) {
+                    repo.clearCloudSyncStatus()
+                }
                 onConnectionStatusChange(null)
                 if (crypto.isSyncConfigured()) {
                     SyncWorker.schedulePeriodic(context)
@@ -610,7 +622,7 @@ internal fun SelfHostedSyncSettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val syncStatus by repo.syncStatus.collectAsState()
+    val syncStatus by repo.selfHostedSyncStatus.collectAsState()
     val unsyncedCount by repo.observeUnsyncedCount().collectAsState(initial = 0)
     val resolvedServerUrl = ServerUrlPolicy.buildSelfHostedServerUrl(serverHost, serverPort)
     val portValid = ServerUrlPolicy.isValidSelfHostedPort(serverPort)
@@ -658,6 +670,9 @@ internal fun SelfHostedSyncSettingsScreen(
             onCheckedChange = { enabled ->
                 crypto.selfHostedSyncEnabled = enabled
                 onSelfHostedSyncEnabledChange(enabled)
+                if (!enabled) {
+                    repo.clearSelfHostedSyncStatus()
+                }
                 onConnectionStatusChange(null)
                 if (crypto.isSyncConfigured()) {
                     SyncWorker.schedulePeriodic(context)
@@ -695,7 +710,7 @@ internal fun SelfHostedSyncSettingsScreen(
                 crypto.serverUrl = builtUrl
                 crypto.serverToken = serverToken
                 scope.launch {
-                    repo.syncNow()
+                    repo.syncSelfHostedNow()
                         .onSuccess {
                             onConnectionStatusChange(context.getString(R.string.sync_completed))
                         }
@@ -770,28 +785,28 @@ internal fun SelfHostedSyncSettingsScreen(
                     modifier = Modifier.fillMaxWidth().testTag(SERVER_TOKEN_FIELD_TAG)
                 )
                 Spacer(Modifier.height(KapsulaDimens.space1))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
-                ) {
-                    OutlinedButton(
-                        enabled = !busy,
-                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        contentPadding = KapsulaButtonContentPadding,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = KapsulaDimens.touchTarget)
-                            .testTag(GENERATE_SERVER_TOKEN_BUTTON_TAG),
-                        onClick = { onServerTokenChange(generateSecureServerToken()) }
-                    ) {
-                        ButtonLabel(stringResource(R.string.server_token_generate))
+                val compactButtonPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val fontScale = LocalDensity.current.fontScale
+                    val sideBySideTokens = maxWidth >= 290.dp && fontScale <= 1.1f
+                    val generateBtn: @Composable (Modifier) -> Unit = { btnMod ->
+                        OutlinedButton(
+                            enabled = !busy,
+                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            contentPadding = if (sideBySideTokens) compactButtonPadding else KapsulaButtonContentPadding,
+                            modifier = btnMod
+                                .heightIn(min = KapsulaDimens.touchTarget)
+                                .testTag(GENERATE_SERVER_TOKEN_BUTTON_TAG),
+                            onClick = { onServerTokenChange(generateSecureServerToken()) }
+                        ) {
+                            ButtonLabel(stringResource(R.string.server_token_generate))
+                        }
                     }
-                    if (serverToken.isNotEmpty()) {
+                    val copyBtn: @Composable (Modifier) -> Unit = { btnMod ->
                         OutlinedButton(
                             shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                            contentPadding = KapsulaButtonContentPadding,
-                            modifier = Modifier
-                                .weight(1f)
+                            contentPadding = if (sideBySideTokens) compactButtonPadding else KapsulaButtonContentPadding,
+                            modifier = btnMod
                                 .heightIn(min = KapsulaDimens.touchTarget)
                                 .testTag(COPY_SERVER_TOKEN_BUTTON_TAG),
                             onClick = {
@@ -807,60 +822,102 @@ internal fun SelfHostedSyncSettingsScreen(
                             ButtonLabel(stringResource(R.string.server_token_copy))
                         }
                     }
+                    if (sideBySideTokens) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                        ) {
+                            generateBtn(Modifier.weight(1f))
+                            if (serverToken.isNotEmpty()) {
+                                copyBtn(Modifier.weight(1f))
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                        ) {
+                            generateBtn(Modifier.fillMaxWidth())
+                            if (serverToken.isNotEmpty()) {
+                                copyBtn(Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(KapsulaDimens.space2))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
-                ) {
-                    OutlinedButton(
-                        enabled = !busy,
-                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        contentPadding = KapsulaButtonContentPadding,
-                        modifier = Modifier.weight(1f).heightIn(min = KapsulaDimens.touchTarget),
-                        onClick = {
-                            val builtUrl = resolveAndNormalizeServerUrl() ?: return@OutlinedButton
-                            scope.launch {
-                                onConnectionStatusChange(context.getString(R.string.testing_connection))
-                                repo.testConnection(builtUrl, serverToken)
-                                    .onSuccess { onConnectionStatusChange(it) }
-                                    .onFailure {
-                                        onConnectionStatusChange(context.getString(R.string.error_prefix, it.message ?: ""))
-                                    }
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val fontScale = LocalDensity.current.fontScale
+                    val sideBySideActions = maxWidth >= 270.dp && fontScale <= 1.2f
+                    val testBtn: @Composable (Modifier) -> Unit = { btnMod ->
+                        OutlinedButton(
+                            enabled = !busy,
+                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            contentPadding = if (sideBySideActions) compactButtonPadding else KapsulaButtonContentPadding,
+                            modifier = btnMod.heightIn(min = KapsulaDimens.touchTarget),
+                            onClick = {
+                                val builtUrl = resolveAndNormalizeServerUrl() ?: return@OutlinedButton
+                                scope.launch {
+                                    onConnectionStatusChange(context.getString(R.string.testing_connection))
+                                    repo.testConnection(builtUrl, serverToken)
+                                        .onSuccess { onConnectionStatusChange(it) }
+                                        .onFailure {
+                                            onConnectionStatusChange(context.getString(R.string.error_prefix, it.message ?: ""))
+                                        }
+                                }
                             }
+                        ) {
+                            ButtonLabel(stringResource(R.string.test_connection))
                         }
-                    ) {
-                        ButtonLabel(stringResource(R.string.test_connection))
                     }
-                    Button(
-                        enabled = !busy,
-                        shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                        contentPadding = KapsulaButtonContentPadding,
-                        modifier = Modifier.weight(1f).heightIn(min = KapsulaDimens.touchTarget),
-                        onClick = {
-                            val builtUrl = resolveAndNormalizeServerUrl() ?: return@Button
-                            val policyError = repo.serverUrlPolicyError(builtUrl)
-                            if (policyError != null) {
-                                onConnectionStatusChange(context.getString(R.string.error_prefix, policyError))
-                                return@Button
+                    val saveBtn: @Composable (Modifier) -> Unit = { btnMod ->
+                        Button(
+                            enabled = !busy,
+                            shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
+                            contentPadding = if (sideBySideActions) compactButtonPadding else KapsulaButtonContentPadding,
+                            modifier = btnMod.heightIn(min = KapsulaDimens.touchTarget),
+                            onClick = {
+                                val builtUrl = resolveAndNormalizeServerUrl() ?: return@Button
+                                val policyError = repo.serverUrlPolicyError(builtUrl)
+                                if (policyError != null) {
+                                    onConnectionStatusChange(context.getString(R.string.error_prefix, policyError))
+                                    return@Button
+                                }
+                                crypto.selfHostedSyncEnabled = true
+                                onSelfHostedSyncEnabledChange(true)
+                                crypto.syncEnabled = true
+                                onSyncEnabledChange(true)
+                                crypto.serverUrl = builtUrl
+                                crypto.serverToken = serverToken
+                                if (crypto.isSelfHostedSyncConfigured()) {
+                                    SyncWorker.schedulePeriodic(context)
+                                    repo.scheduleSync()
+                                }
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.server_settings_saved),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
-                            crypto.selfHostedSyncEnabled = true
-                            onSelfHostedSyncEnabledChange(true)
-                            crypto.syncEnabled = syncEnabled
-                            crypto.serverUrl = builtUrl
-                            crypto.serverToken = serverToken
-                            if (syncEnabled && builtUrl.isNotBlank()) {
-                                SyncWorker.schedulePeriodic(context)
-                                repo.scheduleSync()
-                            }
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.server_settings_saved),
-                                Toast.LENGTH_SHORT
-                            ).show()
+                        ) {
+                            ButtonLabel(stringResource(R.string.save))
                         }
-                    ) {
-                        ButtonLabel(stringResource(R.string.save))
+                    }
+                    if (sideBySideActions) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                        ) {
+                            testBtn(Modifier.weight(1f))
+                            saveBtn(Modifier.weight(1f))
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
+                        ) {
+                            testBtn(Modifier.fillMaxWidth())
+                            saveBtn(Modifier.fillMaxWidth())
+                        }
                     }
                 }
                 Spacer(Modifier.height(KapsulaDimens.space2))
@@ -1227,7 +1284,7 @@ internal fun SecuritySettingsSection(
                             }
                         }
                     ) {
-                        Text(stringResource(R.string.change_pin_button))
+                        ButtonLabel(stringResource(R.string.change_pin_button))
                     }
                 }
             }
@@ -1437,7 +1494,7 @@ internal fun SecuritySettingsSection(
                             }
                         }
                     ) {
-                        Text(stringResource(R.string.send_key_email))
+                        ButtonLabel(stringResource(R.string.send_key_email))
                     }
                 }
             }

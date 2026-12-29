@@ -15,6 +15,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -485,6 +487,7 @@ fun LockScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OnboardingFlow(
     crypto: CryptoManager,
@@ -675,11 +678,14 @@ private fun OnboardingFlow(
                                     }
                             },
                             shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                            modifier = Modifier.fillMaxWidth()
+                            contentPadding = KapsulaButtonContentPadding,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = KapsulaDimens.touchTarget)
                         ) {
                             Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.size(KapsulaDimens.space2))
-                            Text(stringResource(R.string.load_key_from_file))
+                            ButtonLabel(stringResource(R.string.load_key_from_file))
                         }
                         Spacer(Modifier.height(KapsulaDimens.space2))
                         OutlinedButton(
@@ -713,11 +719,14 @@ private fun OnboardingFlow(
                                 }
                             },
                             shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
-                            modifier = Modifier.fillMaxWidth()
+                            contentPadding = KapsulaButtonContentPadding,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = KapsulaDimens.touchTarget)
                         ) {
                             Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.size(KapsulaDimens.space2))
-                            Text(stringResource(R.string.restore_by_key))
+                            ButtonLabel(stringResource(R.string.restore_by_key))
                         }
                     }
                 }
@@ -760,13 +769,14 @@ private fun OnboardingFlow(
                     Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.height(KapsulaDimens.space3))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
                 ) {
                     TextButton(
                         enabled = !busy,
+                        modifier = Modifier.align(Alignment.CenterVertically),
                         onClick = {
                             isLegacyKeyRestore = false
                             error = null
@@ -779,7 +789,9 @@ private fun OnboardingFlow(
                         enabled = !busy,
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                         contentPadding = KapsulaButtonContentPadding,
-                        modifier = Modifier.heightIn(min = KapsulaDimens.touchTarget),
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .heightIn(min = KapsulaDimens.touchTarget),
                         onClick = {
                             val trimmed = vaultPassword1.trim()
                             when {
@@ -808,7 +820,7 @@ private fun OnboardingFlow(
                             }
                         }
                     ) {
-                        Text(stringResource(R.string.create_key_continue))
+                        ButtonLabel(stringResource(R.string.create_key_continue))
                     }
                 }
             }
@@ -946,13 +958,14 @@ private fun OnboardingFlow(
                     Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.height(KapsulaDimens.space3))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
                 ) {
                     TextButton(
                         enabled = !busy,
+                        modifier = Modifier.align(Alignment.CenterVertically),
                         onClick = {
                             error = null
                             step = if (cameFromEncryptedRestore) 0 else 2
@@ -964,7 +977,9 @@ private fun OnboardingFlow(
                         enabled = !busy,
                         shape = RoundedCornerShape(KapsulaDimens.cornerSmall),
                         contentPadding = KapsulaButtonContentPadding,
-                        modifier = Modifier.heightIn(min = KapsulaDimens.touchTarget),
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .heightIn(min = KapsulaDimens.touchTarget),
                         onClick = {
                             when {
                                 pin1.length < 4 -> error = context.getString(R.string.pin_too_short)
@@ -982,7 +997,7 @@ private fun OnboardingFlow(
                             }
                         }
                     ) {
-                        Text(stringResource(R.string.finish))
+                        ButtonLabel(stringResource(R.string.finish))
                     }
                 }
             }
