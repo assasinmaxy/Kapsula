@@ -1,6 +1,6 @@
 # Privacy Policy — Kapsula
 
-**Effective date / Дата вступления в силу:** 2026-12-28 (updated / ред. 2026-12-29)
+**Effective date / Дата вступления в силу:** 2026-12-28 (updated / ред. 2027-01-01)
 **Operator / Оператор:** Individual Entrepreneur Kiselev M.N. / ИП Киселев М.Н.
 **Tax ID (INN) / ИНН:** `524931162520`
 **OGRNIP / ОГРНИП:** `325774600338972`
@@ -25,6 +25,7 @@ Kapsula is a personal note-taking and backup application designed to store notes
   - **Consent record** (timestamp and version of the Privacy Policy / Terms accepted during registration).
   - **Push notifications (FCM):** Not used in the current Kapsula Cloud deployment (push tokens are not collected or transmitted to third parties). If push notifications are enabled in the future, this policy will be updated in advance, including requirements for cross-border data transfer under Article 12 of Federal Law No. 152-FZ.
 - **Microphone (`RECORD_AUDIO`):** Used only when you actively record an audio note. Audio files stay local unless you enable synchronization.
+- **Payments (Kapsula Cloud paid plans):** Payments are processed by the payment provider **YooKassa (YooMoney)**. Card numbers and payment credentials are entered on the provider's checkout page and are not sent to or stored on Kapsula servers. We receive only the payment result (identifier, amount, status) and the email specified for the receipt; fiscal receipts are issued electronically under Federal Law No. 54-FZ.
 
 ### 2. Data Storage Location (Russian Federation)
 
@@ -71,6 +72,7 @@ Kapsula — приложение для личных заметок и резе�
   - **Сведения о согласии** (дата/время и версия Политики конфиденциальности и Пользовательского соглашения при регистрации).
   - **Push-уведомления (FCM):** в текущей конфигурации Kapsula Cloud не используются (push-токены не собираются и не передаются третьим лицам). В случае их подключения в будущем настоящая Политика будет предварительно обновлена с учётом требований ст. 12 152-ФЗ о трансграничной передаче персональных данных.
 - **Микрофон (`RECORD_AUDIO`):** используется исключительно при записи аудиозаметки по вашему действию.
+- **Платежи (платные тарифы Kapsula Cloud):** платежи обрабатывает платёжный провайдер **ЮKassa (YooMoney)**. Данные банковских карт и платёжные реквизиты вводятся на странице провайдера и не передаются и не хранятся на серверах Kapsula. Нам передаётся только результат платежа (идентификатор, сумма, статус) и email для чека; фискальные чеки направляются в электронном виде в соответствии с Федеральным законом № 54-ФЗ.
 
 ### 2. Место хранения данных (РФ)
 
