@@ -34,8 +34,13 @@ import app.kapsula.data.repo.CloudPlanInfo
 import app.kapsula.data.repo.CloudPlanPricing
 import app.kapsula.data.repo.CloudPlansResponse
 import app.kapsula.data.repo.VaultRepository
+import app.kapsula.data.repo.FallbackPlanLimits
+import app.kapsula.data.repo.plansAreStaleForPricing
+import app.kapsula.data.repo.resolvePlanLimits
+import app.kapsula.data.repo.yearlySavingsPercent
 import app.kapsula.export.ImportExportManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -474,19 +479,29 @@ class CloudSyncUiTest {
         }
 
         composeRule.onNodeWithText("Current plan: Free").assertIsDisplayed()
-        composeRule.onNodeWithText("Storage: 100 MB").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Storage: 250 MB").performScrollTo().assertIsDisplayed()
+        // Feature bullet lines for both plans (limits resolved from plans or fallback).
+        composeRule.onNodeWithText("100 MB for notes and attachments").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("500 MB traffic per month").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("250 MB for notes and attachments").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1024 MB traffic per month").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("100 ₽/mo").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("250 ₽/mo").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Subscribe").performScrollTo().assertIsDisplayed()
+        // Both periods are always visible on each plan card.
+        composeRule.onAllNodesWithText("1000 ₽/yr").assertCountEquals(1)
+        composeRule.onNodeWithText("2500 ₽/yr").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Subscribe Basic — 100 ₽/mo").performScrollTo().assertIsDisplayed()
+        // Basic is the default selection and is not the current plan yet.
+        composeRule.onNodeWithText("Selected").performScrollTo().assertIsDisplayed()
 
         // Switch to Year period
         composeRule.onNodeWithTag(CLOUD_PLAN_PERIOD_YEAR_TAG).performScrollTo().performClick()
-        composeRule.onNodeWithText("1000 ₽/yr").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("2500 ₽/yr").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("1000 ₽/yr").assertCountEquals(1)
+        composeRule.onAllNodesWithText("2500 ₽/yr").assertCountEquals(1)
+        composeRule.onNodeWithText("Subscribe Basic — 1000 ₽/yr").performScrollTo().assertIsDisplayed()
 
         // Select Pro and click Subscribe
         composeRule.onNodeWithTag(CLOUD_PLAN_OPTION_PRO_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithText("Subscribe Pro — 2500 ₽/yr").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag(CLOUD_PLAN_SUBSCRIBE_BUTTON_TAG).performScrollTo().performClick()
         assertEquals("pro", purchasedPlan)
         assertEquals(CloudBillingPeriod.YEAR, purchasedPeriod)
@@ -497,7 +512,9 @@ class CloudSyncUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Current plan: Basic").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Expires: $expectedDate").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Renew").performScrollTo().assertIsDisplayed()
+        // The current plan badge replaces the selected badge on that plan card.
+        composeRule.onAllNodesWithText("Current").assertCountEquals(1)
+        composeRule.onNodeWithText("Renew Basic — 1000 ₽/yr").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -539,7 +556,9 @@ class CloudSyncUiTest {
         }
 
         composeRule.onAllNodesWithText("Subscription expired").assertCountEquals(2)
-        composeRule.onNodeWithText("Subscribe").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Subscribe Basic — 100 ₽/mo").performScrollTo().assertIsDisplayed()
+        // The expired current plan must not be advertised as the active plan badge.
+        composeRule.onAllNodesWithText("Current").assertCountEquals(0)
     }
 
     @Test
@@ -576,5 +595,70 @@ class CloudSyncUiTest {
         composeRule.onNodeWithText("Current plan: Free").assertIsDisplayed()
         composeRule.onAllNodesWithTag(CLOUD_PLAN_SUBSCRIBE_BUTTON_TAG).assertCountEquals(0)
         composeRule.onAllNodesWithTag(CLOUD_PLAN_PERIOD_MONTH_TAG).assertCountEquals(0)
+    }
+
+    @Test
+    fun cloudPlanCardShowsProLimitsWhenCachedPlansAreStaleAndAccountPricesPro() {
+        // Regression: the in-memory plan cache may still hold the pre-upgrade
+        // /api/v2/plans response (free + basic only) while account.pricing already
+        // contains pro. The Pro card must never render price-only.
+        val stalePlans = CloudPlansResponse(
+            plans = mapOf(
+                "free" to CloudPlanInfo("free", 5L * 1024 * 1024, 50L * 1024 * 1024, null),
+                "basic" to CloudPlanInfo("basic", 100L * 1024 * 1024, 500L * 1024 * 1024, CloudPlanPricing(10000L, 100000L))
+            )
+        )
+        val pricing = mapOf(
+            "basic" to CloudPlanPricing(10000L, 100000L),
+            "pro" to CloudPlanPricing(25000L, 250000L)
+        )
+
+        // Pure helpers: stale cache detected and fallback limits available.
+        assertTrue(plansAreStaleForPricing(stalePlans, pricing))
+        assertFalse(plansAreStaleForPricing(stalePlans, mapOf("basic" to CloudPlanPricing(10000L, 100000L))))
+        assertEquals(FallbackPlanLimits.PRO_STORAGE_LIMIT_BYTES, resolvePlanLimits(stalePlans, "pro")?.storageLimitBytes)
+        assertEquals(FallbackPlanLimits.PRO_TRAFFIC_LIMIT_BYTES, resolvePlanLimits(stalePlans, "pro")?.trafficLimitBytes)
+        assertEquals(FallbackPlanLimits.BASIC_STORAGE_LIMIT_BYTES, resolvePlanLimits(stalePlans, "basic")?.storageLimitBytes)
+        assertEquals(FallbackPlanLimits.FREE_STORAGE_LIMIT_BYTES, resolvePlanLimits(null, "free")?.storageLimitBytes)
+        assertEquals(17, yearlySavingsPercent(CloudPlanPricing(10000L, 100000L)))
+        assertEquals(17, yearlySavingsPercent(CloudPlanPricing(25000L, 250000L)))
+        assertEquals(0, yearlySavingsPercent(CloudPlanPricing(10000L, 120000L)))
+
+        composeRule.setContent {
+            MaterialTheme {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    CloudAccountCard(
+                        account = CloudAccountInfo(
+                            email = "user@kapsula-notes.ru",
+                            plan = "free",
+                            subscriptionExpiresAt = null,
+                            storageUsedBytes = 1L * 1024 * 1024,
+                            storageLimitBytes = 5L * 1024 * 1024,
+                            pricing = pricing
+                        ),
+                        emailFallback = "user@kapsula-notes.ru",
+                        busy = false,
+                        plans = stalePlans,
+                        onSyncNow = {},
+                        onRevokeDevice = {},
+                        onLogout = {},
+                        onPurchasePlan = { _, _ -> }
+                    )
+                }
+            }
+        }
+
+        // Pro limits fall back to the known defaults; Pro prices come from account.pricing.
+        composeRule.onNodeWithText("300 MB for notes and attachments").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("3000 MB traffic per month").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("250 ₽/mo").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("2500 ₽/yr").performScrollTo().assertIsDisplayed()
+        // Both Basic and Pro have a 17% yearly saving; the year chip shows it.
+        composeRule.onAllNodesWithText("−17%").assertCountEquals(1)
+        composeRule.onNodeWithText("Subscribe Basic — 100 ₽/mo").performScrollTo().assertIsDisplayed()
     }
 }

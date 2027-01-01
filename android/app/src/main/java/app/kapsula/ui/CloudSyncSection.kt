@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -27,10 +26,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,9 +44,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -58,12 +60,16 @@ import app.kapsula.crypto.CryptoManager
 import app.kapsula.data.repo.CloudAccountInfo
 import app.kapsula.data.repo.CloudBillingPeriod
 import app.kapsula.data.repo.CloudErrorCode
+import app.kapsula.data.repo.CloudPlanInfo
 import app.kapsula.data.repo.CloudPlanPricing
 import app.kapsula.data.repo.CloudPlansResponse
 import app.kapsula.data.repo.CloudSyncException
 import app.kapsula.data.repo.SyncStatus
 import app.kapsula.data.repo.VaultRepository
 import app.kapsula.data.repo.formatRubPeriodPrice
+import app.kapsula.data.repo.resolvePlanLimits
+import app.kapsula.data.repo.resolvePlanPricingMap
+import app.kapsula.data.repo.yearlySavingsPercent
 import app.kapsula.security.SecureSession
 import app.kapsula.sync.SyncWorker
 import kotlinx.coroutines.launch
@@ -132,11 +138,14 @@ fun CloudSyncPanel(
             // account request succeeds (pricing is only needed for the signed-in
             // plan card); failures to load plans are non-fatal and keep the
             // purchase controls hidden until pricing is available.
+            // Plans are force-refreshed so a stale in-memory plan list (e.g. one
+            // cached before the server added the Pro plan) can never shadow the
+            // limits the account is already being priced for.
             repo.cloudGetAccount()
                 .onSuccess { info ->
                     accountInfo = info
                     lastSyncAt = crypto.cloudLastSyncAt
-                    repo.cloudGetPlans()
+                    repo.cloudGetPlans(forceRefresh = true)
                         .onSuccess { plans ->
                             plansResponse = plans
                         }
@@ -178,6 +187,17 @@ fun CloudSyncPanel(
                             lastSyncAt = crypto.cloudLastSyncAt
                             if (returnedFromCheckout) {
                                 onStatusMessage(null)
+                            }
+                        }
+                    // Plan limits/prices may have changed on the server while the
+                    // app was in the background; refresh them on every resume.
+                    repo.cloudGetPlans(forceRefresh = true)
+                        .onSuccess { plans ->
+                            plansResponse = plans
+                        }
+                        .onFailure { err ->
+                            if ((err as? CloudSyncException)?.code == CloudErrorCode.BILLING_DISABLED) {
+                                billingDisabled = true
                             }
                         }
                 }
@@ -970,6 +990,207 @@ private fun localizedPlanName(planId: String): String = when (planId.lowercase()
 }
 
 @Composable
+private fun PlanUsageRow(
+    label: String,
+    fraction: Float
+) {
+    val clamped = if (fraction.isNaN()) 0f else fraction.coerceIn(0f, 1f)
+    val barColor = if (clamped > 0.9f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(KapsulaDimens.space1))
+        LinearProgressIndicator(
+            progress = { clamped },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp)),
+            color = barColor,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+        )
+    }
+}
+
+@Composable
+private fun PlanBadge(text: String, highlighted: Boolean) {
+    val bg = if (highlighted) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
+    val fg = if (highlighted) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    Surface(color = bg, shape = RoundedCornerShape(KapsulaDimens.cornerSmall)) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = fg,
+            modifier = Modifier.padding(horizontal = KapsulaDimens.space2, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun PlanPeriodChip(
+    label: String,
+    hint: String?,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    KapsulaCard(
+        selected = selected,
+        onClick = { if (enabled) onClick() },
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = KapsulaDimens.touchTarget)
+                .padding(horizontal = KapsulaDimens.space2, vertical = KapsulaDimens.space2),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+            if (hint != null) {
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanPrice(
+    text: String,
+    emphasised: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = text,
+        style = if (emphasised) {
+            MaterialTheme.typography.titleSmall
+        } else {
+            MaterialTheme.typography.bodySmall
+        },
+        color = if (emphasised) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        fontWeight = if (emphasised) FontWeight.SemiBold else FontWeight.Normal,
+        maxLines = 2,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun PlanOptionCard(
+    planName: String,
+    limits: CloudPlanInfo?,
+    pricing: CloudPlanPricing?,
+    selectedPeriod: CloudBillingPeriod,
+    monthSuffix: String,
+    yearSuffix: String,
+    isSelected: Boolean,
+    isCurrent: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    KapsulaCard(
+        selected = isSelected,
+        onClick = { if (enabled) onSelect() },
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(KapsulaDimens.space3)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = planName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                when {
+                    isCurrent -> PlanBadge(
+                        text = stringResource(R.string.cloud_plan_badge_current),
+                        highlighted = true
+                    )
+                    isSelected -> PlanBadge(
+                        text = stringResource(R.string.cloud_plan_badge_selected),
+                        highlighted = false
+                    )
+                }
+            }
+            if (limits != null) {
+                val storageMb = formatBytesToMb(limits.storageLimitBytes)
+                val trafficMb = formatBytesToMb(limits.trafficLimitBytes)
+                Spacer(Modifier.height(KapsulaDimens.space2))
+                Text(
+                    text = stringResource(R.string.cloud_plan_feature_storage, storageMb),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(KapsulaDimens.space1))
+                Text(
+                    text = stringResource(R.string.cloud_plan_feature_traffic, trafficMb),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            if (pricing != null) {
+                Spacer(Modifier.height(KapsulaDimens.space2))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PlanPrice(
+                        text = formatRubPeriodPrice(pricing.monthKop, monthSuffix),
+                        emphasised = selectedPeriod == CloudBillingPeriod.MONTH,
+                        modifier = Modifier.weight(1f)
+                    )
+                    PlanPrice(
+                        text = formatRubPeriodPrice(pricing.yearKop, yearSuffix),
+                        emphasised = selectedPeriod == CloudBillingPeriod.YEAR,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+internal fun usageFraction(used: Long, limit: Long): Float {
+    if (limit <= 0L) return 0f
+    return (used.toDouble() / limit.toDouble()).toFloat().coerceIn(0f, 1f)
+}
+
+@Composable
 fun CloudPlanCard(
     account: CloudAccountInfo,
     plans: CloudPlansResponse?,
@@ -989,20 +1210,18 @@ fun CloudPlanCard(
     }
     var selectedPeriod by remember { mutableStateOf(CloudBillingPeriod.MONTH) }
     val resolvedPricingByPlan: Map<String, CloudPlanPricing> = remember(plans, account.pricing) {
-        buildMap {
-            putAll(account.pricing)
-            plans?.plans?.forEach { (id, info) ->
-                if (info.pricing != null) put(id.lowercase(), info.pricing)
-            }
-        }
+        resolvePlanPricingMap(plans, account.pricing)
     }
     val expiresAt = account.subscriptionExpiresAt
     val isActive = account.subscriptionActive
     val isExpired = expiresAt != null && !isActive
+    val controlsEnabled = !busy && !billingLoading
     val periodSuffix = when (selectedPeriod) {
         CloudBillingPeriod.MONTH -> stringResource(R.string.cloud_plan_per_month_suffix)
         CloudBillingPeriod.YEAR -> stringResource(R.string.cloud_plan_per_year_suffix)
     }
+    val monthSuffix = stringResource(R.string.cloud_plan_per_month_suffix)
+    val yearSuffix = stringResource(R.string.cloud_plan_per_year_suffix)
 
     KapsulaCard(modifier = Modifier.fillMaxWidth().testTag(CLOUD_PLAN_CARD_TAG)) {
         Column(modifier = Modifier.padding(KapsulaDimens.space3)) {
@@ -1029,144 +1248,110 @@ fun CloudPlanCard(
                     )
                 }
             }
-            Spacer(Modifier.height(KapsulaDimens.space1))
-            Text(
-                text = stringResource(R.string.cloud_plan_storage, usedMb, limitMb),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            PlanUsageRow(
+                label = stringResource(R.string.cloud_plan_storage, usedMb, limitMb),
+                fraction = usageFraction(account.storageUsedBytes, account.storageLimitBytes)
             )
-            Text(
-                text = stringResource(R.string.cloud_plan_traffic, trafficWindowDays, trafficUsedMb, trafficLimitMb),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            Spacer(Modifier.height(KapsulaDimens.space2))
+            PlanUsageRow(
+                label = stringResource(
+                    R.string.cloud_plan_traffic,
+                    trafficWindowDays,
+                    trafficUsedMb,
+                    trafficLimitMb
+                ),
+                fraction = usageFraction(account.trafficUsedBytes, account.trafficLimitBytes)
             )
 
             if (!billingDisabled && onPurchasePlan != null && resolvedPricingByPlan.isNotEmpty()) {
-                Spacer(Modifier.height(KapsulaDimens.space2))
+                Spacer(Modifier.height(KapsulaDimens.space3))
                 HorizontalDivider()
-                Spacer(Modifier.height(KapsulaDimens.space2))
+                Spacer(Modifier.height(KapsulaDimens.space3))
                 Text(
                     text = stringResource(R.string.cloud_plan_choose_period),
                     style = MaterialTheme.typography.labelLarge
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clickable(enabled = !busy && !billingLoading) {
-                                selectedPeriod = CloudBillingPeriod.MONTH
-                            }
-                            .testTag(CLOUD_PLAN_PERIOD_MONTH_TAG)
-                    ) {
-                        RadioButton(
-                            selected = selectedPeriod == CloudBillingPeriod.MONTH,
-                            onClick = { selectedPeriod = CloudBillingPeriod.MONTH },
-                            enabled = !busy && !billingLoading
-                        )
-                        Text(
-                            text = stringResource(R.string.cloud_plan_month),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                    Spacer(Modifier.width(KapsulaDimens.space2))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clickable(enabled = !busy && !billingLoading) {
-                                selectedPeriod = CloudBillingPeriod.YEAR
-                            }
-                            .testTag(CLOUD_PLAN_PERIOD_YEAR_TAG)
-                    ) {
-                        RadioButton(
-                            selected = selectedPeriod == CloudBillingPeriod.YEAR,
-                            onClick = { selectedPeriod = CloudBillingPeriod.YEAR },
-                            enabled = !busy && !billingLoading
-                        )
-                        Text(
-                            text = stringResource(R.string.cloud_plan_year),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                }
                 Spacer(Modifier.height(KapsulaDimens.space2))
+                val selectedPricing = resolvedPricingByPlan[selectedPlan]
+                val savingsPercent = yearlySavingsPercent(selectedPricing)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(KapsulaDimens.space2)
                 ) {
-                    listOf("basic", "pro").forEach { planId ->
-                        val planPricing = resolvedPricingByPlan[planId]
-                        val optionTag = if (planId == "basic") CLOUD_PLAN_OPTION_BASIC_TAG else CLOUD_PLAN_OPTION_PRO_TAG
-                        val priceLabel = planPricing?.let { p ->
-                            val kop = if (selectedPeriod == CloudBillingPeriod.MONTH) p.monthKop else p.yearKop
-                            formatRubPeriodPrice(kop, periodSuffix)
-                        }
-                        KapsulaCard(
-                            selected = selectedPlan == planId,
-                            onClick = { if (!busy && !billingLoading) selectedPlan = planId },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag(optionTag)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(KapsulaDimens.space2),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = localizedPlanName(planId),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    textAlign = TextAlign.Center
-                                )
-                                val planLimits = plans?.plans?.get(planId)
-                                if (planLimits != null) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.cloud_plan_option_storage,
-                                            formatBytesToMb(planLimits.storageLimitBytes)
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Text(
-                                        text = stringResource(
-                                            R.string.cloud_plan_option_traffic,
-                                            formatBytesToMb(planLimits.trafficLimitBytes)
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                                if (priceLabel != null) {
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = priceLabel,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    PlanPeriodChip(
+                        label = stringResource(R.string.cloud_plan_month),
+                        hint = null,
+                        selected = selectedPeriod == CloudBillingPeriod.MONTH,
+                        enabled = controlsEnabled,
+                        onClick = { selectedPeriod = CloudBillingPeriod.MONTH },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(CLOUD_PLAN_PERIOD_MONTH_TAG)
+                    )
+                    PlanPeriodChip(
+                        label = stringResource(R.string.cloud_plan_year),
+                        hint = if (savingsPercent > 0) {
+                            stringResource(R.string.cloud_plan_save_percent, savingsPercent)
+                        } else {
+                            null
+                        },
+                        selected = selectedPeriod == CloudBillingPeriod.YEAR,
+                        enabled = controlsEnabled,
+                        onClick = { selectedPeriod = CloudBillingPeriod.YEAR },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(CLOUD_PLAN_PERIOD_YEAR_TAG)
+                    )
                 }
-                val selectedPricing = resolvedPricingByPlan[selectedPlan]
-                if (selectedPricing != null) {
+                Spacer(Modifier.height(KapsulaDimens.space2))
+                listOf("basic", "pro").forEach { planId ->
+                    val optionTag = if (planId == "basic") {
+                        CLOUD_PLAN_OPTION_BASIC_TAG
+                    } else {
+                        CLOUD_PLAN_OPTION_PRO_TAG
+                    }
+                    val isCurrentPlan = account.plan.lowercase() == planId && !isExpired
+                    PlanOptionCard(
+                        planName = localizedPlanName(planId),
+                        limits = resolvePlanLimits(plans, planId),
+                        pricing = resolvedPricingByPlan[planId],
+                        selectedPeriod = selectedPeriod,
+                        monthSuffix = monthSuffix,
+                        yearSuffix = yearSuffix,
+                        isSelected = selectedPlan == planId,
+                        isCurrent = isCurrentPlan,
+                        enabled = controlsEnabled,
+                        onSelect = { selectedPlan = planId },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(optionTag)
+                    )
                     Spacer(Modifier.height(KapsulaDimens.space2))
+                }
+                if (selectedPricing != null) {
+                    val priceForPeriod = formatRubPeriodPrice(
+                        if (selectedPeriod == CloudBillingPeriod.MONTH) {
+                            selectedPricing.monthKop
+                        } else {
+                            selectedPricing.yearKop
+                        },
+                        periodSuffix
+                    )
                     val actionRes = if (account.plan.lowercase() == "free" || isExpired) {
                         R.string.cloud_plan_subscribe
                     } else {
                         R.string.cloud_plan_renew
                     }
+                    val actionLabel = stringResource(
+                        R.string.cloud_plan_cta_format,
+                        stringResource(actionRes),
+                        localizedPlanName(selectedPlan),
+                        priceForPeriod
+                    )
                     Button(
                         onClick = { onPurchasePlan(selectedPlan, selectedPeriod) },
-                        enabled = !busy && !billingLoading,
+                        enabled = controlsEnabled,
                         contentPadding = KapsulaButtonContentPadding,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1181,7 +1366,7 @@ fun CloudPlanCard(
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                         } else {
-                            ButtonLabel(stringResource(actionRes))
+                            ButtonLabel(actionLabel)
                         }
                     }
                 }

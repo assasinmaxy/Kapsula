@@ -603,4 +603,10 @@
     <string name="cloud_plan_billing_unavailable">현재 결제를 이용할 수 없습니다</string>
     <string name="cloud_plan_option_storage">저장 공간: %1$s MB</string>
     <string name="cloud_plan_option_traffic">트래픽: %1$s MB</string>
+    <string name="cloud_plan_badge_current">현재</string>
+    <string name="cloud_plan_badge_selected">선택됨</string>
+    <string name="cloud_plan_feature_storage">노트 및 첨부용 %1$s MB</string>
+    <string name="cloud_plan_feature_traffic">월 %1$s MB 트래픽</string>
+    <string name="cloud_plan_save_percent">−%1$d%%</string>
+    <string name="cloud_plan_cta_format">%1$s %2$s — %3$s</string>
 </resources>

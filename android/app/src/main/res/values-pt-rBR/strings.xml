@@ -603,4 +603,10 @@
     <string name="cloud_plan_billing_unavailable">Pagamentos indisponíveis no momento</string>
     <string name="cloud_plan_option_storage">Armazenamento: %1$s MB</string>
     <string name="cloud_plan_option_traffic">Tráfego: %1$s MB</string>
+    <string name="cloud_plan_badge_current">Atual</string>
+    <string name="cloud_plan_badge_selected">Selecionado</string>
+    <string name="cloud_plan_feature_storage">%1$s MB para notas e anexos</string>
+    <string name="cloud_plan_feature_traffic">%1$s MB de tráfego por mês</string>
+    <string name="cloud_plan_save_percent">−%1$d%%</string>
+    <string name="cloud_plan_cta_format">%1$s %2$s — %3$s</string>
 </resources>

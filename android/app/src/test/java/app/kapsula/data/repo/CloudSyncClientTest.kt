@@ -58,6 +58,14 @@ class CloudSyncClientTest {
     @Volatile
     private var pushHadAttachmentBase64 = false
 
+    /** Simulates the server plan list being upgraded after plans were cached. */
+    @Volatile
+    private var plansIncludePro = false
+
+    /** Simulates /api/v2/account pricing that already contains the Pro plan. */
+    @Volatile
+    private var accountPricingIncludesPro = false
+
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
@@ -200,7 +208,36 @@ class CloudSyncClientTest {
                 }
 
                 req.path == "/api/v2/plans" && req.method == "GET" -> {
-                    FakeResponse(200, """{"plans":{"basic":{"storage_limit_bytes":1000,"traffic_limit_bytes":2000,"pricing":{"month":100,"year":1000}}}}""".toByteArray())
+                    val proEntry = if (plansIncludePro) {
+                        ""","pro":{"storage_limit_bytes":300000000,"traffic_limit_bytes":3000000000,"pricing":{"month":25000,"year":250000}}"""
+                    } else {
+                        ""
+                    }
+                    FakeResponse(
+                        200,
+                        """{"plans":{"basic":{"storage_limit_bytes":1000,"traffic_limit_bytes":2000,"pricing":{"month":100,"year":1000}}$proEntry}}""".toByteArray()
+                    )
+                }
+
+                req.path == "/api/v2/account" && req.method == "GET" -> {
+                    val proPricing = if (accountPricingIncludesPro) {
+                        ""","pro":{"month":25000,"year":250000}"""
+                    } else {
+                        ""
+                    }
+                    FakeResponse(
+                        200,
+                        """
+                        {
+                          "email": "user@example.com",
+                          "plan": "free",
+                          "subscription_expires_at": null,
+                          "storage_used_bytes": 0,
+                          "storage_limit_bytes": 5242880,
+                          "pricing": {"basic":{"month":10000,"year":100000}$proPricing}
+                        }
+                        """.trimIndent().toByteArray()
+                    )
                 }
 
                 req.path == "/api/v2/billing/payment" && req.method == "POST" -> {
@@ -510,6 +547,34 @@ class CloudSyncClientTest {
         val res = repo.cloudCreatePayment("basic", CloudBillingPeriod.MONTH)
         assertTrue(res.isFailure)
         assertEquals(CloudErrorCode.BILLING_DISABLED, (res.exceptionOrNull() as CloudSyncException).code)
+    }
+
+    @Test
+    fun cloudAccountPricingForUncachedPlanInvalidatesCachedPlans() = runBlocking {
+        repo.cloudLogin("user@example.com", "secret123")
+        seenPaths.clear()
+
+        // 1. Old server response: plans contain only basic; cached in memory.
+        val oldPlans = repo.cloudGetPlans().getOrThrow()
+        assertEquals(setOf("basic"), oldPlans.plans.keys)
+        assertEquals(1, seenPaths.count { it == "GET /api/v2/plans" })
+
+        // 2. Server upgraded: account now prices pro, plans list now includes pro.
+        plansIncludePro = true
+        accountPricingIncludesPro = true
+        val account = repo.cloudGetAccount().getOrThrow()
+        assertEquals(250000L, account.pricing["pro"]?.yearKop)
+
+        // 3. The stale cache was dropped, so cloudGetPlans refetches and returns pro limits.
+        val refreshed = repo.cloudGetPlans().getOrThrow()
+        assertEquals(setOf("basic", "pro"), refreshed.plans.keys)
+        assertEquals(2, seenPaths.count { it == "GET /api/v2/plans" })
+        assertTrue(refreshed.plans["pro"]!!.storageLimitBytes > 0L)
+        assertTrue(refreshed.plans["pro"]!!.trafficLimitBytes > 0L)
+
+        // 4. forceRefresh always refetches even when the cache is current.
+        repo.cloudGetPlans(forceRefresh = true).getOrThrow()
+        assertEquals(3, seenPaths.count { it == "GET /api/v2/plans" })
     }
 
     @Test

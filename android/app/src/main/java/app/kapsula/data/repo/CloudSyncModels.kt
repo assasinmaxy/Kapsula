@@ -60,6 +60,94 @@ data class CloudPlansResponse(
     val plans: Map<String, CloudPlanInfo>
 )
 
+/**
+ * Known plan limits used as a hard fallback when the cached plan list is older
+ * than the server's pricing (e.g. the old /api/v2/plans response that only
+ * described free+basic while account.pricing already contains pro). The UI must
+ * never show a price without the corresponding limits.
+ */
+object FallbackPlanLimits {
+    const val BASIC_STORAGE_LIMIT_BYTES: Long = 100L * 1024L * 1024L
+    const val BASIC_TRAFFIC_LIMIT_BYTES: Long = 1000L * 1024L * 1024L
+    const val PRO_STORAGE_LIMIT_BYTES: Long = 300L * 1024L * 1024L
+    const val PRO_TRAFFIC_LIMIT_BYTES: Long = 3000L * 1024L * 1024L
+    const val FREE_STORAGE_LIMIT_BYTES: Long = 5L * 1024L * 1024L
+    const val FREE_TRAFFIC_LIMIT_BYTES: Long = 50L * 1024L * 1024L
+
+    /** Returns the known limits for [planId], or null for unknown plan ids. */
+    fun limitsFor(planId: String): CloudPlanInfo? = when (planId.trim().lowercase()) {
+        "free" -> CloudPlanInfo(
+            id = "free",
+            storageLimitBytes = FREE_STORAGE_LIMIT_BYTES,
+            trafficLimitBytes = FREE_TRAFFIC_LIMIT_BYTES
+        )
+        "basic" -> CloudPlanInfo(
+            id = "basic",
+            storageLimitBytes = BASIC_STORAGE_LIMIT_BYTES,
+            trafficLimitBytes = BASIC_TRAFFIC_LIMIT_BYTES
+        )
+        "pro" -> CloudPlanInfo(
+            id = "pro",
+            storageLimitBytes = PRO_STORAGE_LIMIT_BYTES,
+            trafficLimitBytes = PRO_TRAFFIC_LIMIT_BYTES
+        )
+        else -> null
+    }
+}
+
+/**
+ * Resolves plan limits from the fetched plan list, falling back to the known
+ * defaults for plan ids the plan list does not describe (stale cached plans).
+ */
+fun resolvePlanLimits(plans: CloudPlansResponse?, planId: String): CloudPlanInfo? {
+    val normalized = planId.trim().lowercase()
+    val fromPlans = plans?.plans?.get(normalized)
+        ?: plans?.plans?.entries?.firstOrNull { it.key.lowercase() == normalized }?.value
+    return fromPlans ?: FallbackPlanLimits.limitsFor(normalized)
+}
+
+/**
+ * Returns true when the cached plan list is stale relative to the account
+ * pricing map: every plan priced by the server must be described by the plan
+ * list. A missing plan id means the cache predates a server plan addition.
+ */
+fun plansAreStaleForPricing(plans: CloudPlansResponse?, pricing: Map<String, CloudPlanPricing>): Boolean {
+    if (pricing.isEmpty()) return false
+    val knownIds = plans?.plans?.keys?.map { it.lowercase() }?.toSet() ?: emptySet()
+    if (knownIds.isEmpty()) return true
+    return pricing.keys.any { it.lowercase() !in knownIds }
+}
+
+/**
+ * Merges pricing from the account with pricing found in the plan list; the plan
+ * list wins because it is the authoritative source for a plan's own prices.
+ */
+fun resolvePlanPricingMap(
+    plans: CloudPlansResponse?,
+    accountPricing: Map<String, CloudPlanPricing>
+): Map<String, CloudPlanPricing> = buildMap {
+    accountPricing.forEach { (id, pricing) -> put(id.lowercase(), pricing) }
+    plans?.plans?.forEach { (id, info) ->
+        if (info.pricing != null) put(id.lowercase(), info.pricing)
+    }
+}
+
+/**
+ * Yearly savings percentage relative to paying 12 monthly prices, e.g.
+ * 12 * 10000 = 120000 vs 100000 -> 17. Returns 0 when there is no real saving.
+ */
+fun yearlySavingsPercent(pricing: CloudPlanPricing?): Int {
+    if (pricing == null) return 0
+    val monthKop = pricing.monthKop
+    val yearKop = pricing.yearKop
+    if (monthKop <= 0L || yearKop <= 0L) return 0
+    val fullYear = monthKop * 12L
+    if (yearKop >= fullYear) return 0
+    val saved = fullYear - yearKop
+    val percent = kotlin.math.round(saved * 100.0 / fullYear.toDouble()).toInt()
+    return percent.coerceAtLeast(1)
+}
+
 enum class CloudBillingPeriod(val apiValue: String) {
     MONTH("month"),
     YEAR("year")

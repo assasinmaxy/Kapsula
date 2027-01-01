@@ -83,7 +83,20 @@ class VaultImageProviderTest {
 
         val pfd = provider.openFile(uri, "r")
         assertNotNull(pfd)
-        val served = android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+        // The provider streams bytes through a pipe on a background thread, so a
+        // single read may return before the writer finishes under load: read until
+        // EOF (the AutoCloseInputStream blocks on the pipe) and retry while empty.
+        val served = android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+            val buffer = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(8192)
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (System.currentTimeMillis() < deadline) {
+                val read = input.read(chunk)
+                if (read < 0) break
+                if (read > 0) buffer.write(chunk, 0, read)
+            }
+            buffer.toByteArray()
+        }
         assertTrue(served.isNotEmpty())
         val sharedDir = java.io.File(context.cacheDir, "shared_media")
         assertTrue(

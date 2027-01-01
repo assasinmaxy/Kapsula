@@ -2518,6 +2518,10 @@ class VaultRepository(
         val deviceId = json.getString("device_id")
         val accountJson = json.optJSONObject("account") ?: json
         val account = parseAccountInfoJson(accountJson)
+        val cachedPlans = cachedCloudPlans
+        if (cachedPlans != null && plansAreStaleForPricing(cachedPlans, account.pricing)) {
+            cachedCloudPlans = null
+        }
         crypto.cloudDeviceToken = token
         crypto.cloudDeviceId = deviceId
         crypto.cloudEmail = account.email
@@ -2592,7 +2596,16 @@ class VaultRepository(
                 .get()
                 .build()
             val json = executeCloudJson(req)
-            parseAccountInfoJson(json, json)
+            val account = parseAccountInfoJson(json, json)
+            // The in-memory plans cache can predate a server plan change (e.g. a
+            // Pro plan added after the app cached the old free+basic response).
+            // Invalidate it as soon as the account prices a plan the cache does
+            // not describe, so the next cloudGetPlans() refetches the full list.
+            val cached = cachedCloudPlans
+            if (cached != null && plansAreStaleForPricing(cached, account.pricing)) {
+                cachedCloudPlans = null
+            }
+            account
         }
     }
 
