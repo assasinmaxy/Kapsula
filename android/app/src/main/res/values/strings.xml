@@ -581,4 +581,24 @@
     <string name="cloud_delete_account_message">Your cloud account and all cloud-synced notes, backups, and attachments will be permanently deleted. Local notes on this phone will stay.</string>
     <string name="cloud_delete_account_confirm">Delete permanently</string>
     <string name="cloud_account_deleted">Cloud account deleted</string>
+    <string name="cloud_plan_current">Current plan: %1$s</string>
+    <string name="cloud_plan_free">Free</string>
+    <string name="cloud_plan_basic">Basic</string>
+    <string name="cloud_plan_pro">Pro</string>
+    <string name="cloud_plan_storage">Storage: %1$s MB / %2$s MB</string>
+    <string name="cloud_plan_traffic">Traffic (%1$d d): %2$s MB / %3$s MB</string>
+    <string name="cloud_plan_expires">Expires: %1$s</string>
+    <string name="cloud_plan_expired">Subscription expired</string>
+    <string name="cloud_plan_choose_period">Billing period</string>
+    <string name="cloud_plan_month">Month</string>
+    <string name="cloud_plan_year">Year</string>
+    <string name="cloud_plan_per_month_suffix">/mo</string>
+    <string name="cloud_plan_per_year_suffix">/yr</string>
+    <string name="cloud_plan_subscribe">Subscribe</string>
+    <string name="cloud_plan_renew">Renew</string>
+    <string name="cloud_plan_payment_opening">Opening payment page in browser...</string>
+    <string name="cloud_plan_payment_error">Could not start payment</string>
+    <string name="cloud_plan_billing_unavailable">Payments are currently unavailable</string>
+    <string name="cloud_plan_option_storage">Storage: %1$s MB</string>
+    <string name="cloud_plan_option_traffic">Traffic: %1$s MB</string>
 </resources>

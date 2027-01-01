@@ -583,4 +583,24 @@
     <string name="cloud_delete_account_message">クラウドアカウントと同期されたすべてのメモ、バックアップ、添付ファイルが完全に削除されます。端末内のメモは保持されます。</string>
     <string name="cloud_delete_account_confirm">完全に削除</string>
     <string name="cloud_account_deleted">クラウドアカウントを削除しました</string>
+    <string name="cloud_plan_current">現在のプラン: %1$s</string>
+    <string name="cloud_plan_free">無料</string>
+    <string name="cloud_plan_basic">ベーシック</string>
+    <string name="cloud_plan_pro">プロ</string>
+    <string name="cloud_plan_storage">容量: %1$s MB / %2$s MB</string>
+    <string name="cloud_plan_traffic">通信量 (%1$d日): %2$s MB / %3$s MB</string>
+    <string name="cloud_plan_expires">有効期限: %1$s</string>
+    <string name="cloud_plan_expired">サブスクリプション期限切れ</string>
+    <string name="cloud_plan_choose_period">支払い期間</string>
+    <string name="cloud_plan_month">月額</string>
+    <string name="cloud_plan_year">年額</string>
+    <string name="cloud_plan_per_month_suffix">/月</string>
+    <string name="cloud_plan_per_year_suffix">/年</string>
+    <string name="cloud_plan_subscribe">申し込む</string>
+    <string name="cloud_plan_renew">更新する</string>
+    <string name="cloud_plan_payment_opening">ブラウザで決済ページを開いています...</string>
+    <string name="cloud_plan_payment_error">決済を開始できませんでした</string>
+    <string name="cloud_plan_billing_unavailable">現在お支払いは利用できません</string>
+    <string name="cloud_plan_option_storage">容量: %1$s MB</string>
+    <string name="cloud_plan_option_traffic">トラフィック: %1$s MB</string>
 </resources>

@@ -583,4 +583,24 @@
     <string name="cloud_delete_account_message">您的云端账户及所有同步的笔记、备份和附件将被永久删除。手机本地笔记将保留。</string>
     <string name="cloud_delete_account_confirm">永久删除</string>
     <string name="cloud_account_deleted">云端账户已删除</string>
+    <string name="cloud_plan_current">当前套餐：%1$s</string>
+    <string name="cloud_plan_free">免费版</string>
+    <string name="cloud_plan_basic">基础版</string>
+    <string name="cloud_plan_pro">专业版</string>
+    <string name="cloud_plan_storage">存储：%1$s MB / %2$s MB</string>
+    <string name="cloud_plan_traffic">流量（%1$d 天）：%2$s MB / %3$s MB</string>
+    <string name="cloud_plan_expires">到期时间：%1$s</string>
+    <string name="cloud_plan_expired">订阅已过期</string>
+    <string name="cloud_plan_choose_period">计费周期</string>
+    <string name="cloud_plan_month">按月</string>
+    <string name="cloud_plan_year">按年</string>
+    <string name="cloud_plan_per_month_suffix">/月</string>
+    <string name="cloud_plan_per_year_suffix">/年</string>
+    <string name="cloud_plan_subscribe">开通</string>
+    <string name="cloud_plan_renew">续费</string>
+    <string name="cloud_plan_payment_opening">正在浏览器中打开支付页面...</string>
+    <string name="cloud_plan_payment_error">无法发起支付</string>
+    <string name="cloud_plan_billing_unavailable">支付功能暂不可用</string>
+    <string name="cloud_plan_option_storage">存储：%1$s MB</string>
+    <string name="cloud_plan_option_traffic">流量：%1$s MB</string>
 </resources>

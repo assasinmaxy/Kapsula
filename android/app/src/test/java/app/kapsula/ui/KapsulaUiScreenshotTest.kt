@@ -69,7 +69,8 @@ class KapsulaUiScreenshotTest {
 
     @After
     fun tearDown() {
-        db.close()
+        // Do not close the in-memory DB: Compose collectAsState Room flows are
+        // disposed asynchronously after the test and would hit a closed pool.
     }
 
     private fun saveScreenshot(name: String) {

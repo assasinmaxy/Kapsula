@@ -124,7 +124,8 @@ class SeamlessSyncUiTest {
                 .performClick()
             assertTrue(openedSettings)
         } finally {
-            db.close()
+            // Do not close the in-memory DB: Compose collectAsState Room flows are
+            // disposed asynchronously after the test and would hit a closed pool.
         }
     }
 
@@ -174,7 +175,8 @@ class SeamlessSyncUiTest {
 
             composeRule.onNodeWithText("Background sync reliability").assertDoesNotExist()
         } finally {
-            db.close()
+            // Do not close the in-memory DB: Compose collectAsState Room flows are
+            // disposed asynchronously after the test and would hit a closed pool.
         }
     }
 
@@ -224,7 +226,8 @@ class SeamlessSyncUiTest {
 
             composeRule.onNodeWithText("Background sync reliability").assertDoesNotExist()
         } finally {
-            db.close()
+            // Do not close the in-memory DB: Compose collectAsState Room flows are
+            // disposed asynchronously after the test and would hit a closed pool.
         }
     }
 }

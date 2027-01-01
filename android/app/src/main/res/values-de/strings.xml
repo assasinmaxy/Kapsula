@@ -583,4 +583,24 @@
     <string name="cloud_delete_account_message">Ihr Cloud-Konto und alle synchronisierten Notizen, Sicherungen und Anhänge werden dauerhaft gelöscht. Lokale Notizen bleiben erhalten.</string>
     <string name="cloud_delete_account_confirm">Endgültig löschen</string>
     <string name="cloud_account_deleted">Cloud-Konto gelöscht</string>
+    <string name="cloud_plan_current">Aktueller Tarif: %1$s</string>
+    <string name="cloud_plan_free">Kostenlos</string>
+    <string name="cloud_plan_basic">Basic</string>
+    <string name="cloud_plan_pro">Pro</string>
+    <string name="cloud_plan_storage">Speicher: %1$s MB / %2$s MB</string>
+    <string name="cloud_plan_traffic">Datenverkehr (%1$d T.): %2$s MB / %3$s MB</string>
+    <string name="cloud_plan_expires">Gültig bis: %1$s</string>
+    <string name="cloud_plan_expired">Abo abgelaufen</string>
+    <string name="cloud_plan_choose_period">Abrechnungszeitraum</string>
+    <string name="cloud_plan_month">Monat</string>
+    <string name="cloud_plan_year">Jahr</string>
+    <string name="cloud_plan_per_month_suffix">/Mon.</string>
+    <string name="cloud_plan_per_year_suffix">/Jahr</string>
+    <string name="cloud_plan_subscribe">Abonnieren</string>
+    <string name="cloud_plan_renew">Verlängern</string>
+    <string name="cloud_plan_payment_opening">Zahlungsseite wird im Browser geöffnet...</string>
+    <string name="cloud_plan_payment_error">Zahlung konnte nicht gestartet werden</string>
+    <string name="cloud_plan_billing_unavailable">Zahlungen sind derzeit nicht verfügbar</string>
+    <string name="cloud_plan_option_storage">Speicher: %1$s MB</string>
+    <string name="cloud_plan_option_traffic">Datenverkehr: %1$s MB</string>
 </resources>

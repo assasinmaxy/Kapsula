@@ -28,7 +28,11 @@ import app.kapsula.BuildConfig
 import app.kapsula.crypto.CryptoManager
 import app.kapsula.data.db.KapsulaDatabase
 import app.kapsula.data.repo.CloudAccountInfo
+import app.kapsula.data.repo.CloudBillingPeriod
 import app.kapsula.data.repo.CloudDeviceInfo
+import app.kapsula.data.repo.CloudPlanInfo
+import app.kapsula.data.repo.CloudPlanPricing
+import app.kapsula.data.repo.CloudPlansResponse
 import app.kapsula.data.repo.VaultRepository
 import app.kapsula.export.ImportExportManager
 import org.junit.Assert.assertEquals
@@ -38,6 +42,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -212,7 +217,8 @@ class CloudSyncUiTest {
             assertEquals(0, composeRule.onAllNodesWithText("Cloud server URL").fetchSemanticsNodes().size)
             assertEquals(0, composeRule.onAllNodesWithText("http://stale.example.local:9999").fetchSemanticsNodes().size)
         } finally {
-            db.close()
+            // Do not close the in-memory DB: Compose collectAsState Room flows are
+            // disposed asynchronously after the test and would hit a closed pool.
         }
     }
 
@@ -341,7 +347,8 @@ class CloudSyncUiTest {
             composeRule.onNodeWithTag(SYNC_SELF_ROW_TAG).performClick()
             assertTrue(openedSelfHosted)
         } finally {
-            db.close()
+            // Do not close the in-memory DB: Compose collectAsState Room flows are
+            // disposed asynchronously after the test and would hit a closed pool.
         }
     }
 
@@ -386,7 +393,8 @@ class CloudSyncUiTest {
             composeRule.onNodeWithContentDescription("Back").performClick()
             composeRule.onNodeWithText("Encrypted database sync").assertIsDisplayed()
         } finally {
-            db.close()
+            // Do not close the in-memory DB: Compose collectAsState Room flows are
+            // disposed asynchronously after the test and would hit a closed pool.
         }
     }
 
@@ -415,5 +423,158 @@ class CloudSyncUiTest {
         composeRule.onNodeWithText("Delete cloud account?").assertIsDisplayed()
         composeRule.onNodeWithText("Delete permanently").performClick()
         assertEquals(1, deleteCalls)
+    }
+
+    @Test
+    fun cloudPlanCardRendersPlanExpiryPricesForBothPeriodsAndSubscribeRenewLabels() {
+        val futureExpiry = System.currentTimeMillis() + 30L * 24L * 3600L * 1000L
+        val expectedDate = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault())
+            .format(Date(futureExpiry))
+        val plans = CloudPlansResponse(
+            plans = mapOf(
+                "free" to CloudPlanInfo("free", 5L * 1024 * 1024, 50L * 1024 * 1024, null),
+                "basic" to CloudPlanInfo("basic", 100L * 1024 * 1024, 500L * 1024 * 1024, CloudPlanPricing(10000L, 100000L)),
+                "pro" to CloudPlanInfo("pro", 250L * 1024 * 1024, 1024L * 1024 * 1024, CloudPlanPricing(25000L, 250000L))
+            )
+        )
+        var currentPlan by mutableStateOf("free")
+        var currentExpiry by mutableStateOf<Long?>(null)
+        var purchasedPlan: String? = null
+        var purchasedPeriod: CloudBillingPeriod? = null
+
+        composeRule.setContent {
+            MaterialTheme {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    CloudAccountCard(
+                        account = CloudAccountInfo(
+                            email = "user@kapsula-notes.ru",
+                            plan = currentPlan,
+                            subscriptionExpiresAt = currentExpiry,
+                            subscriptionActive = true,
+                            storageUsedBytes = 2L * 1024 * 1024,
+                            storageLimitBytes = 100L * 1024 * 1024
+                        ),
+                        emailFallback = "user@kapsula-notes.ru",
+                        busy = false,
+                        plans = plans,
+                        onSyncNow = {},
+                        onRevokeDevice = {},
+                        onLogout = {},
+                        onPurchasePlan = { p, per ->
+                            purchasedPlan = p
+                            purchasedPeriod = per
+                        }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Current plan: Free").assertIsDisplayed()
+        composeRule.onNodeWithText("Storage: 100 MB").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Storage: 250 MB").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("100 ₽/mo").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("250 ₽/mo").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Subscribe").performScrollTo().assertIsDisplayed()
+
+        // Switch to Year period
+        composeRule.onNodeWithTag(CLOUD_PLAN_PERIOD_YEAR_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithText("1000 ₽/yr").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("2500 ₽/yr").performScrollTo().assertIsDisplayed()
+
+        // Select Pro and click Subscribe
+        composeRule.onNodeWithTag(CLOUD_PLAN_OPTION_PRO_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(CLOUD_PLAN_SUBSCRIBE_BUTTON_TAG).performScrollTo().performClick()
+        assertEquals("pro", purchasedPlan)
+        assertEquals(CloudBillingPeriod.YEAR, purchasedPeriod)
+
+        // Update to active Basic plan with expiry -> shows Renew and formatted expiry date
+        currentPlan = "basic"
+        currentExpiry = futureExpiry
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Current plan: Basic").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Expires: $expectedDate").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Renew").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun cloudPlanCardShowsExpiredStateWhenSubscriptionIsExpired() {
+        val pastExpiry = System.currentTimeMillis() - 5L * 24L * 3600L * 1000L
+        val plans = CloudPlansResponse(
+            plans = mapOf(
+                "basic" to CloudPlanInfo("basic", 100L * 1024 * 1024, 500L * 1024 * 1024, CloudPlanPricing(10000L, 100000L)),
+                "pro" to CloudPlanInfo("pro", 250L * 1024 * 1024, 1024L * 1024 * 1024, CloudPlanPricing(25000L, 250000L))
+            )
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    CloudAccountCard(
+                        account = CloudAccountInfo(
+                            email = "expired@kapsula-notes.ru",
+                            plan = "basic",
+                            subscriptionExpiresAt = pastExpiry,
+                            subscriptionActive = false,
+                            storageUsedBytes = 10L * 1024 * 1024,
+                            storageLimitBytes = 100L * 1024 * 1024
+                        ),
+                        emailFallback = "expired@kapsula-notes.ru",
+                        busy = false,
+                        plans = plans,
+                        onSyncNow = {},
+                        onRevokeDevice = {},
+                        onLogout = {},
+                        onPurchasePlan = { _, _ -> }
+                    )
+                }
+            }
+        }
+
+        composeRule.onAllNodesWithText("Subscription expired").assertCountEquals(2)
+        composeRule.onNodeWithText("Subscribe").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun cloudPlanCardHidesPurchaseUiWhenBillingDisabled() {
+        val plans = CloudPlansResponse(
+            plans = mapOf(
+                "basic" to CloudPlanInfo("basic", 100L * 1024 * 1024, 500L * 1024 * 1024, CloudPlanPricing(10000L, 100000L)),
+                "pro" to CloudPlanInfo("pro", 250L * 1024 * 1024, 1024L * 1024 * 1024, CloudPlanPricing(25000L, 250000L))
+            )
+        )
+
+        composeRule.setContent {
+            MaterialTheme {
+                CloudAccountCard(
+                    account = CloudAccountInfo(
+                        email = "user@kapsula-notes.ru",
+                        plan = "free",
+                        subscriptionExpiresAt = null,
+                        storageUsedBytes = 0L,
+                        storageLimitBytes = 5L * 1024 * 1024
+                    ),
+                    emailFallback = "user@kapsula-notes.ru",
+                    busy = false,
+                    plans = plans,
+                    billingDisabled = true,
+                    onSyncNow = {},
+                    onRevokeDevice = {},
+                    onLogout = {},
+                    onPurchasePlan = { _, _ -> }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Current plan: Free").assertIsDisplayed()
+        composeRule.onAllNodesWithTag(CLOUD_PLAN_SUBSCRIBE_BUTTON_TAG).assertCountEquals(0)
+        composeRule.onAllNodesWithTag(CLOUD_PLAN_PERIOD_MONTH_TAG).assertCountEquals(0)
     }
 }

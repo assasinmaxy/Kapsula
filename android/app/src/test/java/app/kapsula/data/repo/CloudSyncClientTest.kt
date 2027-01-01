@@ -199,6 +199,18 @@ class CloudSyncClientTest {
                     FakeResponse(200, resp)
                 }
 
+                req.path == "/api/v2/plans" && req.method == "GET" -> {
+                    FakeResponse(200, """{"plans":{"basic":{"storage_limit_bytes":1000,"traffic_limit_bytes":2000,"pricing":{"month":100,"year":1000}}}}""".toByteArray())
+                }
+
+                req.path == "/api/v2/billing/payment" && req.method == "POST" -> {
+                    if (nextPushStatus == 503) {
+                         FakeResponse(503, """{"detail":{"code":"billing_disabled"}}""".toByteArray())
+                    } else {
+                         FakeResponse(200, """{"payment_id":"p1","amount_kop":100,"plan":"basic","period":"month","confirmation_url":"https://test.url"}""".toByteArray())
+                    }
+                }
+
                 req.path == "/api/v1/sync/push" && req.method == "POST" -> {
                     val reqJson = JSONObject(String(req.body, Charsets.UTF_8))
                     val notes = reqJson.optJSONArray("notes") ?: JSONArray()
@@ -474,7 +486,35 @@ class CloudSyncClientTest {
     }
 
     @Test
+    fun cloudPlansAreCachedAndBillingDisabledIsMapped() = runBlocking {
+        repo.cloudLogin("user@example.com", "secret123")
+        seenPaths.clear()
+
+        // 1. Fetch plans (success)
+        val plans1 = repo.cloudGetPlans().getOrThrow()
+        assertEquals(1, plans1.plans.size)
+        assertEquals(1, seenPaths.count { it == "GET /api/v2/plans" })
+
+        // 2. Fetch plans again (cached — no second network request)
+        val plans2 = repo.cloudGetPlans().getOrThrow()
+        assertEquals(plans1, plans2)
+        assertEquals(1, seenPaths.count { it == "GET /api/v2/plans" })
+
+        // 3. Create payment success
+        val payment = repo.cloudCreatePayment("basic", CloudBillingPeriod.MONTH).getOrThrow()
+        assertEquals("p1", payment.paymentId)
+        assertEquals("https://test.url", payment.confirmationUrl)
+
+        // 4. Create payment billing_disabled (503)
+        nextPushStatus = 503
+        val res = repo.cloudCreatePayment("basic", CloudBillingPeriod.MONTH)
+        assertTrue(res.isFailure)
+        assertEquals(CloudErrorCode.BILLING_DISABLED, (res.exceptionOrNull() as CloudSyncException).code)
+    }
+
+    @Test
     fun syncV1EncryptsMimeTypeOnPushAndDecryptsEncryptedOrLegacyOnPull() = runBlocking {
+
         crypto.selfHostedSyncEnabled = true
         crypto.cloudSyncEnabled = false
         crypto.syncEnabled = true

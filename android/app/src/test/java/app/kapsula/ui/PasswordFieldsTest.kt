@@ -143,7 +143,8 @@ class PasswordFieldsTest {
             composeRule.onNodeWithText("Repeat password").performTextReplacement("pass1234")
             composeRule.onAllNodes(hasErrorSemantics).assertCountEquals(0)
         } finally {
-            db.close()
+            // Do not close the in-memory DB: Compose collectAsState Room flows are
+            // disposed asynchronously after the test and would hit a closed pool.
         }
     }
 }

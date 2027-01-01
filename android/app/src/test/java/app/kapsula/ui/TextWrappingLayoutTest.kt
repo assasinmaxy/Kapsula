@@ -65,7 +65,8 @@ class TextWrappingLayoutTest {
 
     @After
     fun tearDown() {
-        db.close()
+        // Do not close the in-memory DB: Compose collectAsState Room flows are
+        // disposed asynchronously after the test and would hit a closed pool.
     }
 
     private fun assertNoMidWordShortWrap(text: String, requireMinLineChars: Int = 0) {

@@ -19,6 +19,7 @@ enum class CloudErrorCode {
     EMAIL_ALREADY_REGISTERED,
     TOO_MANY_REQUESTS,
     EMAIL_NOT_CONFIGURED,
+    BILLING_DISABLED,
     DEVICE_NOT_FOUND,
     SERVER_UNREACHABLE,
     HTTP_ERROR
@@ -43,16 +44,47 @@ data class CloudDeviceInfo(
     val current: Boolean
 )
 
+data class CloudPlanPricing(
+    val monthKop: Long,
+    val yearKop: Long
+)
+
+data class CloudPlanInfo(
+    val id: String,
+    val storageLimitBytes: Long,
+    val trafficLimitBytes: Long,
+    val pricing: CloudPlanPricing? = null
+)
+
+data class CloudPlansResponse(
+    val plans: Map<String, CloudPlanInfo>
+)
+
+enum class CloudBillingPeriod(val apiValue: String) {
+    MONTH("month"),
+    YEAR("year")
+}
+
+data class CloudBillingPaymentResult(
+    val paymentId: String,
+    val amountKop: Long,
+    val plan: String,
+    val period: String,
+    val confirmationUrl: String
+)
+
 data class CloudAccountInfo(
     val email: String,
     val plan: String,
     val subscriptionExpiresAt: Long?,
+    val subscriptionActive: Boolean = subscriptionExpiresAt == null || subscriptionExpiresAt > System.currentTimeMillis(),
     val storageUsedBytes: Long,
     val storageLimitBytes: Long,
     val trafficUsedBytes: Long = 0L,
     val trafficLimitBytes: Long = DEFAULT_FREE_TRAFFIC_LIMIT_BYTES,
     val trafficWindowDays: Int = DEFAULT_TRAFFIC_WINDOW_DAYS,
-    val devices: List<CloudDeviceInfo> = emptyList()
+    val devices: List<CloudDeviceInfo> = emptyList(),
+    val pricing: Map<String, CloudPlanPricing> = emptyMap()
 )
 
 const val DEFAULT_FREE_STORAGE_LIMIT_BYTES = 5L * 1024L * 1024L
@@ -122,6 +154,7 @@ fun parseCloudError(httpCode: Int, responseBody: String?): CloudSyncException {
         httpCode == 409 || detailCode == "email_already_registered" -> CloudErrorCode.EMAIL_ALREADY_REGISTERED
         httpCode == 429 || detailCode == "code_cooldown" || detailCode == "rate_limit_exceeded" ->
             CloudErrorCode.TOO_MANY_REQUESTS
+        detailCode == "billing_disabled" -> CloudErrorCode.BILLING_DISABLED
         httpCode == 503 || detailCode == "smtp_not_configured" || detailCode == "smtp_delivery_failed" ->
             CloudErrorCode.EMAIL_NOT_CONFIGURED
         detailCode == "device_not_found" -> CloudErrorCode.DEVICE_NOT_FOUND
@@ -163,15 +196,89 @@ fun parseAccountInfoJson(accountJson: JSONObject, devicesRoot: JSONObject? = nul
     } else {
         accountJson.optLong("subscription_expires_at", 0L).takeIf { it > 0L }
     }
+    val subscriptionActive = if (accountJson.has("subscription_active") && !accountJson.isNull("subscription_active")) {
+        accountJson.optBoolean("subscription_active", true)
+    } else {
+        expiresAt == null || expiresAt > System.currentTimeMillis()
+    }
+    val pricing = parsePricingMapJson(accountJson.optJSONObject("pricing"))
     return CloudAccountInfo(
         email = accountJson.optString("email", ""),
-        plan = accountJson.optString("plan", "free"),
+        plan = accountJson.optString("plan", "free").ifBlank { "free" }.lowercase(),
         subscriptionExpiresAt = expiresAt,
+        subscriptionActive = subscriptionActive,
         storageUsedBytes = accountJson.optLong("storage_used_bytes", 0L),
         storageLimitBytes = accountJson.optLong("storage_limit_bytes", DEFAULT_FREE_STORAGE_LIMIT_BYTES),
         trafficUsedBytes = accountJson.optLong("traffic_used_bytes", 0L),
         trafficLimitBytes = accountJson.optLong("traffic_limit_bytes", DEFAULT_FREE_TRAFFIC_LIMIT_BYTES),
         trafficWindowDays = accountJson.optInt("traffic_window_days", DEFAULT_TRAFFIC_WINDOW_DAYS).coerceAtLeast(1),
-        devices = devices
+        devices = devices,
+        pricing = pricing
     )
+}
+
+fun parsePlanPricingJson(pricingJson: JSONObject?): CloudPlanPricing? {
+    if (pricingJson == null) return null
+    val monthKop = pricingJson.optLong("month", -1L)
+    val yearKop = pricingJson.optLong("year", -1L)
+    if (monthKop < 0L || yearKop < 0L) return null
+    return CloudPlanPricing(monthKop = monthKop, yearKop = yearKop)
+}
+
+fun parsePricingMapJson(pricingRoot: JSONObject?): Map<String, CloudPlanPricing> {
+    if (pricingRoot == null) return emptyMap()
+    val result = linkedMapOf<String, CloudPlanPricing>()
+    val keys = pricingRoot.keys()
+    while (keys.hasNext()) {
+        val planId = keys.next()
+        val pricing = parsePlanPricingJson(pricingRoot.optJSONObject(planId)) ?: continue
+        result[planId.lowercase()] = pricing
+    }
+    return result
+}
+
+fun parsePlansResponseJson(root: JSONObject): CloudPlansResponse {
+    val plansObj = root.optJSONObject("plans") ?: return CloudPlansResponse(emptyMap())
+    val plans = linkedMapOf<String, CloudPlanInfo>()
+    val keys = plansObj.keys()
+    while (keys.hasNext()) {
+        val planId = keys.next()
+        val obj = plansObj.optJSONObject(planId) ?: continue
+        val normalizedId = planId.lowercase()
+        plans[normalizedId] = CloudPlanInfo(
+            id = normalizedId,
+            storageLimitBytes = obj.optLong("storage_limit_bytes", DEFAULT_FREE_STORAGE_LIMIT_BYTES),
+            trafficLimitBytes = obj.optLong("traffic_limit_bytes", DEFAULT_FREE_TRAFFIC_LIMIT_BYTES),
+            pricing = parsePlanPricingJson(obj.optJSONObject("pricing"))
+        )
+    }
+    return CloudPlansResponse(plans = plans)
+}
+
+fun parseBillingPaymentJson(root: JSONObject): CloudBillingPaymentResult {
+    return CloudBillingPaymentResult(
+        paymentId = root.getString("payment_id"),
+        amountKop = root.getLong("amount_kop"),
+        plan = root.getString("plan").lowercase(),
+        period = root.getString("period").lowercase(),
+        confirmationUrl = root.getString("confirmation_url")
+    )
+}
+
+/** Formats kopecks as rubles for display, e.g. 10000 -> "100 ₽", 10050 -> "100.50 ₽". */
+fun formatRubPrice(kopecks: Long): String {
+    val safeKop = kopecks.coerceAtLeast(0L)
+    val rubles = safeKop / 100L
+    val remKop = safeKop % 100L
+    return if (remKop == 0L) {
+        "$rubles ₽"
+    } else {
+        "$rubles.${remKop.toString().padStart(2, '0')} ₽"
+    }
+}
+
+/** Formats kopecks with an optional period suffix, e.g. 100000 + "/год" -> "1000 ₽/год". */
+fun formatRubPeriodPrice(kopecks: Long, periodSuffix: String? = null): String {
+    val base = formatRubPrice(kopecks)
+    return if (periodSuffix.isNullOrBlank()) base else "$base$periodSuffix"
 }

@@ -583,4 +583,24 @@
     <string name="cloud_delete_account_message">클라우드 계정과 동기화된 모든 메모, 백업, 첨부 파일이 영구적으로 삭제됩니다. 기기의 로컬 메모는 유지됩니다.</string>
     <string name="cloud_delete_account_confirm">영구 삭제</string>
     <string name="cloud_account_deleted">클라우드 계정이 삭제되었습니다</string>
+    <string name="cloud_plan_current">현재 요금제: %1$s</string>
+    <string name="cloud_plan_free">무료</string>
+    <string name="cloud_plan_basic">베이직</string>
+    <string name="cloud_plan_pro">프로</string>
+    <string name="cloud_plan_storage">저장 공간: %1$s MB / %2$s MB</string>
+    <string name="cloud_plan_traffic">트래픽 (%1$d일): %2$s MB / %3$s MB</string>
+    <string name="cloud_plan_expires">만료일: %1$s</string>
+    <string name="cloud_plan_expired">구독이 만료됨</string>
+    <string name="cloud_plan_choose_period">결제 주기</string>
+    <string name="cloud_plan_month">월간</string>
+    <string name="cloud_plan_year">연간</string>
+    <string name="cloud_plan_per_month_suffix">/월</string>
+    <string name="cloud_plan_per_year_suffix">/년</string>
+    <string name="cloud_plan_subscribe">구독하기</string>
+    <string name="cloud_plan_renew">갱신하기</string>
+    <string name="cloud_plan_payment_opening">브라우저에서 결제 페이지를 여는 중...</string>
+    <string name="cloud_plan_payment_error">결제를 시작할 수 없습니다</string>
+    <string name="cloud_plan_billing_unavailable">현재 결제를 이용할 수 없습니다</string>
+    <string name="cloud_plan_option_storage">저장 공간: %1$s MB</string>
+    <string name="cloud_plan_option_traffic">트래픽: %1$s MB</string>
 </resources>

@@ -583,4 +583,24 @@
     <string name="cloud_delete_account_message">Sua conta na nuvem e todas as notas, backups e anexos sincronizados serão excluídos permanentemente. As notas locais permanecem neste aparelho.</string>
     <string name="cloud_delete_account_confirm">Excluir permanentemente</string>
     <string name="cloud_account_deleted">Conta na nuvem excluída</string>
+    <string name="cloud_plan_current">Plano atual: %1$s</string>
+    <string name="cloud_plan_free">Gratuito</string>
+    <string name="cloud_plan_basic">Básico</string>
+    <string name="cloud_plan_pro">Pro</string>
+    <string name="cloud_plan_storage">Armazenamento: %1$s MB / %2$s MB</string>
+    <string name="cloud_plan_traffic">Tráfego (%1$d d): %2$s MB / %3$s MB</string>
+    <string name="cloud_plan_expires">Expira em: %1$s</string>
+    <string name="cloud_plan_expired">Assinatura expirada</string>
+    <string name="cloud_plan_choose_period">Período de cobrança</string>
+    <string name="cloud_plan_month">Mês</string>
+    <string name="cloud_plan_year">Ano</string>
+    <string name="cloud_plan_per_month_suffix">/mês</string>
+    <string name="cloud_plan_per_year_suffix">/ano</string>
+    <string name="cloud_plan_subscribe">Assinar</string>
+    <string name="cloud_plan_renew">Renovar</string>
+    <string name="cloud_plan_payment_opening">Abrindo página de pagamento no navegador...</string>
+    <string name="cloud_plan_payment_error">Não foi possível iniciar o pagamento</string>
+    <string name="cloud_plan_billing_unavailable">Pagamentos indisponíveis no momento</string>
+    <string name="cloud_plan_option_storage">Armazenamento: %1$s MB</string>
+    <string name="cloud_plan_option_traffic">Tráfego: %1$s MB</string>
 </resources>

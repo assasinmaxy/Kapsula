@@ -76,7 +76,8 @@ class PreviewCheckboxToggleTest {
     fun tearDown() {
         OpenSslCrypto.activeIterations = OpenSslCrypto.DEFAULT_ITERATIONS
         runCatching { composeRule.waitForIdle() }
-        db.close()
+        // Do not close the in-memory DB: Compose collectAsState Room flows are
+        // disposed asynchronously after the test and would hit a closed pool.
     }
 
     @Test

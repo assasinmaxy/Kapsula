@@ -585,4 +585,24 @@
     <string name="cloud_delete_account_message">Аккаунт и все облачные заметки, резервные копии и вложения будут удалены безвозвратно. Локальные заметки на телефоне сохранятся.</string>
     <string name="cloud_delete_account_confirm">Удалить навсегда</string>
     <string name="cloud_account_deleted">Облачный аккаунт удалён</string>
+    <string name="cloud_plan_current">Текущий тариф: %1$s</string>
+    <string name="cloud_plan_free">Бесплатный</string>
+    <string name="cloud_plan_basic">Базовый</string>
+    <string name="cloud_plan_pro">Про</string>
+    <string name="cloud_plan_storage">Хранилище: %1$s МБ / %2$s МБ</string>
+    <string name="cloud_plan_traffic">Трафик (%1$d дн.): %2$s МБ / %3$s МБ</string>
+    <string name="cloud_plan_expires">Действует до: %1$s</string>
+    <string name="cloud_plan_expired">Подписка истекла</string>
+    <string name="cloud_plan_choose_period">Период оплаты</string>
+    <string name="cloud_plan_month">Месяц</string>
+    <string name="cloud_plan_year">Год</string>
+    <string name="cloud_plan_per_month_suffix">/мес</string>
+    <string name="cloud_plan_per_year_suffix">/год</string>
+    <string name="cloud_plan_subscribe">Оформить</string>
+    <string name="cloud_plan_renew">Продлить</string>
+    <string name="cloud_plan_payment_opening">Открывается страница оплаты в браузере...</string>
+    <string name="cloud_plan_payment_error">Не удалось создать платёж</string>
+    <string name="cloud_plan_billing_unavailable">Оплата временно недоступна</string>
+    <string name="cloud_plan_option_storage">Хранилище: %1$s МБ</string>
+    <string name="cloud_plan_option_traffic">Трафик: %1$s МБ</string>
 </resources>

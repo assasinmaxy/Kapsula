@@ -61,7 +61,8 @@ class BiometryOnlyLockScreenTest {
     @After
     fun tearDown() {
         runCatching { composeRule.waitForIdle() }
-        db.close()
+        // Do not close the in-memory DB: Compose collectAsState Room flows are
+        // disposed asynchronously after the test and would hit a closed pool.
     }
 
     private fun showLockScreen(

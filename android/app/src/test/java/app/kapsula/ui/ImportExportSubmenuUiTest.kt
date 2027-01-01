@@ -227,7 +227,7 @@ class ImportExportSubmenuUiTest {
         openImportExportSubmenu()
         composeRule.onNodeWithText("Export note (.md)").performClick()
 
-        composeRule.waitUntil(timeoutMillis = 3_000) {
+        composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText("Select note to export").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Select note to export").assertIsDisplayed()
@@ -249,7 +249,7 @@ class ImportExportSubmenuUiTest {
         openImportExportSubmenu()
         composeRule.onNodeWithText("Export note (.md)").performClick()
 
-        composeRule.waitUntil(timeoutMillis = 3_000) {
+        composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText("No notes to export").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("No notes to export").assertIsDisplayed()

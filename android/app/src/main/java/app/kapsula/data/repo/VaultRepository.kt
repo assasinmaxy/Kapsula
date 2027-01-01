@@ -149,6 +149,8 @@ class VaultRepository(
     val cloudLastSyncError: StateFlow<String?> = _cloudLastSyncError.asStateFlow()
     private val _lastSyncAt = MutableStateFlow(maxOf(crypto.cloudLastSyncAt, crypto.selfHostedLastSuccessAt))
     val lastSyncAt: StateFlow<Long> = _lastSyncAt.asStateFlow()
+    @Volatile
+    private var cachedCloudPlans: CloudPlansResponse? = null
     private val http = createHttpClient()
 
     private fun attachmentsDir(): File {
@@ -2609,9 +2611,50 @@ class VaultRepository(
         }
     }
 
+    suspend fun cloudGetPlans(forceRefresh: Boolean = false): Result<CloudPlansResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cached = cachedCloudPlans
+            if (!forceRefresh && cached != null) {
+                return@runCatching cached
+            }
+            val baseUrl = requireCloudBaseUrl()
+            val req = Request.Builder()
+                .url("$baseUrl/api/v2/plans")
+                .get()
+                .build()
+            val json = executeCloudJson(req)
+            val parsed = parsePlansResponseJson(json)
+            cachedCloudPlans = parsed
+            parsed
+        }
+    }
+
+    suspend fun cloudCreatePayment(
+        plan: String,
+        period: CloudBillingPeriod
+    ): Result<CloudBillingPaymentResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = requireCloudBaseUrl()
+            val token = crypto.cloudDeviceToken
+            require(token.isNotBlank()) { "Not signed in" }
+            val body = JSONObject().apply {
+                put("plan", plan.trim().lowercase())
+                put("period", period.apiValue)
+            }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+            val req = Request.Builder()
+                .url("$baseUrl/api/v2/billing/payment")
+                .cloudProtected(null, token)
+                .post(body)
+                .build()
+            val json = executeCloudJson(req)
+            parseBillingPaymentJson(json)
+        }
+    }
+
     fun cloudLogout() {
         crypto.clearCloudAuth()
         clearCloudSyncStatus()
+        cachedCloudPlans = null
     }
 
     suspend fun cloudDeleteAccount(): Result<Unit> = withContext(Dispatchers.IO) {
@@ -2653,6 +2696,7 @@ class VaultRepository(
             CloudErrorCode.EMAIL_ALREADY_REGISTERED -> context.getString(R.string.cloud_err_email_taken)
             CloudErrorCode.TOO_MANY_REQUESTS -> context.getString(R.string.cloud_err_too_many_requests)
             CloudErrorCode.EMAIL_NOT_CONFIGURED -> context.getString(R.string.cloud_err_email_not_configured)
+            CloudErrorCode.BILLING_DISABLED -> context.getString(R.string.cloud_plan_billing_unavailable)
             CloudErrorCode.DEVICE_NOT_FOUND -> context.getString(R.string.cloud_err_device_not_found)
             CloudErrorCode.SERVER_UNREACHABLE -> context.getString(R.string.cloud_err_server_unreachable)
             CloudErrorCode.HTTP_ERROR -> cloudErr.serverMessage?.takeIf { it.isNotBlank() }
