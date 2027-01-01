@@ -1,6 +1,10 @@
 # Terms of Use — Kapsula
 
-**Effective date / Дата вступления в силу:** 2026-12-28
+**Effective date / Дата вступления в силу:** 2026-12-28 (updated / ред. 2027-01-01)
+**Operator / Оператор:** Individual Entrepreneur Kiselev M.N. / ИП Киселев М.Н.
+**Tax ID (INN) / ИНН:** `524931162520`
+**OGRNIP / ОГРНИП:** `325774600338972`
+**Location / Адрес (место нахождения):** Moscow, Russian Federation / г. Москва, Российская Федерация
 **Contact / Контакты:** `support@kapsula-notes.ru`
 
 ---
